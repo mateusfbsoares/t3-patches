@@ -1,0 +1,122 @@
+#!/usr/bin/env bash
+# Rebuilds T3 Code's web frontend at the exact version of the installed desktop app,
+# with the patches in ../patches/frontend/*/ applied, into a fixed folder that the desktop app
+# loads through View -> Use Custom Frontend. Deterministic, no network calls besides
+# git and pnpm. Safe to run any time: it exits at once when nothing changed.
+#
+#   t3code-custom-ui-update [--force]
+set -euo pipefail
+
+ROOT=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
+STATE=${T3_CUSTOM_UI_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/t3code-custom-ui}
+SRC=$STATE/src
+OUT=$STATE/frontend
+RUNTIME_FILE=${T3_RUNTIME_FILE:-$HOME/.t3/userdata/server-runtime.json}
+T3_CLI=${T3_CLI:-$HOME/.t3/bin/t3}
+LEGACY_VERSION_FILE=$HOME/.t3/userdata/desktop-last-started-version
+REPO=https://github.com/pingdotgg/t3code
+
+mkdir -p "$STATE" "$OUT"
+if command -v flock >/dev/null; then
+  exec 9>"$STATE/lock"
+  flock 9
+fi
+PNPM=(pnpm)
+if ! command -v pnpm >/dev/null; then PNPM=(corepack pnpm); fi
+
+log() { echo "[t3code-custom-ui] $*"; }
+notify() {
+  log "$1"
+  command -v notify-send >/dev/null && notify-send -a "T3 Code custom UI" "T3 Code custom UI" "$1" || true
+}
+fail() {
+  notify "$1 Still serving the previous build. If T3 Code misbehaves, use View → restore the built-in frontend."
+  echo "failed: $1" >"$STATE/status"
+  exit 1
+}
+
+detect_version() {
+  local v=""
+  if [[ -n ${T3_VERSION_FILE:-} ]]; then
+    [[ -r $T3_VERSION_FILE ]] && v=$(tr -d '[:space:]' <"$T3_VERSION_FILE")
+  else
+    if [[ -r $RUNTIME_FILE ]]; then
+      v=$(sed -n 's/.*"serverVersion"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$RUNTIME_FILE" | head -n 1 | tr -d '[:space:]')
+    fi
+    if [[ -z $v ]]; then
+      local cli=""
+      if [[ -x $T3_CLI ]]; then
+        cli=$T3_CLI
+      elif command -v t3 >/dev/null 2>&1; then
+        cli=$(command -v t3)
+      fi
+      if [[ -n $cli ]]; then
+        v=$("$cli" --version 2>/dev/null | head -n 1 | sed -E 's/^t3[[:space:]]+v?//' | tr -d '[:space:]' || true)
+      fi
+    fi
+    if [[ -z $v && -r $LEGACY_VERSION_FILE ]]; then
+      v=$(tr -d '[:space:]' <"$LEGACY_VERSION_FILE")
+    fi
+  fi
+  printf '%s' "${v#v}"
+}
+
+version=$(detect_version)
+[[ -n $version ]] || fail "Cannot detect installed T3 Code version (checked $RUNTIME_FILE, $T3_CLI, $LEGACY_VERSION_FILE)."
+tag="v$version"
+selection=(all)
+if [[ -f $STATE/selection ]]; then mapfile -t selection <"$STATE/selection"; fi
+names=$("$ROOT/bin/selected-patches" "${selection[@]}") || fail "Invalid patch selection."
+mapfile -t PATCHES <<<"$names"
+cd "$ROOT/patches/frontend"
+hash=(sha256sum)
+if ! command -v sha256sum >/dev/null; then hash=(shasum -a 256); fi
+patch_hash=$("${hash[@]}" "${PATCHES[@]}" | "${hash[@]}" | cut -c1-16)
+stamp="$tag $patch_hash"
+
+if [[ ${1:-} != --force && -f $STATE/stamp && $(<"$STATE/stamp") == "$stamp" && -f $OUT/index.html ]]; then
+  log "up to date ($stamp)"
+  exit 0
+fi
+log "building $stamp"
+
+# Shallow checkout of exactly the installed version; keeps node_modules between runs.
+if [[ ! -d $SRC/.git ]]; then
+  git init -q "$SRC"
+  git -C "$SRC" remote add origin "$REPO"
+fi
+git -C "$SRC" fetch -q --depth 1 --no-tags origin "refs/tags/$tag:refs/tags/$tag" || fail "Cannot fetch tag $tag."
+git -C "$SRC" -c advice.detachedHead=false checkout -q -f "$tag"
+git -C "$SRC" clean -fdq
+# Drop older tags so the shallow clone does not grow forever.
+{ git -C "$SRC" tag -l | grep -vxF "$tag" || true; } | xargs -r git -C "$SRC" tag -d >/dev/null
+git -C "$SRC" reflog expire --expire=now --all
+git -C "$SRC" gc -q --prune=now
+
+# Skip incompatible patches individually and report partial builds.
+patched=all
+for p in "${PATCHES[@]}"; do
+  if git -C "$SRC" apply --check "$PWD/$p" 2>/dev/null; then
+    git -C "$SRC" apply "$PWD/$p"
+  else
+    patched=partial
+    notify "Patch $(basename "$(dirname "$p")")/$(basename "$p") no longer applies to $tag; it was skipped. Update the patch."
+  fi
+done
+
+cd "$SRC"
+"${PNPM[@]}" install --frozen-lockfile --filter '@t3tools/web...' >"$STATE/install.log" 2>&1 \
+  || fail "pnpm install failed for $tag (see $STATE/install.log)."
+(cd apps/web && "${PNPM[@]}" run build) >"$STATE/build.log" 2>&1 \
+  || fail "Web build failed for $tag (see $STATE/build.log)."
+[[ -f apps/web/dist/index.html ]] || fail "Build for $tag produced no index.html."
+
+# The app watches $OUT and reloads on change. Write index.html last so a reload
+# never sees an index pointing at assets that are not there yet.
+rsync -a --delete --exclude /index.html apps/web/dist/ "$OUT/"
+cp apps/web/dist/index.html "$OUT/index.html.tmp"
+mv -f "$OUT/index.html.tmp" "$OUT/index.html"
+
+echo "$stamp" >"$STATE/stamp"
+echo "ok: $tag patches=$patched $(date -Is)" >"$STATE/status"
+log "done: $tag (patches: $patched)"

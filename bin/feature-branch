@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Generate a local branch in a T3 Code clone without touching its working tree.
+set -euo pipefail
+root=$(dirname "$(dirname "$(readlink -f "$0")")")
+repo=${1:?Pass a T3 Code clone, upstream tag and feature name}
+tag=${2:?Missing tag}
+name=${3:?Missing feature}
+[[ $name =~ ^[a-z0-9-]+$ && -d $root/patches/frontend/$name ]] || exit 1
+cd "$repo"
+base=$(git rev-parse --verify "refs/tags/$tag^{commit}")
+tmp=$(mktemp -d)
+trap 'rm -f "$tmp/index" "$tmp/index.lock"; rmdir "$tmp"' EXIT
+export GIT_INDEX_FILE=$tmp/index
+git read-tree "$base"
+for patch in "$root/patches/frontend/$name/"*.patch; do
+  git apply --cached "$patch"
+done
+tree=$(git write-tree)
+commit=$(git commit-tree "$tree" -p "$base" -m "Apply $name to $tag")
+git branch "$name" "$commit"
+git show --stat --oneline "$commit"

@@ -1,0 +1,63 @@
+# t3-patches
+
+Unofficial patches for the T3 Code desktop app. This project is independent of T3 Tools, Inc. and has no affiliation or endorsement. It distributes source patches only.
+
+| Desktop frontend | What changes |
+| --- | --- |
+| [Quiet Details](patches/frontend/quiet-details) | Start new threads with details closed. Keep typing in the composer when opening details. |
+| [Quote File Previews](patches/frontend/quote-file-previews) | Quote selected text from rendered sidebar previews, including page numbers for PDFs. |
+
+The Linux patcher builds a custom frontend from the [upstream source](https://github.com/pingdotgg/t3code) at the installed desktop version. It reapplies your selection after desktop updates. It leaves the bundled app intact. [Patch catalog and maintenance](PATCHES.md) · [MIT license](LICENSE)
+
+**Review before installing.** A custom frontend has access to your conversations, connected environments and command execution. Read the [scripts](bin), patches and [custom frontend documentation](https://github.com/pingdotgg/t3code/blob/main/docs/user/custom-frontends.md). Git and pnpm download source and dependencies. Package installation can execute code. No prebuilt frontend is supplied.
+
+## Install on Linux
+
+Use Bash, Git, Node.js, pnpm (or Corepack), rsync and sha256sum (or shasum). Automatic rebuilds require systemd user services. Use the Node and pnpm versions pinned by the installed upstream tag. The [tested nightly](https://github.com/pingdotgg/t3code/tree/v0.1.17-nightly.20261217.6347) specifies Node 26.14.0 and pnpm 12.26.0. Other versions may need patch updates.
+
+Keep this checkout in place. Start the desktop app once so the patcher can detect its version. Pick one install command.
+
+```bash
+git clone https://github.com/mateusfbsoares/t3-patches.git
+cd t3-patches
+./install.sh                     # all patches
+```
+
+To change the selection, rerun the installer with one or more feature names or individual paths. Each invocation replaces the previous selection.
+
+```bash
+./install.sh quiet-details
+./install.sh quote-file-previews
+./install.sh quiet-details/0001-thread-details-closed-by-default.patch
+```
+
+For a one-time build without installing services, put `--manual` first. This leaves existing services alone. Run `bin/t3code-custom-ui-update` after each desktop update in manual mode.
+
+## Activate once
+
+In the desktop app, choose **View → Use Custom Frontend…** and select the folder printed by the installer (normally `~/.local/share/t3code-custom-ui/frontend`). Subsequent rebuilds update that same folder and the app reloads it.
+
+**Optional Linux AppImage shortcut** (requires jq and pgrep). Run this while the app is open, then fully quit T3 Code.
+
+```bash
+systemd-run --user --collect "$PWD/bin/t3code-custom-ui-activate"
+```
+
+The helper waits for exit, backs up `~/.t3/userdata/desktop-settings.json` to a sibling `.bak`, sets the frontend directory and reopens the detected AppImage. If detection fails, reopen it yourself. Append `--off` to restore the bundled frontend. The installer never quits the app.
+
+## Updates and troubleshooting
+
+- User units under `$XDG_CONFIG_HOME/systemd/user` (default `~/.config/systemd/user`) watch the desktop runtime file and retry two minutes after startup and hourly. They reuse the local patches. Review and pull patch updates yourself, then run `systemctl --user start t3code-custom-ui.service`.
+- Under `$XDG_DATA_HOME/t3code-custom-ui` (default `~/.local/share/t3code-custom-ui`), see `selection`, `status`, `install.log` and `build.log`. The updater resets the disposable `src` checkout and replaces files in `frontend`. Keep your edits elsewhere.
+- A patch that no longer applies is skipped individually. Check for `patches=partial` and inspect `journalctl --user -u t3code-custom-ui.service`. A failed compile leaves the previous build in place. Restore the bundled frontend if versions diverge. Retry with `bin/t3code-custom-ui-update --force`.
+- If version detection fails, open the desktop app or check `t3 --version`. Reinstall after moving the checkout or changing Node locations.
+
+## Rollback and migration
+
+Choose **View → Restore Bundled Frontend** first. Run `./uninstall.sh` to remove the user units or `./uninstall.sh --purge` to also remove the dedicated build directory. For a manual-only install use `./uninstall.sh --manual --purge`.
+
+Moving from [quiet-details](https://github.com/mateusfbsoares/quiet-details)? Restore the bundled frontend, run the **old checkout's** uninstall script, then install here with `./install.sh quiet-details` and activate the new folder.
+
+---
+
+> Written by GPT-6.3 Astra (Codex, in T3 Code) on behalf of mateusfbsoares.

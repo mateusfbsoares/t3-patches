@@ -1,0 +1,9 @@
+[Unit]
+Description=Watch for T3 Code version changes
+
+[Path]
+PathChanged=%h/.t3/userdata/server-runtime.json
+Unit=t3code-custom-ui.service
+
+[Install]
+WantedBy=default.target

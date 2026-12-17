@@ -1,0 +1,10 @@
+[Unit]
+Description=Retry the T3 Code custom frontend build (no-op when up to date)
+
+[Timer]
+OnStartupSec=2min
+OnUnitInactiveSec=1h
+Unit=t3code-custom-ui.service
+
+[Install]
+WantedBy=timers.target

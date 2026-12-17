@@ -1,0 +1,285 @@
+diff --git a/apps/web/src/components/files/FilePreviewPanel.tsx b/apps/web/src/components/files/FilePreviewPanel.tsx
+index 9066e46f..8ec32a6e 100644
+--- a/apps/web/src/components/files/FilePreviewPanel.tsx
++++ b/apps/web/src/components/files/FilePreviewPanel.tsx
+@@ -95,7 +95,11 @@ import { resolvePathLinkTarget } from "@t3tools/shared/fileLinks";
+ import { ScrollArea } from "~/components/ui/scroll-area";
+ import { stackedThreadToast, toastManager } from "~/components/ui/toast";
+ import { type DraftId, useComposerDraftStore } from "~/composerDraftStore";
+-import { buildFileReviewComment, type ReviewCommentContext } from "~/reviewCommentContext";
++import {
++  buildFileReviewComment,
++  buildFileTextQuote,
++  type ReviewCommentContext,
++} from "~/reviewCommentContext";
+ import { assetEnvironment } from "~/state/assets";
+ import { useFileDownload } from "./useFileDownload";
+ import { usePreviewAvailable } from "~/browser/previewRuntime";
+@@ -143,8 +147,10 @@ import SourceFilePreview, { type ReadOnlySourceQuoteSelection } from "./ReadOnly
+ import {
+   type FileLineSelectionRange,
+   FileSelectionToolbar,
++  type FileTextSelection,
+   hasNonCollapsedEditorSelection,
+   type ResolvedFileSelection,
++  resolveDomTextSelection,
+   resolveEditorSelectedLineRange,
+   resolveMountedLineSelectionPlacement,
+   resolveVisibleSelectionPlacement,
+@@ -1302,7 +1308,7 @@ function EditableFileSurface({
+ 
+   return (
+     <EditProvider createEditor={createFileEditor}>
+-      <div ref={setSurfaceElement} className="flex min-h-0 flex-1">
++      <div ref={setSurfaceElement} data-file-line-selection-surface="" className="flex min-h-0 flex-1">
+         <Virtualizer
+           className="file-preview-virtualizer min-h-0 flex-1 overflow-auto"
+           config={{
+@@ -1522,6 +1528,24 @@ function FilePreviewPanelContent({
+       }),
+     );
+   };
++  const [previewSurfaceContainer, setPreviewSurfaceContainer] = useState<HTMLDivElement | null>(
++    null,
++  );
++  const quotePreviewTextSelection = (selection: FileTextSelection) => {
++    if (!relativePath) return;
++    addReviewComment(
++      composerDraftTarget,
++      buildFileTextQuote({
++        id: nextFileCommentId(),
++        filePath: relativePath,
++        selectedText: selection.text,
++        rangeLabel: selection.rangeLabel,
++        startIndex: selection.startIndex,
++        endIndex: selection.endIndex,
++      }),
++    );
++    previewSurfaceContainer?.ownerDocument.defaultView?.getSelection()?.removeAllRanges();
++  };
+   const gt = useGT();
+   const sizeFormat = new Intl.NumberFormat(useFormattingLocale());
+   const m = useMessages();
+@@ -2031,6 +2055,7 @@ function FilePreviewPanelContent({
+       ) : null}
+       <div className="flex min-h-0 flex-1 overflow-hidden">
+         <div
++          ref={setPreviewSurfaceContainer}
+           className={cn("min-w-0 flex-1 flex-col overflow-hidden", previewPath ? "flex" : "hidden")}
+         >
+           {mayOpenEditor ? (
+@@ -2240,6 +2265,13 @@ function FilePreviewPanelContent({
+               </DiffWorkerPoolProvider>
+             )
+           ) : null}
++          <FileSelectionToolbar<FileTextSelection>
++            container={previewSurfaceContainer}
++            disabled={!previewPath || isFolder}
++            resetKey={`${threadRef.threadId}:${previewPath ?? ""}:${renderMarkdown}:${renderTable}:${fileRefreshRevision}`}
++            resolveSelection={() => resolveDomTextSelection(previewSurfaceContainer)}
++            onQuote={quotePreviewTextSelection}
++          />
+         </div>
+         {showExplorer ? (
+           <FileExplorerPane resizable={Boolean(previewPath)}>
+diff --git a/apps/web/src/components/files/FileSelectionToolbar.tsx b/apps/web/src/components/files/FileSelectionToolbar.tsx
+index e2a8c2a2..3c7cb652 100644
+--- a/apps/web/src/components/files/FileSelectionToolbar.tsx
++++ b/apps/web/src/components/files/FileSelectionToolbar.tsx
+@@ -27,16 +27,96 @@ export interface FileLineSelectionRange {
+   readonly endLine: number;
+ }
+ 
++export interface FileTextSelection {
++  readonly text: string;
++  readonly rangeLabel: string;
++  readonly startIndex: number;
++  readonly endIndex: number;
++}
++
+ export type FileSelectionPlacement = Pick<
+   Parameters<typeof resolveSelectionToolbarPosition>[0],
+   "bounds" | "selection" | "anchorLeft"
+ >;
+ 
+-export interface ResolvedFileSelection {
+-  readonly range: FileLineSelectionRange;
++export interface ResolvedFileSelection<T = FileLineSelectionRange> {
++  readonly range: T;
+   readonly placement: FileSelectionPlacement;
+ }
+ 
++function elementForNode(node: Node | null): Element | null {
++  if (!node) return null;
++  return node.nodeType === Node.ELEMENT_NODE ? (node as Element) : node.parentElement;
++}
++
++function isEditableSelectionTarget(node: Node | null): boolean {
++  const element = elementForNode(node);
++  if (!element) return false;
++  return (
++    element.closest("input, textarea, [contenteditable=''], [contenteditable='true']") !== null
++  );
++}
++
++function pdfPageNumberForNode(node: Node | null): number | null {
++  const raw = elementForNode(node)?.closest<HTMLElement>("[data-pdf-page]")?.dataset.pdfPage;
++  if (!raw) return null;
++  const page = Number(raw);
++  return Number.isInteger(page) && page >= 1 ? page : null;
++}
++
++export function resolveDomTextSelection(
++  container: HTMLElement | null,
++): ResolvedFileSelection<FileTextSelection> | null {
++  if (!container) return null;
++  const selection = container.ownerDocument.defaultView?.getSelection();
++  if (!selection || selection.isCollapsed || selection.rangeCount === 0) return null;
++  const domRange = selection.getRangeAt(0);
++  if (!container.contains(domRange.startContainer) || !container.contains(domRange.endContainer)) {
++    return null;
++  }
++  if (
++    isEditableSelectionTarget(domRange.startContainer) ||
++    isEditableSelectionTarget(domRange.endContainer)
++  ) {
++    return null;
++  }
++  const startElement = elementForNode(domRange.startContainer);
++  const endElement = elementForNode(domRange.endContainer);
++  if (
++    startElement?.closest("[data-file-line-selection-surface]") ||
++    endElement?.closest("[data-file-line-selection-surface]")
++  ) {
++    return null;
++  }
++  const text = selection.toString().trim();
++  if (text.length === 0) return null;
++  const bounds = container.getBoundingClientRect();
++  const rects = Array.from(domRange.getClientRects());
++  const placement =
++    resolveVisibleSelectionPlacement(bounds, rects) ??
++    resolveVisibleSelectionPlacement(bounds, [domRange.getBoundingClientRect()]);
++  if (!placement) return null;
++
++  const startPage = pdfPageNumberForNode(domRange.startContainer);
++  const endPage = pdfPageNumberForNode(domRange.endContainer);
++  let rangeLabel = "Selection";
++  let startIndex = 0;
++  let endIndex = 0;
++  if (startPage !== null || endPage !== null) {
++    const first = Math.min(startPage ?? endPage!, endPage ?? startPage!);
++    const last = Math.max(startPage ?? endPage!, endPage ?? startPage!);
++    // oxlint-disable-next-line t3code/no-untranslated-copy -- stored in the review comment record sent to the agent
++    rangeLabel = first === last ? `Page ${first}` : `Pages ${first} to ${last}`;
++    startIndex = first - 1;
++    endIndex = last - 1;
++  }
++
++  return {
++    range: { text, rangeLabel, startIndex, endIndex },
++    placement,
++  };
++}
++
+ /** Whether any Pierre editor selection covers a non-empty character span. */
+ export function hasNonCollapsedEditorSelection(
+   selections: ReadonlyArray<Pick<EditorSelection, "start" | "end">> | undefined,
+@@ -112,13 +192,13 @@ export function resolveMountedLineSelectionPlacement(
+   return resolveVisibleSelectionPlacement(bounds, lineRects);
+ }
+ 
+-interface ActiveFileSelection {
++interface ActiveFileSelection<T = FileLineSelectionRange> {
+   readonly container: HTMLElement;
+   readonly resetKey: string | number | undefined;
+-  readonly value: ResolvedFileSelection;
++  readonly value: ResolvedFileSelection<T>;
+ }
+ 
+-export function FileSelectionToolbar({
++export function FileSelectionToolbar<T = FileLineSelectionRange>({
+   container,
+   disabled = false,
+   resetKey,
+@@ -133,11 +213,11 @@ export function FileSelectionToolbar({
+   readonly resetKey?: string | number;
+   readonly watchKeyboard?: boolean;
+   readonly toolbarElementRef?: RefObject<HTMLDivElement | null>;
+-  readonly resolveSelection: () => ResolvedFileSelection | null;
+-  readonly onQuote: (range: FileLineSelectionRange) => void;
+-  readonly onComment?: (range: FileLineSelectionRange) => void;
++  readonly resolveSelection: () => ResolvedFileSelection<T> | null;
++  readonly onQuote: (range: T) => void;
++  readonly onComment?: (range: T) => void;
+ }) {
+-  const [activeSelection, setActiveSelection] = useState<ActiveFileSelection | null>(null);
++  const [activeSelection, setActiveSelection] = useState<ActiveFileSelection<T> | null>(null);
+   const toolbarRef = useRef<HTMLDivElement | null>(null);
+   const actionsRef = useRef<ReturnType<typeof observeSelectionActions> | null>(null);
+   const gt = useGT();
+diff --git a/apps/web/src/components/files/PdfViewer.tsx b/apps/web/src/components/files/PdfViewer.tsx
+index b3ada32e..7b164cd9 100644
+--- a/apps/web/src/components/files/PdfViewer.tsx
++++ b/apps/web/src/components/files/PdfViewer.tsx
+@@ -216,7 +216,7 @@ function PdfPage(props: {
+         aria-label={gt`Page ${{ number: String(index + 1) }}`}
+         className="block h-full w-full"
+       />
+-      <div ref={text} data-pdf-text-layer />
++      <div ref={text} data-pdf-text-layer data-pdf-page={index + 1} />
+       {links.length ? (
+         <div className="pointer-events-none absolute inset-0">
+           {links.map((link) => {
+diff --git a/apps/web/src/components/files/ReadOnlySourcePreview.tsx b/apps/web/src/components/files/ReadOnlySourcePreview.tsx
+index ea0b2759..bc846706 100644
+--- a/apps/web/src/components/files/ReadOnlySourcePreview.tsx
++++ b/apps/web/src/components/files/ReadOnlySourcePreview.tsx
+@@ -187,6 +187,7 @@ export default function ReadOnlySourcePreview(props: {
+     <div
+       ref={wrapper}
+       className="contents"
++      data-file-line-selection-surface={onQuoteSelection ? "" : undefined}
+       aria-keyshortcuts="Space Shift+Space"
+       onCopy={copySelection}
+       onKeyDown={selectAllSource}
+diff --git a/apps/web/src/reviewCommentContext.ts b/apps/web/src/reviewCommentContext.ts
+index 2e3b9925..0b44c327 100644
+--- a/apps/web/src/reviewCommentContext.ts
++++ b/apps/web/src/reviewCommentContext.ts
+@@ -101,6 +101,35 @@ export function buildFileReviewComment(input: {
+   };
+ }
+ 
++export function buildFileTextQuote(input: {
++  id: string;
++  filePath: string;
++  selectedText: string;
++  rangeLabel?: string | undefined;
++  startIndex?: number | undefined;
++  endIndex?: number | undefined;
++  fenceLanguage?: string | undefined;
++}): ReviewCommentContext {
++  const sectionId = `file:${input.filePath}`;
++  return {
++    id: input.id,
++    sectionId,
++    sectionTitle: resolveReviewCommentSectionTitle({
++      sectionId,
++      sectionTitle: FILE_COMMENT_SECTION_TITLE,
++      text: "",
++    }),
++    filePath: input.filePath,
++    startIndex: input.startIndex ?? 0,
++    endIndex: input.endIndex ?? 0,
++    // oxlint-disable-next-line t3code/no-untranslated-copy -- stored in the review comment record sent to the agent
++    rangeLabel: input.rangeLabel ?? "Selection",
++    text: "",
++    diff: input.selectedText,
++    fenceLanguage: input.fenceLanguage ?? "text",
++  };
++}
++
+ function stripTrailingNewline(value: string): string {
+   return value.endsWith("\n") ? value.slice(0, -1) : value;
+ }

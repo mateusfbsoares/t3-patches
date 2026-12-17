@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Print paths relative to the frontend directory, in stable application order.
+set -euo pipefail
+export LC_ALL=C
+cd "$(dirname "$(readlink -f "$0")")/../patches/frontend"
+shopt -s nullglob
+files=(*/*.patch)
+(( ${#files[@]} )) || { echo "No frontend patches found" >&2; exit 1; }
+if (( $# == 0 )); then set -- all; fi
+declare -A selected=()
+for name in "$@"; do
+  found=false
+  for file in "${files[@]}"; do
+    if [[ $name == all || $name == "${file%/*}" || $name == "$file" ]]; then
+      selected[$file]=1
+      found=true
+    fi
+  done
+  "$found" || { echo "Unknown patch: $name" >&2; exit 1; }
+done
+for file in "${files[@]}"; do
+  if [[ -n ${selected[$file]:-} ]]; then printf '%s\n' "$file"; fi
+done
