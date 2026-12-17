@@ -1,8 +1,14 @@
 diff --git a/apps/web/src/components/files/FilePreviewPanel.tsx b/apps/web/src/components/files/FilePreviewPanel.tsx
-index 9066e46f..8ec32a6e 100644
+index 9066e46f..6dfffe82 100644
 --- a/apps/web/src/components/files/FilePreviewPanel.tsx
 +++ b/apps/web/src/components/files/FilePreviewPanel.tsx
-@@ -95,7 +95,11 @@ import { resolvePathLinkTarget } from "@t3tools/shared/fileLinks";
+@@ -90,12 +90,16 @@ import { PREFERRED_HIGHLIGHTER } from "~/lib/syntaxHighlighting";
+ import { cn } from "~/lib/utils";
+ import { requestWorkspaceFocus } from "~/lib/workspaceFocus";
+ import type { ChatFileAttachment } from "~/types";
+-import { isHostPath } from "@t3tools/shared/path";
++import { isHostPath, workspaceRelativeFilePath } from "@t3tools/shared/path";
+ import { resolvePathLinkTarget } from "@t3tools/shared/fileLinks";
  import { ScrollArea } from "~/components/ui/scroll-area";
  import { stackedThreadToast, toastManager } from "~/components/ui/toast";
  import { type DraftId, useComposerDraftStore } from "~/composerDraftStore";
@@ -26,29 +32,50 @@ index 9066e46f..8ec32a6e 100644
    resolveEditorSelectedLineRange,
    resolveMountedLineSelectionPlacement,
    resolveVisibleSelectionPlacement,
-@@ -1302,7 +1308,7 @@ function EditableFileSurface({
+@@ -1302,7 +1308,11 @@ function EditableFileSurface({
  
    return (
      <EditProvider createEditor={createFileEditor}>
 -      <div ref={setSurfaceElement} className="flex min-h-0 flex-1">
-+      <div ref={setSurfaceElement} data-file-line-selection-surface="" className="flex min-h-0 flex-1">
++      <div
++        ref={setSurfaceElement}
++        data-file-line-selection-surface=""
++        className="flex min-h-0 flex-1"
++      >
          <Virtualizer
            className="file-preview-virtualizer min-h-0 flex-1 overflow-auto"
            config={{
-@@ -1522,6 +1528,24 @@ function FilePreviewPanelContent({
+@@ -1522,6 +1532,9 @@ function FilePreviewPanelContent({
        }),
      );
    };
 +  const [previewSurfaceContainer, setPreviewSurfaceContainer] = useState<HTMLDivElement | null>(
 +    null,
 +  );
+   const gt = useGT();
+   const sizeFormat = new Intl.NumberFormat(useFormattingLocale());
+   const m = useMessages();
+@@ -1783,6 +1796,31 @@ function FilePreviewPanelContent({
+       : relativePath && attachment === undefined
+         ? resolvePathLinkTarget(relativePath, cwd)
+         : null;
 +  const quotePreviewTextSelection = (selection: FileTextSelection) => {
 +    if (!relativePath) return;
++    // The first send gives a no-project draft its own directory. Keep both the
++    // open tab and the quote pointing at the file selected under the old root.
++    const filePath =
++      draft &&
++      absolutePath &&
++      !isHostPath(relativePath) &&
++      workspaceRelativeFilePath(cwd, serverConfig?.scratchWorkspaceRoot) === "."
++        ? absolutePath
++        : relativePath;
++    if (filePath !== relativePath) onNavigateFolder(filePath, filePath, false);
 +    addReviewComment(
 +      composerDraftTarget,
 +      buildFileTextQuote({
 +        id: nextFileCommentId(),
-+        filePath: relativePath,
++        filePath,
 +        selectedText: selection.text,
 +        rangeLabel: selection.rangeLabel,
 +        startIndex: selection.startIndex,
@@ -57,10 +84,10 @@ index 9066e46f..8ec32a6e 100644
 +    );
 +    previewSurfaceContainer?.ownerDocument.defaultView?.getSelection()?.removeAllRanges();
 +  };
-   const gt = useGT();
-   const sizeFormat = new Intl.NumberFormat(useFormattingLocale());
-   const m = useMessages();
-@@ -2031,6 +2055,7 @@ function FilePreviewPanelContent({
+   const downloadFile = useFileDownload(environmentId);
+   // PDFs, large text, and binary or document files render their own Save button.
+   const rendersOwnSave = isPdf || showsLargeText || rendersDocumentPreview;
+@@ -2031,6 +2069,7 @@ function FilePreviewPanelContent({
        ) : null}
        <div className="flex min-h-0 flex-1 overflow-hidden">
          <div
@@ -68,7 +95,7 @@ index 9066e46f..8ec32a6e 100644
            className={cn("min-w-0 flex-1 flex-col overflow-hidden", previewPath ? "flex" : "hidden")}
          >
            {mayOpenEditor ? (
-@@ -2240,6 +2265,13 @@ function FilePreviewPanelContent({
+@@ -2240,6 +2279,13 @@ function FilePreviewPanelContent({
                </DiffWorkerPoolProvider>
              )
            ) : null}
@@ -83,10 +110,10 @@ index 9066e46f..8ec32a6e 100644
          {showExplorer ? (
            <FileExplorerPane resizable={Boolean(previewPath)}>
 diff --git a/apps/web/src/components/files/FileSelectionToolbar.tsx b/apps/web/src/components/files/FileSelectionToolbar.tsx
-index e2a8c2a2..3c7cb652 100644
+index e2a8c2a2..5002351d 100644
 --- a/apps/web/src/components/files/FileSelectionToolbar.tsx
 +++ b/apps/web/src/components/files/FileSelectionToolbar.tsx
-@@ -27,16 +27,96 @@ export interface FileLineSelectionRange {
+@@ -27,16 +27,95 @@ export interface FileLineSelectionRange {
    readonly endLine: number;
  }
  
@@ -170,7 +197,6 @@ index e2a8c2a2..3c7cb652 100644
 +  if (startPage !== null || endPage !== null) {
 +    const first = Math.min(startPage ?? endPage!, endPage ?? startPage!);
 +    const last = Math.max(startPage ?? endPage!, endPage ?? startPage!);
-+    // oxlint-disable-next-line t3code/no-untranslated-copy -- stored in the review comment record sent to the agent
 +    rangeLabel = first === last ? `Page ${first}` : `Pages ${first} to ${last}`;
 +    startIndex = first - 1;
 +    endIndex = last - 1;
@@ -185,7 +211,7 @@ index e2a8c2a2..3c7cb652 100644
  /** Whether any Pierre editor selection covers a non-empty character span. */
  export function hasNonCollapsedEditorSelection(
    selections: ReadonlyArray<Pick<EditorSelection, "start" | "end">> | undefined,
-@@ -112,13 +192,13 @@ export function resolveMountedLineSelectionPlacement(
+@@ -112,13 +191,13 @@ export function resolveMountedLineSelectionPlacement(
    return resolveVisibleSelectionPlacement(bounds, lineRects);
  }
  
@@ -202,7 +228,7 @@ index e2a8c2a2..3c7cb652 100644
    container,
    disabled = false,
    resetKey,
-@@ -133,11 +213,11 @@ export function FileSelectionToolbar({
+@@ -133,11 +212,11 @@ export function FileSelectionToolbar({
    readonly resetKey?: string | number;
    readonly watchKeyboard?: boolean;
    readonly toolbarElementRef?: RefObject<HTMLDivElement | null>;
