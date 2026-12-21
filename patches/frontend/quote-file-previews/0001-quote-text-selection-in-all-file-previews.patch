@@ -1,32 +1,31 @@
 diff --git a/apps/web/src/components/chat/RightPanelSurfaceContent.tsx b/apps/web/src/components/chat/RightPanelSurfaceContent.tsx
-index 1baff757..b99600fb 100644
+index 7205dadf..dd52f671 100644
 --- a/apps/web/src/components/chat/RightPanelSurfaceContent.tsx
 +++ b/apps/web/src/components/chat/RightPanelSurfaceContent.tsx
-@@ -314,12 +314,18 @@ export function RightPanelSurfaceContent(props: {
-     case "file": {
-       const files = props.files;
-       const attachment = surface.kind === "file" ? surface.attachment : undefined;
+@@ -158,11 +158,17 @@ export function RightPanelSurfaceContent(props: RightPanelSurfaceContentProps) {
+   const panels = [...(workspaceSurface ? [workspaceSurface] : []), ...attachmentSurfaces]
+     .map((panel) => {
+       const attachment = panel.kind === "file" ? panel.attachment : undefined;
 +      // A scratch draft changes workspace on first send. The PDF viewer below
 +      // already keys each document by absolute path, so preserve its parent.
 +      const workspaceKey =
-+        surface.kind === "file" && /\.pdf$/i.test(surface.relativePath)
-+          ? `pdf:${scopedThreadKey(threadRef)}`
++        panel.kind === "file" && /\.pdf$/i.test(panel.relativePath)
++          ? `pdf:${scope}`
 +          : files.workspaceRoot;
-       if (!attachment && (files.projectName === null || !files.workspaceRoot)) return null;
-       return (
-         <Suspense fallback={null}>
-           <FilePreviewPanel
-             key={`${props.environmentId}:${
--              attachment ? `attachment:${attachment.id}` : files.workspaceRoot
-+              attachment ? `attachment:${attachment.id}` : workspaceKey
-             }`}
-             environmentId={props.environmentId}
-             cwd={files.workspaceRoot ?? ""}
+       return {
+         panel,
+         attachment,
+         key: `${props.environmentId}:${
+-          attachment ? `attachment:${attachment.id}` : files.workspaceRoot
++          attachment ? `attachment:${attachment.id}` : workspaceKey
+         }`,
+       };
+     })
 diff --git a/apps/web/src/components/files/FilePreviewPanel.tsx b/apps/web/src/components/files/FilePreviewPanel.tsx
-index 9066e46f..6a848544 100644
+index 4c324f60..5e88d93a 100644
 --- a/apps/web/src/components/files/FilePreviewPanel.tsx
 +++ b/apps/web/src/components/files/FilePreviewPanel.tsx
-@@ -90,12 +90,16 @@ import { PREFERRED_HIGHLIGHTER } from "~/lib/syntaxHighlighting";
+@@ -92,12 +92,16 @@ import { PREFERRED_HIGHLIGHTER } from "~/lib/syntaxHighlighting";
  import { cn } from "~/lib/utils";
  import { requestWorkspaceFocus } from "~/lib/workspaceFocus";
  import type { ChatFileAttachment } from "~/types";
@@ -45,7 +44,7 @@ index 9066e46f..6a848544 100644
  import { assetEnvironment } from "~/state/assets";
  import { useFileDownload } from "./useFileDownload";
  import { usePreviewAvailable } from "~/browser/previewRuntime";
-@@ -143,8 +147,10 @@ import SourceFilePreview, { type ReadOnlySourceQuoteSelection } from "./ReadOnly
+@@ -145,8 +149,10 @@ import SourceFilePreview, { type ReadOnlySourceQuoteSelection } from "./ReadOnly
  import {
    type FileLineSelectionRange,
    FileSelectionToolbar,
@@ -56,7 +55,7 @@ index 9066e46f..6a848544 100644
    resolveEditorSelectedLineRange,
    resolveMountedLineSelectionPlacement,
    resolveVisibleSelectionPlacement,
-@@ -341,7 +347,32 @@ export function WorkspaceBrowserPreview(props: {
+@@ -348,7 +354,32 @@ export function WorkspaceBrowserPreview(props: {
    const assetRevision = withRefreshRevision(props.workspaceMutationId, props.refreshRevision ?? 0);
    // Each workspace mutation or manual refresh re-mints the URL: a file outside the workspace is
    // signed by its inode, which an atomic replace changes.
@@ -90,7 +89,7 @@ index 9066e46f..6a848544 100644
    const refreshAssetUrl = useAssetUrlRefresh(props.environmentId, resource);
    // Servers that report the file's revision let an unchanged page stay loaded; older ones only
    // offer the workspace mutation, which changes after every command.
-@@ -400,7 +431,6 @@ export function WorkspaceBrowserPreview(props: {
+@@ -407,7 +438,6 @@ export function WorkspaceBrowserPreview(props: {
        </div>
      );
    }
@@ -98,7 +97,7 @@ index 9066e46f..6a848544 100644
    return (
      <BrowserDocumentFrame
        src={`${url}${revisionSuffix}`}
-@@ -1302,7 +1332,11 @@ function EditableFileSurface({
+@@ -1348,7 +1378,11 @@ function EditableFileSurface({
  
    return (
      <EditProvider createEditor={createFileEditor}>
@@ -111,7 +110,7 @@ index 9066e46f..6a848544 100644
          <Virtualizer
            className="file-preview-virtualizer min-h-0 flex-1 overflow-auto"
            config={{
-@@ -1522,6 +1556,9 @@ function FilePreviewPanelContent({
+@@ -1569,6 +1603,9 @@ function FilePreviewPanelContent({
        }),
      );
    };
@@ -121,7 +120,7 @@ index 9066e46f..6a848544 100644
    const gt = useGT();
    const sizeFormat = new Intl.NumberFormat(useFormattingLocale());
    const m = useMessages();
-@@ -1783,6 +1820,31 @@ function FilePreviewPanelContent({
+@@ -1833,6 +1870,31 @@ function FilePreviewPanelContent({
        : relativePath && attachment === undefined
          ? resolvePathLinkTarget(relativePath, cwd)
          : null;
@@ -153,15 +152,15 @@ index 9066e46f..6a848544 100644
    const downloadFile = useFileDownload(environmentId);
    // PDFs, large text, and binary or document files render their own Save button.
    const rendersOwnSave = isPdf || showsLargeText || rendersDocumentPreview;
-@@ -2031,6 +2093,7 @@ function FilePreviewPanelContent({
-       ) : null}
-       <div className="flex min-h-0 flex-1 overflow-hidden">
+@@ -2097,6 +2159,7 @@ function FilePreviewPanelContent({
+         )}
+       >
          <div
 +          ref={setPreviewSurfaceContainer}
-           className={cn("min-w-0 flex-1 flex-col overflow-hidden", previewPath ? "flex" : "hidden")}
-         >
-           {mayOpenEditor ? (
-@@ -2240,6 +2303,13 @@ function FilePreviewPanelContent({
+           className={cn(
+             "min-w-0 flex-1 flex-col overflow-hidden",
+             previewPath
+@@ -2344,6 +2407,13 @@ function FilePreviewPanelContent({
                </DiffWorkerPoolProvider>
              )
            ) : null}
@@ -311,7 +310,7 @@ index e2a8c2a2..5002351d 100644
    const actionsRef = useRef<ReturnType<typeof observeSelectionActions> | null>(null);
    const gt = useGT();
 diff --git a/apps/web/src/components/files/PdfViewer.tsx b/apps/web/src/components/files/PdfViewer.tsx
-index b3ada32e..7b164cd9 100644
+index d45e9289..3a8fb6fc 100644
 --- a/apps/web/src/components/files/PdfViewer.tsx
 +++ b/apps/web/src/components/files/PdfViewer.tsx
 @@ -216,7 +216,7 @@ function PdfPage(props: {
@@ -324,10 +323,10 @@ index b3ada32e..7b164cd9 100644
          <div className="pointer-events-none absolute inset-0">
            {links.map((link) => {
 diff --git a/apps/web/src/components/files/ReadOnlySourcePreview.tsx b/apps/web/src/components/files/ReadOnlySourcePreview.tsx
-index ea0b2759..bc846706 100644
+index 5413769c..69e4e633 100644
 --- a/apps/web/src/components/files/ReadOnlySourcePreview.tsx
 +++ b/apps/web/src/components/files/ReadOnlySourcePreview.tsx
-@@ -187,6 +187,7 @@ export default function ReadOnlySourcePreview(props: {
+@@ -183,6 +183,7 @@ export default function ReadOnlySourcePreview(props: {
      <div
        ref={wrapper}
        className="contents"
@@ -336,7 +335,7 @@ index ea0b2759..bc846706 100644
        onCopy={copySelection}
        onKeyDown={selectAllSource}
 diff --git a/apps/web/src/reviewCommentContext.ts b/apps/web/src/reviewCommentContext.ts
-index 2e3b9925..0b44c327 100644
+index b76253db..59df9677 100644
 --- a/apps/web/src/reviewCommentContext.ts
 +++ b/apps/web/src/reviewCommentContext.ts
 @@ -101,6 +101,35 @@ export function buildFileReviewComment(input: {
@@ -373,5 +372,5 @@ index 2e3b9925..0b44c327 100644
 +}
 +
  function stripTrailingNewline(value: string): string {
-   return value.endsWith("\n") ? value.slice(0, -1) : value;
+   return value.replace(/\r?\n$|\r$/, "");
  }
