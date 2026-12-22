@@ -15,7 +15,14 @@ If you press Enter again before the transcript is ready, the message is sent onc
 - **0002** adds the Ctrl+Enter behavior and needs 0001.
 - **0003** adds the Ctrl+Shift+Enter behavior and needs 0002.
 
-To use Shift for queueing while typing too, no patch is needed. In **Settings → Keybindings**, change **Composer: Opposite Queue or Steer Action** from Ctrl+Enter to Shift+Enter. While a turn runs, Shift+Enter then queues, Ctrl+Enter steers like Enter, and Alt+Enter adds a new line.
+To queue with Ctrl+Shift+Enter while typing too, no patch is needed. In `~/.t3/userdata/keybindings.json`, replace the `composer.sendAlternate` rule and the `mod+shift+enter` rule of `thread.steerQueuedMessage` with these, in this order:
+
+```json
+{ "key": "mod+shift+enter", "command": "thread.steerQueuedMessage", "when": "!terminalFocus && (!composerFocus || composerEmpty || !turnRunning)" },
+{ "key": "mod+shift+enter", "command": "composer.sendAlternate", "when": "composerFocus && turnRunning && !composerEmpty" }
+```
+
+While a turn runs, Ctrl+Shift+Enter then queues what you typed, Ctrl+Enter steers like Enter, and Shift+Enter still adds a new line. With an empty composer, Ctrl+Shift+Enter still sends the first queued message.
 
 Run `./install.sh enter-finishes-dictation` from the repository root, then [activate the frontend](../../../README.md#activate-once).
 
