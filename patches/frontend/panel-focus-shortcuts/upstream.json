@@ -1,0 +1,22 @@
+{
+  "title": "Panel Focus Shortcuts",
+  "ends": "An official nightly adds commands to focus the main chat, focus the right panel, and cycle right panel tabs. Then remove the patch, its catalog rows and the fork branch.",
+  "link": "https://github.com/pingdotgg/t3code/discussions/58861",
+  "watch": [
+    {
+      "label": "right panel shortcut commands",
+      "file": "apps/web/src/components/chat/useRightPanelActions.ts",
+      "from": "  const shortcuts = {",
+      "to": "  } satisfies ChatShortcutCommands;",
+      "fingerprint": "43ea562f67b8a76b"
+    },
+    {
+      "label": "side chat pane commands",
+      "file": "apps/web/src/components/chat/useChatShortcuts.ts",
+      "from": "const SIDE_CHAT_PANE_COMMANDS",
+      "to": "]);",
+      "fingerprint": "e14afbeae2ad1295"
+    }
+  ],
+  "reviewed": "v0.1.18-nightly.20261221.6574"
+}

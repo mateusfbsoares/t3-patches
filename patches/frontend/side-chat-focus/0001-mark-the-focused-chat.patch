@@ -31,7 +31,7 @@ index 467f28b40e..9d1937aa9f 100644
              ref={threadPanelPopoverAnchorRef}
 diff --git a/apps/web/src/components/chat/KeyboardChatLine.tsx b/apps/web/src/components/chat/KeyboardChatLine.tsx
 new file mode 100644
-index 0000000000..8c65152b16
+index 0000000000..ce23a88d6d
 --- /dev/null
 +++ b/apps/web/src/components/chat/KeyboardChatLine.tsx
 @@ -0,0 +1,44 @@
@@ -71,7 +71,7 @@ index 0000000000..8c65152b16
 +      data-keyboard-chat={props.sideThreadId === undefined ? "main" : "side"}
 +      data-active={active}
 +      className={cn(
-+        "pointer-events-none absolute inset-x-0 z-20 h-0.5 bg-primary",
++        "pointer-events-none absolute inset-x-0 z-20 h-px bg-ring/40",
 +        // Under the main header, level with the side chat's line under the panel tabs.
 +        props.sideThreadId === undefined ? "top-(--chat-header-height)" : "top-0",
 +        !active && "invisible",

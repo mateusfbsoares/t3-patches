@@ -1,0 +1,15 @@
+# Panel Focus Shortcuts
+
+Direct shortcuts to jump between the main chat and the right panel (side chat), and to cycle through tabs in the right panel:
+
+- **Ctrl+Shift+H** (Cmd+Shift+H on Mac): focus the main chat (`chat.focusMain`).
+- **Ctrl+Shift+L** (Cmd+Shift+L on Mac): focus the right panel / side chat (`rightPanel.focus`). Opens the panel if it has tabs and is closed.
+- **Ctrl+Tab** / **Ctrl+Shift+Tab** (desktop): switch to the next or previous tab in the right panel (`rightPanel.nextTab` / `rightPanel.previousTab`).
+
+All four work from both the main chat and an open side chat. Because the official server does not know these commands yet, changing them in **Settings → Keybindings** fails to save; edit the default bindings in [the patch](0001-focus-main-side-chat-and-cycle-panel-tabs.patch) and rebuild if you want different keys.
+
+Run `./install.sh panel-focus-shortcuts` from the repository root, then [activate the frontend](../../../README.md#activate-once).
+
+**Retire when** an official nightly adds commands to focus the main chat, focus the right panel, and cycle right panel tabs. Every rebuild for a new version compares the official right panel shortcuts with the ones listed in [upstream.json](upstream.json), and notifies when they change.
+
+[Upstream request (panel tab cycling)](https://github.com/pingdotgg/t3code/discussions/58861) · [Fork branch](https://github.com/mateusfbsoares/t3code/tree/panel-focus-shortcuts)

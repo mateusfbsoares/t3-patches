@@ -6,6 +6,7 @@ Unofficial patches for the T3 Code desktop app. This project is independent of T
 | --- | --- |
 | [Dictation Recovery](patches/frontend/dictation-recovery) | Get a dictation back after closing, reloading or crashing mid-recording. |
 | [Enter Finishes Dictation](patches/frontend/enter-finishes-dictation) | Press Enter while dictating to write the text without sending. Ctrl+Enter sends it. |
+| [Panel Focus Shortcuts](patches/frontend/panel-focus-shortcuts) | Jump to the main chat (Ctrl+Shift+H) or side panel (Ctrl+Shift+L), and cycle right-panel tabs with Ctrl+Tab. |
 | [Quiet Details](patches/frontend/quiet-details) | Start new threads with details closed. Keep typing in the composer when opening details. |
 | [Quote File Previews](patches/frontend/quote-file-previews) | Quote selected text from rendered sidebar previews, including page numbers for PDFs. |
 | [Response Usage](patches/frontend/response-usage) | Show what Codex, Claude and Antigravity have left right now and when it resets, also before starting a chat, and which responses used a lot. Click a provider to move every active thread to it, except the ones you locked. |

@@ -1,0 +1,282 @@
+diff --git a/apps/web/src/components/ChatView.tsx b/apps/web/src/components/ChatView.tsx
+index 467f28b40e..dd8f3bc4ce 100644
+--- a/apps/web/src/components/ChatView.tsx
++++ b/apps/web/src/components/ChatView.tsx
+@@ -10,7 +10,7 @@ import {
+   draftRuntimeModeLimitsInstance,
+   draftSupportedRuntimeModes,
+ } from "./chat/runtimeModeConfig";
+-import { workspaceAreaProps } from "../lib/workspaceFocus";
++import { requestWorkspaceContentFocus, workspaceAreaProps } from "../lib/workspaceFocus";
+ import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
+ import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
+ import { queuedRunEditBlockedReason } from "@t3tools/client-runtime/queued-run-edit";
+@@ -3395,6 +3395,15 @@ export default function ChatView(props: ChatViewProps) {
+         if (!activeRightPanelSurface) return false;
+         if (!event.repeat) closeActiveRightPanelSurfaceStable();
+       },
++      "chat.focusMain": ({ event }) => {
++        if (event.repeat) return;
++        if (rightPanelMaximized) {
++          toggleRightPanelMaximizedStable();
++          requestWorkspaceContentFocus(view.document);
++          return;
++        }
++        focusComposerStable();
++      },
+       "thread.copyReference": ({ event }) => {
+         if (!event.repeat) copyActiveThreadReference();
+       },
+diff --git a/apps/web/src/components/chat/panelFocusShortcuts.browser.test.tsx b/apps/web/src/components/chat/panelFocusShortcuts.browser.test.tsx
+new file mode 100644
+index 0000000000..7bd4162bc2
+--- /dev/null
++++ b/apps/web/src/components/chat/panelFocusShortcuts.browser.test.tsx
+@@ -0,0 +1,109 @@
++import { ThreadId } from "@t3tools/contracts";
++import { compileResolvedKeybindingsConfig, DEFAULT_KEYBINDINGS } from "@t3tools/shared/keybindings";
++import { useState } from "react";
++import { page, userEvent } from "vite-plus/test/browser";
++import { expect, it } from "vite-plus/test";
++
++import { render } from "../../../test/render";
++import { useChatShortcuts, type ChatShortcutCommands } from "./useChatShortcuts";
++
++const keybindings = compileResolvedKeybindingsConfig(
++  DEFAULT_KEYBINDINGS.filter(
++    (rule) =>
++      rule.command === "chat.focusMain" ||
++      rule.command === "rightPanel.focus" ||
++      rule.command === "rightPanel.nextTab" ||
++      rule.command === "rightPanel.previousTab",
++  ),
++);
++
++function Harness(props: { readonly commands: ChatShortcutCommands; readonly isDesktop?: boolean }) {
++  const [mainComposer, setMainComposer] = useState<HTMLDivElement | null>(null);
++  const [sideComposer, setSideComposer] = useState<HTMLDivElement | null>(null);
++  const getShortcutContext = () => ({
++    terminalFocus: false,
++    terminalOpen: false,
++    previewFocus: false,
++    previewOpen: false,
++    rightPanelOpen: true,
++    editableFocus: true,
++    composerFocus: true,
++    composerEmpty: true,
++    draftThreadRoute: false,
++    turnRunning: false,
++    modelPickerOpen: false,
++    usagePageOpen: false,
++    isDesktop: props.isDesktop ?? true,
++    isWeb: false,
++    isMac: false,
++  });
++
++  useChatShortcuts({
++    enabled: true,
++    embedded: false,
++    composerElement: mainComposer,
++    keybindings,
++    scriptKeybindings: [],
++    getShortcutContext,
++    threadFindActive: false,
++    threadFindKey: null,
++    composerRef: { current: null },
++    branchToolbarRef: { current: null },
++    closeThreadFind: () => {},
++    commands: props.commands,
++    fallback: () => undefined,
++  });
++
++  useChatShortcuts({
++    enabled: true,
++    embedded: true,
++    composerElement: sideComposer,
++    keybindings,
++    scriptKeybindings: [],
++    getShortcutContext,
++    threadFindActive: false,
++    threadFindKey: null,
++    composerRef: { current: null },
++    branchToolbarRef: { current: null },
++    closeThreadFind: () => {},
++    commands: {},
++    fallback: () => undefined,
++  });
++
++  return (
++    <div>
++      <div ref={setMainComposer}>
++        <textarea aria-label="Main composer" />
++      </div>
++      <div data-side-chat-pane={ThreadId.make("side-1")}>
++        <div ref={setSideComposer}>
++          <textarea aria-label="Side composer" />
++        </div>
++      </div>
++    </div>
++  );
++}
++
++it("routes focusMain, rightPanel.focus, and panel tab cycling from both main and side chat", async () => {
++  const ran: string[] = [];
++  const commands: ChatShortcutCommands = {
++    "chat.focusMain": () => void ran.push("focusMain"),
++    "rightPanel.focus": () => void ran.push("focusRightPanel"),
++    "rightPanel.nextTab": () => void ran.push("nextTab"),
++    "rightPanel.previousTab": () => void ran.push("previousTab"),
++  };
++
++  await render(<Harness commands={commands} />);
++
++  const mainInput = page.getByRole("textbox", { name: "Main composer" });
++  const sideInput = page.getByRole("textbox", { name: "Side composer" });
++
++  await mainInput.click();
++  await userEvent.keyboard("{Control>}{Shift>}l{/Shift}{/Control}");
++  await userEvent.keyboard("{Control>}{Tab}{/Control}");
++  await sideInput.click();
++  await userEvent.keyboard("{Control>}{Shift>}h{/Shift}{/Control}");
++  await userEvent.keyboard("{Control>}{Shift>}{Tab}{/Shift}{/Control}");
++
++  expect(ran).toEqual(["focusRightPanel", "nextTab", "focusMain", "previousTab"]);
++});
+diff --git a/apps/web/src/components/chat/useChatShortcuts.ts b/apps/web/src/components/chat/useChatShortcuts.ts
+index 09bb3b3e8c..281d614ee2 100644
+--- a/apps/web/src/components/chat/useChatShortcuts.ts
++++ b/apps/web/src/components/chat/useChatShortcuts.ts
+@@ -40,6 +40,10 @@ export type ChatShortcutCommands = Partial<Record<KeybindingCommand, ChatShortcu
+ 
+ /** Window-level commands the main chat still runs while focus is in its side chat pane. */
+ const SIDE_CHAT_PANE_COMMANDS: ReadonlySet<KeybindingCommand> = new Set([
++  "chat.focusMain",
++  "rightPanel.focus",
++  "rightPanel.nextTab",
++  "rightPanel.previousTab",
+   "rightPanel.toggle",
+   "rightPanel.close",
+   "rightPanel.toggleMaximized",
+diff --git a/apps/web/src/components/chat/useRightPanelActions.ts b/apps/web/src/components/chat/useRightPanelActions.ts
+index 7bb0524c32..c539387a6d 100644
+--- a/apps/web/src/components/chat/useRightPanelActions.ts
++++ b/apps/web/src/components/chat/useRightPanelActions.ts
+@@ -350,11 +350,59 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
+     [embedded, togglePreviewPanelStable, view],
+   );
+ 
++  const focusRightPanel = () => {
++    if (!activeThreadRef) return false;
++    const state = selectThreadRightPanelState(
++      useRightPanelStore.getState().byThreadKey,
++      activeThreadRef,
++    );
++    if (state.surfaces.length === 0) return false;
++    if (!state.isOpen) {
++      const targetId = state.activeSurfaceId ?? state.surfaces[0]?.id;
++      if (!targetId) return false;
++      useRightPanelStore.getState().activateSurface(activeThreadRef, targetId);
++      return;
++    }
++    requestWorkspaceFocus({ area: "panel" }, view.document);
++  };
++  const cycleRightPanelTab = (delta: 1 | -1) => {
++    if (!activeThreadRef) return false;
++    const state = selectThreadRightPanelState(
++      useRightPanelStore.getState().byThreadKey,
++      activeThreadRef,
++    );
++    if (!state.isOpen || state.surfaces.length < 2) return false;
++    const currentIndex = state.surfaces.findIndex(
++      (surface) => surface.id === state.activeSurfaceId,
++    );
++    const nextIndex =
++      currentIndex === -1
++        ? delta === 1
++          ? 0
++          : state.surfaces.length - 1
++        : (currentIndex + delta + state.surfaces.length) % state.surfaces.length;
++    const nextSurface = state.surfaces[nextIndex];
++    if (!nextSurface) return false;
++    useRightPanelStore.getState().activateSurface(activeThreadRef, nextSurface.id);
++  };
++
+   const shortcuts = {
+     "rightPanel.toggle": () => toggleRightPanel(),
+     "rightPanel.toggleMaximized": ({ event }) => {
+       if (!event.repeat) toggleRightPanelMaximized();
+     },
++    "rightPanel.focus": ({ event }) => {
++      if (event.repeat) return;
++      return focusRightPanel();
++    },
++    "rightPanel.nextTab": ({ event }) => {
++      if (event.repeat) return;
++      return cycleRightPanelTab(1);
++    },
++    "rightPanel.previousTab": ({ event }) => {
++      if (event.repeat) return;
++      return cycleRightPanelTab(-1);
++    },
+     "threadPanel.toggle": () => toggleThreadPanel(),
+     "diff.toggle": () => onToggleDiff(),
+   } satisfies ChatShortcutCommands;
+diff --git a/apps/web/src/components/settings/KeybindingsSettings.logic.ts b/apps/web/src/components/settings/KeybindingsSettings.logic.ts
+index 937d91b14d..3cdae2c487 100644
+--- a/apps/web/src/components/settings/KeybindingsSettings.logic.ts
++++ b/apps/web/src/components/settings/KeybindingsSettings.logic.ts
+@@ -565,6 +565,7 @@ export function buildKeybindingCommandOptions(
+ const COMMAND_LABELS: Partial<Record<KeybindingCommand, string>> = {
+   "workspace.focusNext": msg("Focus Next Workspace Area"),
+   "workspace.focusPrevious": msg("Focus Previous Workspace Area"),
++  "chat.focusMain": msg("Chat: Focus Main Chat"),
+   "composer.sendAlternate": msg("Composer: Opposite Queue or Steer Action"),
+   "composer.sendBackground": msg("Composer: Start in Background"),
+   "composer.sendAndNewThread": msg("Composer: Send and Start New Thread"),
+@@ -590,6 +591,9 @@ const COMMAND_LABELS: Partial<Record<KeybindingCommand, string>> = {
+   "threadPanel.toggle": msg("Thread Panel: Toggle"),
+   "rightPanel.toggleMaximized": msg("Right Panel: Toggle Maximized"),
+   "rightPanel.close": msg("Right Panel: Close"),
++  "rightPanel.focus": msg("Right Panel: Focus Side Chat"),
++  "rightPanel.nextTab": msg("Right Panel: Next Tab"),
++  "rightPanel.previousTab": msg("Right Panel: Previous Tab"),
+   "pullRequest.copyNumber": msg("Pull Request: Copy Number"),
+   "diff.toggle": msg("Diff: Toggle"),
+   "preview.toggle": msg("Preview: Toggle"),
+diff --git a/packages/contracts/src/keybindings.ts b/packages/contracts/src/keybindings.ts
+index 1b5636653f..5fa2844950 100644
+--- a/packages/contracts/src/keybindings.ts
++++ b/packages/contracts/src/keybindings.ts
+@@ -64,6 +64,7 @@ const MODEL_PICKER_KEYBINDING_COMMANDS = [
+ export const STATIC_KEYBINDING_COMMANDS = [
+   "workspace.focusNext",
+   "workspace.focusPrevious",
++  "chat.focusMain",
+   "sidebar.toggle",
+   "navigation.back",
+   "navigation.forward",
+@@ -79,6 +80,9 @@ export const STATIC_KEYBINDING_COMMANDS = [
+   "threadPanel.toggle",
+   "rightPanel.toggleMaximized",
+   "rightPanel.close",
++  "rightPanel.focus",
++  "rightPanel.nextTab",
++  "rightPanel.previousTab",
+   "view.reopenClosed",
+   "pullRequest.copyNumber",
+   "diff.toggle",
+diff --git a/packages/shared/src/keybindings.ts b/packages/shared/src/keybindings.ts
+index 093c9ea23a..6daa6124e8 100644
+--- a/packages/shared/src/keybindings.ts
++++ b/packages/shared/src/keybindings.ts
+@@ -165,6 +165,10 @@ export const DEFAULT_KEYBINDINGS: ReadonlyArray<KeybindingRule> = [
+   { key: "cmd+shift+]", command: "terminal.next", when: "terminalFocus && isMac" },
+   { key: "ctrl+tab", command: "thread.next", when: "isDesktop" },
+   { key: "ctrl+shift+tab", command: "thread.previous", when: "isDesktop" },
++  { key: "mod+shift+h", command: "chat.focusMain" },
++  { key: "mod+shift+l", command: "rightPanel.focus" },
++  { key: "ctrl+tab", command: "rightPanel.nextTab", when: "isDesktop" },
++  { key: "ctrl+shift+tab", command: "rightPanel.previousTab", when: "isDesktop" },
+   { key: "mod+shift+c", command: "thread.copyReference", when: "!terminalFocus" },
+   { key: "mod+shift+s", command: "thread.settle", when: "!terminalFocus" },
+   { key: "mod+shift+p", command: "thread.pin", when: "!terminalFocus" },
