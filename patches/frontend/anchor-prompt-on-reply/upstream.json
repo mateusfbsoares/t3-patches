@@ -23,6 +23,13 @@
       "from": "  // timelineEntries leave out reasoning rows",
       "to": "  return {\n",
       "fingerprint": "58a17761944d9672"
+    },
+    {
+      "label": "anchor dropped when its run settles",
+      "file": "apps/web/src/components/ChatView.tsx",
+      "from": "  // LegendList never recomputes anchored end-space geometry",
+      "to": "  const storedRightPanelState",
+      "fingerprint": "89edbb5b97b54ec5"
     }
   ],
   "reviewed": "v0.1.18-nightly.20261221.6574"

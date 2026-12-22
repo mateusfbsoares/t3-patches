@@ -1,3 +1,148 @@
+diff --git a/apps/web/src/components/ChatView.tsx b/apps/web/src/components/ChatView.tsx
+index 467f28b40e..bbbf60bb7e 100644
+--- a/apps/web/src/components/ChatView.tsx
++++ b/apps/web/src/components/ChatView.tsx
+@@ -1358,24 +1358,7 @@ export default function ChatView(props: ChatViewProps) {
+     setTimelineAnchor({ threadKey: activeThreadKey, messageId: null });
+   }
+   const timelineAnchorMessageId = timelineAnchor.messageId;
+-  // LegendList never recomputes anchored end-space geometry, leaving phantom scroll range after content fits.
+-  const anchorRunSettled = (() => {
+-    if (timelineAnchorMessageId === null) return false;
+-    const anchorRun = serverProjection?.runs.find(
+-      (run) => run.userMessageId === timelineAnchorMessageId,
+-    );
+-    if (anchorRun === undefined) return false;
+-    return (
+-      anchorRun.status !== "preparing" &&
+-      anchorRun.status !== "queued" &&
+-      anchorRun.status !== "starting" &&
+-      anchorRun.status !== "running" &&
+-      anchorRun.status !== "waiting"
+-    );
+-  })();
+-  if (anchorRunSettled) {
+-    setTimelineAnchor({ threadKey: activeThreadKey, messageId: null });
+-  }
++  // The anchor outlives its run: dropping its end space would pull a short reply down.
+   const storedRightPanelState = useRightPanelStore((state) =>
+     selectThreadRightPanelState(state.byThreadKey, activeThreadRef),
+   );
+diff --git a/apps/web/src/components/chat/MessagesTimeline.browser.test.tsx b/apps/web/src/components/chat/MessagesTimeline.browser.test.tsx
+index 8418036ec3..84848cf5ac 100644
+--- a/apps/web/src/components/chat/MessagesTimeline.browser.test.tsx
++++ b/apps/web/src/components/chat/MessagesTimeline.browser.test.tsx
+@@ -1500,6 +1500,110 @@ describe("MessagesTimeline citations", () => {
+     );
+   }
+ 
++  function AnchoredTurnTimeline({
++    entries,
++    onFollow,
++  }: {
++    entries: Entry[];
++    onFollow: (follow: ReturnType<typeof useTimelineFollow>) => void;
++  }) {
++    const [staticProps] = useState(baseProps);
++    const listRef = useRef<LegendListRef | null>(null);
++    const threadKey = staticProps.routeThreadKey;
++    const [anchor, setTimelineAnchor] = useState<{
++      readonly threadKey: string | null;
++      readonly messageId: MessageId | null;
++    }>({ threadKey, messageId: null });
++    const follow = useTimelineFollow({
++      legendListRef: listRef,
++      composerTimelineInset: 0,
++      routeThreadKey: threadKey,
++      activeThreadKey: threadKey,
++      isServerThread: false,
++      serverProjection: null,
++      threadStatus: "live",
++      activeActivityRun: null,
++      activeRunningTurnId: null,
++      timelineEntries: entries,
++      timelineAnchorMessageId: anchor.messageId,
++      setTimelineAnchor,
++    });
++    onFollow(follow);
++    return (
++      <div className="relative flex h-80 w-[640px] flex-col">
++        <MessagesTimeline
++          {...staticProps}
++          listRef={listRef}
++          timelineEntries={entries}
++          anchorMessageId={anchor.messageId}
++          onAnchorReady={follow.onTimelineAnchorReadyStable}
++          onAnchorSizeChanged={follow.onTimelineAnchorSizeChangedStable}
++          liveFollowEnabled={follow.timelineLiveFollowEnabled}
++          onIsAtEndChange={follow.onIsAtEndChangeStable}
++          onViewportAttach={follow.attachTimelineViewport}
++        />
++      </div>
++    );
++  }
++
++  it("keeps an anchored prompt in place when the reply collapses and grows again", async () => {
++    setup();
++    const history = Array.from({ length: 10 }, (_, index) => [
++      message(`Question ${index}`, {}, `anchor-user-${index}`),
++      message(`Answer ${index}`, { role: "assistant" }, `anchor-assistant-${index}`),
++    ]).flat();
++    const prompt = message("New prompt", {}, "anchor-prompt");
++    const reply = (paragraphs: number) =>
++      message(
++        Array.from({ length: paragraphs }, (_, index) => `Paragraph ${index}`).join("\n\n"),
++        { role: "assistant" },
++        "anchor-reply",
++      );
++    let follow!: ReturnType<typeof useTimelineFollow>;
++    const element = (entries: Entry[]) => (
++      <AnchoredTurnTimeline
++        entries={entries}
++        onFollow={(value) => {
++          follow = value;
++        }}
++      />
++    );
++    await using screen = await renderElement(element(history));
++    const viewport = screen.container.querySelector<HTMLElement>(".messages-timeline-scroll")!;
++    await vi.waitFor(() => expect(viewport.scrollTop).toBeGreaterThan(0));
++    const settle = () => new Promise((resolve) => setTimeout(resolve, 700));
++    const promptTop = () => {
++      const row = screen.container.querySelector('[data-timeline-row-id="entry-anchor-prompt"]');
++      return row
++        ? Math.round(row.getBoundingClientRect().top - viewport.getBoundingClientRect().top)
++        : null;
++    };
++    const show = async (...entries: Entry[]) => {
++      await screen.rerender(element([...history, prompt, ...entries]));
++      await settle();
++      return promptTop();
++    };
++    await act(async () => follow.anchorNewTurn("thread", MessageId.make("anchor-prompt")));
++    const anchoredTop = await show();
++    expect(anchoredTop).not.toBeNull();
++    expect(await show(reply(30))).toBe(anchoredTop);
++    expect(await show(reply(1))).toBe(anchoredTop);
++    expect(await show(reply(30))).toBe(anchoredTop);
++
++    await userEvent.wheel(viewport, { delta: { y: -100 } });
++    await settle();
++    const readerTop = promptTop();
++    expect(readerTop).toBeGreaterThan(anchoredTop!);
++    expect(await show(reply(40))).toBe(readerTop);
++
++    await act(async () => follow.scrollToEnd());
++    await settle();
++    expect(viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop).toBeLessThanOrEqual(
++      2,
++    );
++    expect(follow.timelineLiveFollowEnabled).toBe(true);
++  });
++
+   it("releases follow when a diagonal wheel over the minimap scrolls the timeline up", async () => {
+     setup();
+     const routeThreadKey = `environment-local:thread-wheel-${Math.random().toString(36).slice(2)}`;
 diff --git a/apps/web/src/components/chat/timelineViewport.test.ts b/apps/web/src/components/chat/timelineViewport.test.ts
 index 304c617094..48edc279e0 100644
 --- a/apps/web/src/components/chat/timelineViewport.test.ts
@@ -37,7 +182,7 @@ index b3fa7d0f49..0a28975380 100644
        return FOLLOWING;
      case "reachedEnd":
 diff --git a/apps/web/src/components/chat/useTimelineFollow.ts b/apps/web/src/components/chat/useTimelineFollow.ts
-index 1ca58b6561..1290d65a38 100644
+index 1ca58b6561..5227c12537 100644
 --- a/apps/web/src/components/chat/useTimelineFollow.ts
 +++ b/apps/web/src/components/chat/useTimelineFollow.ts
 @@ -36,10 +36,7 @@ import {
@@ -94,17 +239,25 @@ index 1ca58b6561..1290d65a38 100644
              } else {
                abandon();
              }
-@@ -567,6 +573,9 @@ export function useTimelineFollow(input: TimelineFollowInput) {
+@@ -567,6 +573,17 @@ export function useTimelineFollow(input: TimelineFollowInput) {
  
    const onIsAtEndChange = (isAtEnd: boolean) => {
      const scroll = visitScroll();
 +    if (timelineAnchorMessageId !== null && scroll.settledAnchor !== timelineAnchorMessageId) {
 +      return;
 +    }
++    // Tool rows folding away can bring the end into view without the reader
++    // scrolling. Only sending or Jump to latest moves an anchored turn.
++    if (isAtEnd && timelineAnchorMessageId !== null) {
++      followStore.dispatch(visit, { type: "anchorTurn" });
++      scroll.showScrollDebouncer.cancel();
++      setShowScrollToBottom(false);
++      return;
++    }
      if (!isAtEnd && readFollow().mode === "following") {
        scroll.showScrollDebouncer.cancel();
        setShowScrollToBottom(false);
-@@ -586,44 +595,18 @@ export function useTimelineFollow(input: TimelineFollowInput) {
+@@ -586,44 +603,18 @@ export function useTimelineFollow(input: TimelineFollowInput) {
    };
    const onIsAtEndChangeStable = useStableCallback(onIsAtEndChange);
  

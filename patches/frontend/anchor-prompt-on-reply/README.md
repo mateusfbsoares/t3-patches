@@ -5,9 +5,10 @@ Keeps your latest prompt anchored near the top of the viewport with the assistan
 - **Works on every turn**, not only the first message in a thread (`resolveChatListAnchoredEndSpace` now matches any user message in the timeline).
 - **Stays anchored through tool calls and reasoning** instead of releasing the anchor and jumping to the end as soon as tool or reasoning rows appear.
 - **Stays put when the reply finishes** so long responses start at the top rather than scrolling to the bottom.
+- **Stays put when tool calls fold away.** That can bring the end into view by itself, which used to turn following back on.
 - **Jump to latest** appears as soon as the reply overflows below the viewport, and manual scrolling always takes over immediately.
 
-Pair with **Settings → Opening threads → Open threads at your last message** if you also want previously finished threads to open at your latest prompt.
+Pair with **Settings → Opening threads → Open threads at your last message**. The anchor does not survive a window reload (each frontend rebuild causes one) or a thread switch, and without that setting the thread can then open at the bottom.
 
 Run `./install.sh anchor-prompt-on-reply` from the repository root, then [activate the frontend](../../../README.md#activate-once).
 
