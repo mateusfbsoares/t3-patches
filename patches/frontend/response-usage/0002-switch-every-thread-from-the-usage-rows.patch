@@ -140,7 +140,7 @@ index 0000000000..905e551d5d
 +  );
 +}
 diff --git a/apps/web/src/components/chat/RunUsageGrid.tsx b/apps/web/src/components/chat/RunUsageGrid.tsx
-index 1b194fc420..990975399a 100644
+index 1b194fc420..193254c1b2 100644
 --- a/apps/web/src/components/chat/RunUsageGrid.tsx
 +++ b/apps/web/src/components/chat/RunUsageGrid.tsx
 @@ -4,6 +4,8 @@ import {
@@ -164,7 +164,7 @@ index 1b194fc420..990975399a 100644
    /** The reasoning level a new chat will use. */
    readonly effort?: string | null | undefined;
    readonly session?: LimitCell | undefined;
-@@ -49,77 +53,91 @@ function rowColor(driver: string): string {
+@@ -49,77 +53,101 @@ function rowColor(driver: string): string {
    );
  }
  
@@ -190,13 +190,23 @@ index 1b194fc420..990975399a 100644
 +  readonly compact?: boolean | undefined;
  }) {
    const gt = useGT();
++  const hasResets = rows.some((row) => row.resets !== undefined);
++  const hasTokens = rows.some((row) => row.tokens !== undefined);
++  const gridCols = hasTokens
++    ? hasResets
++      ? "grid-cols-[repeat(7,auto)]"
++      : "grid-cols-[repeat(6,auto)]"
++    : hasResets
++      ? "grid-cols-[repeat(5,auto)]"
++      : "grid-cols-[repeat(4,auto)]";
    return (
 -    <span className="grid w-fit grid-cols-[repeat(7,auto)] items-center gap-x-3 gap-y-0.5 text-xs tabular-nums">
 -      {rows.map(({ driver, name, own, effort, session, weekly, tokens, resets }) => {
 +    <span
 +      className={cn(
-+        "grid w-fit grid-cols-[repeat(7,auto)] items-center text-xs tabular-nums",
-+        compact ? "gap-x-1.5" : "gap-x-3",
++        "grid w-fit items-center tabular-nums",
++        gridCols,
++        compact ? "gap-x-1.5 text-[11px]" : "gap-x-3 text-xs",
 +        actions ? "gap-y-0" : "gap-y-0.5",
 +      )}
 +    >
@@ -278,11 +288,11 @@ index 1b194fc420..990975399a 100644
 +                onClick={() => actions.onSwitch(driverKind)}
 +              >
 +                <span className="sr-only">{gt`Switch every unlocked thread to ${{ name }}.`}</span>
-+                <RowCells row={row} compact={compact} />
++                <RowCells row={row} compact={compact} hasResets={hasResets} />
 +              </button>
 +            ) : (
 +              <span className={ROW_CELLS}>
-+                <RowCells row={row} compact={compact} />
++                <RowCells row={row} compact={compact} hasResets={hasResets} />
                </span>
 -            ) : null}
 -            {tokens ? (
@@ -299,14 +309,22 @@ index 1b194fc420..990975399a 100644
            </span>
          );
        })}
-@@ -127,6 +145,67 @@ export function RunUsageGrid({
+@@ -127,6 +155,83 @@ export function RunUsageGrid({
    );
  }
  
 +/** Everything right of the arrow. Its columns line up across rows. */
-+const ROW_CELLS = "col-start-2 col-end-8 grid grid-cols-subgrid items-center";
++const ROW_CELLS = "col-start-2 -col-end-1 grid grid-cols-subgrid items-center";
 +
-+function RowCells({ row, compact }: { readonly row: RunUsageGridRow; readonly compact: boolean }) {
++function RowCells({
++  row,
++  compact,
++  hasResets,
++}: {
++  readonly row: RunUsageGridRow;
++  readonly compact: boolean;
++  readonly hasResets: boolean;
++}) {
 +  const gt = useGT();
 +  const { driver, name, isDefault, effort, session, weekly, tokens, resets } = row;
 +  const driverKind = ProviderDriverKind.make(driver);
@@ -352,10 +370,18 @@ index 1b194fc420..990975399a 100644
 +      ) : null}
 +      {tokens ? (
 +        <>
-+          <Figure icon={ArrowUpIcon} label={gt`Input tokens`} className="col-start-5">
++          <Figure
++            icon={ArrowUpIcon}
++            label={gt`Input tokens`}
++            className={hasResets ? "col-start-5" : "col-start-4"}
++          >
 +            {tokens.input}
 +          </Figure>
-+          <Figure icon={ArrowDownIcon} label={gt`Output tokens`} className="col-start-6">
++          <Figure
++            icon={ArrowDownIcon}
++            label={gt`Output tokens`}
++            className={hasResets ? "col-start-6" : "col-start-5"}
++          >
 +            {tokens.output}
 +          </Figure>
 +        </>
@@ -368,7 +394,7 @@ index 1b194fc420..990975399a 100644
  function Limit({ change, left, resetsIn, stale }: LimitCell) {
    const gt = useGT();
 diff --git a/apps/web/src/components/chat/RunUsageLine.tsx b/apps/web/src/components/chat/RunUsageLine.tsx
-index 96c07d3e55..9873a37359 100644
+index 96c07d3e55..8080befa7b 100644
 --- a/apps/web/src/components/chat/RunUsageLine.tsx
 +++ b/apps/web/src/components/chat/RunUsageLine.tsx
 @@ -1,20 +1,29 @@
@@ -517,7 +543,7 @@ index 96c07d3e55..9873a37359 100644
 +      render={
 +        <div
 +          data-run-usage=""
-+          className={cn("mt-1 w-fit max-w-full overflow-x-auto overflow-y-hidden", className)}
++          className={cn("mt-1 w-fit max-w-full overflow-hidden", className)}
 +        />
 +      }
        label={
