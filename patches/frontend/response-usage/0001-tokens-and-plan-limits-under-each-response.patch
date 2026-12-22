@@ -1,17 +1,19 @@
 diff --git a/apps/web/src/components/RunUsageCoordinator.tsx b/apps/web/src/components/RunUsageCoordinator.tsx
 new file mode 100644
-index 00000000..bf245786
+index 00000000..2a665919
 --- /dev/null
 +++ b/apps/web/src/components/RunUsageCoordinator.tsx
-@@ -0,0 +1,99 @@
+@@ -0,0 +1,113 @@
 +import { executeAtomQuery, runAtomCommand } from "@t3tools/client-runtime/state/runtime";
-+import { UsageDay } from "@t3tools/contracts";
++import { UsageDay, type EnvironmentId } from "@t3tools/contracts";
 +import { useEffect, useState } from "react";
 +
 +import { appAtomRegistry } from "../rpc/atomRegistry";
++import { useAtomValue } from "@effect/atom-react";
 +import { useQuietThreadShells } from "../state/entities";
 +import { serverEnvironment } from "../state/server";
 +import { environmentThreadDetails } from "../state/threads";
++import { recordResets } from "./chat/resetCredits";
 +import { modelTokenRates, runCost, runTokens, type RunTokens } from "./chat/runUsage.logic";
 +import {
 +  createRunUsageTracker,
@@ -101,48 +103,219 @@ index 00000000..bf245786
 +  const [track] = useState(() => createRunUsageTracker(source));
 +  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- run transitions trigger limit reads outside React
 +  useEffect(() => track(threads), [threads, track]);
++  const environmentIds = new Set(threads.map(({ environmentId }) => environmentId));
++  return [...environmentIds].map((environmentId) => (
++    <ResetCreditRecorder key={environmentId} environmentId={environmentId} />
++  ));
++}
++
++function ResetCreditRecorder({ environmentId }: { readonly environmentId: EnvironmentId }) {
++  const providers = useAtomValue(serverEnvironment.providersValueAtom(environmentId));
++  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the last reported resets in storage across failed reads
++  useEffect(() => {
++    if (providers) recordResets(environmentId, providers);
++  }, [environmentId, providers]);
 +  return null;
 +}
-diff --git a/apps/web/src/components/chat/RunUsageLine.tsx b/apps/web/src/components/chat/RunUsageLine.tsx
+diff --git a/apps/web/src/components/chat/RunUsageGrid.tsx b/apps/web/src/components/chat/RunUsageGrid.tsx
 new file mode 100644
-index 00000000..5d28a61c
+index 00000000..76ca0308
 --- /dev/null
-+++ b/apps/web/src/components/chat/RunUsageLine.tsx
-@@ -0,0 +1,172 @@
-+import type { RunId } from "@t3tools/contracts";
++++ b/apps/web/src/components/chat/RunUsageGrid.tsx
+@@ -0,0 +1,135 @@
++import { PROVIDER_DISPLAY_NAMES, ProviderDriverKind } from "@t3tools/contracts";
 +import { useGT } from "gt-react";
 +import {
 +  ArrowDownIcon,
 +  ArrowUpIcon,
 +  CalendarDaysIcon,
++  ChevronRightIcon,
 +  ClockIcon,
++  TicketIcon,
 +  type LucideIcon,
 +} from "lucide-react";
-+import { use, type ReactNode } from "react";
++import type { ReactNode } from "react";
 +
++import { cn } from "../../lib/utils";
++import { PROVIDER_PRESENTATION } from "../usage/usageProviders";
++import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
++
++export interface RunUsageGridRow {
++  readonly driver: string;
++  readonly name: string;
++  /** The run used this provider. */
++  readonly own: boolean;
++  readonly session?: LimitCell | undefined;
++  readonly weekly?: LimitCell | undefined;
++  readonly tokens?: { readonly input: string; readonly output: string } | undefined;
++  readonly resets?: { readonly count: number; readonly timeLeft: string | null } | undefined;
++}
++
++interface LimitCell {
++  /** What the run used; null when unknown or on another provider. */
++  readonly change: string | null;
++  readonly left: string;
++}
++
++/** The Usage page's colors, except Codex: its black or white would read as plain text here. */
++function rowColor(driver: string): string {
++  if (driver === "codex") return "var(--contrast-muted-foreground)";
++  return (
++    Object.values(PROVIDER_PRESENTATION).find((entry) => entry.driverKind === driver)?.color ??
++    "var(--contrast-muted-foreground)"
++  );
++}
++
++/** One line per provider, in columns, with an arrow at the one the run used. */
++export function RunUsageGrid({ rows }: { readonly rows: ReadonlyArray<RunUsageGridRow> }) {
++  const gt = useGT();
++  return (
++    <span className="grid w-fit grid-cols-[repeat(7,auto)] items-center gap-x-3 gap-y-0.5 text-xs tabular-nums">
++      {rows.map(({ driver, name, own, session, weekly, tokens, resets }) => {
++        const driverKind = ProviderDriverKind.make(driver);
++        return (
++          <span
++            key={driver}
++            data-run-usage-provider={driver}
++            data-own={own || undefined}
++            className={cn("contents", own && "font-semibold")}
++            style={{ color: rowColor(driver) }}
++          >
++            <span className="col-start-1 -mr-2 size-3">
++              {own ? (
++                <>
++                  <ChevronRightIcon aria-hidden className="size-3" strokeWidth={3} />
++                  <span className="sr-only">{gt`Used for this response`}</span>
++                </>
++              ) : null}
++            </span>
++            <span className="col-start-2 inline-flex">
++              <ProviderInstanceIcon
++                driverKind={driverKind}
++                displayName={PROVIDER_DISPLAY_NAMES[driverKind] ?? name}
++                iconClassName="size-3"
++              />
++              <span className="sr-only">{name}</span>
++            </span>
++            {session ? (
++              <Figure icon={ClockIcon} label={gt`Session left`} className="col-start-3">
++                <Limit {...session} />
++              </Figure>
++            ) : null}
++            {weekly ? (
++              <Figure icon={CalendarDaysIcon} label={gt`Weekly left`} className="col-start-4">
++                <Limit {...weekly} />
++              </Figure>
++            ) : null}
++            {tokens ? (
++              <>
++                <Figure icon={ArrowUpIcon} label={gt`Input tokens`} className="col-start-5">
++                  {tokens.input}
++                </Figure>
++                <Figure icon={ArrowDownIcon} label={gt`Output tokens`} className="col-start-6">
++                  {tokens.output}
++                </Figure>
++              </>
++            ) : null}
++            {resets ? (
++              <Figure icon={TicketIcon} label={gt`Resets available`} className="col-start-7">
++                {resets.timeLeft === null ? resets.count : `${resets.count} · ${resets.timeLeft}`}
++              </Figure>
++            ) : null}
++          </span>
++        );
++      })}
++    </span>
++  );
++}
++
++function Limit({ change, left }: LimitCell) {
++  return (
++    <>
++      <span>{left}</span>
++      {change === null ? null : <span className="font-normal opacity-80">({change})</span>}
++    </>
++  );
++}
++
++/** A number told apart by its icon; the label is for screen readers. */
++function Figure({
++  icon: Icon,
++  label,
++  className,
++  children,
++}: {
++  readonly icon: LucideIcon;
++  readonly label: string;
++  readonly className: string;
++  readonly children: ReactNode;
++}) {
++  return (
++    <span className={cn("inline-flex items-center gap-1 whitespace-nowrap", className)}>
++      <Icon aria-hidden className="size-3 shrink-0 opacity-70" />
++      <span className="sr-only">{label}</span>
++      {children}
++    </span>
++  );
++}
+diff --git a/apps/web/src/components/chat/RunUsageLine.tsx b/apps/web/src/components/chat/RunUsageLine.tsx
+new file mode 100644
+index 00000000..94d8e8b9
+--- /dev/null
++++ b/apps/web/src/components/chat/RunUsageLine.tsx
+@@ -0,0 +1,201 @@
++import type { RunId, ScopedThreadRef } from "@t3tools/contracts";
++import { useAtomValue } from "@effect/atom-react";
++import { formatDuration } from "@t3tools/shared/usageLimitsCopy";
++import { useGT, useMessages } from "gt-react";
++import { use } from "react";
++
++import { useNowMinute } from "../../hooks/useNowMinute";
 +import { useFormattingLocale } from "../../i18n/I18nProvider";
 +import { formatContextWindowTokens } from "../../lib/contextWindow";
 +import { useQuietThreadProjection } from "../../state/entities";
++import { serverEnvironment } from "../../state/server";
 +import { SharedTooltipTrigger } from "../ui/shared-tooltip";
++import { usableResets, useKnownResets } from "./resetCredits";
 +import {
++  combinedLeft,
 +  formatRunChange,
 +  formatRunPercent,
++  limitKind,
++  providerRows,
 +  runLimitChanges,
++  runLimitWindows,
 +  runTokens,
 +  splitLimitChanges,
-+  sumLeft,
 +} from "./runUsage.logic";
++import { RunUsageGrid } from "./RunUsageGrid";
 +import { useRunLimits } from "./runUsageStore";
 +import { TimelineRowCtx } from "./timelineRowContext";
 +
-+/** What one prompt and its response used: tokens, then the plan's session and weekly limits. */
++/** What one prompt and its response used, and what each provider's plan has left. */
 +export function RunUsageLine({ runId }: { readonly runId: RunId | null }) {
 +  const { threadRef } = use(TimelineRowCtx);
++  if (threadRef === null || runId === null) return null;
++  return <RunUsage threadRef={threadRef} runId={runId} />;
++}
++
++function RunUsage({
++  threadRef,
++  runId,
++}: {
++  readonly threadRef: ScopedThreadRef;
++  readonly runId: RunId;
++}) {
 +  const gt = useGT();
++  const m = useMessages();
 +  const locale = useFormattingLocale();
 +  const thread = useQuietThreadProjection(threadRef);
++  const providers = useAtomValue(serverEnvironment.providersValueAtom(threadRef.environmentId));
 +  const stored = useRunLimits();
-+  if (threadRef === null || runId === null || thread === null) return null;
++  const knownResets = useKnownResets(threadRef.environmentId);
++  const now = Date.parse(`${useNowMinute()}:00Z`);
++  const run = thread?.projection.runs.find(({ id }) => id === runId);
++  if (!thread || !run) return null;
 +
 +  const tokens = runTokens(thread.projection, runId);
 +  const readings = stored[runId];
@@ -150,33 +323,52 @@ index 00000000..5d28a61c
 +  const limits = split ?? runLimitChanges(readings);
 +  if (tokens === null && limits.length === 0) return null;
 +
++  const provider = providers?.find(({ instanceId }) => instanceId === run.providerInstanceId);
++  const driver = provider?.driver ?? run.providerInstanceId;
++  // Resets describe the account now, not this turn, so only the newest response shows them.
++  const newest =
++    thread.projection.runs.findLast(
++      ({ completedAt, status }) => completedAt !== null && status !== "rolled_back",
++    )?.id === runId;
++  const resets = newest ? usableResets(knownResets, now) : [];
++  // Until its own readings are in, the newest response shows the latest known ones.
++  const left =
++    readings?.left ??
++    (newest && providers
++      ? combinedLeft(
++          providers,
++          {
++            driver,
++            windows: provider ? runLimitWindows(provider, run.modelSelection.model) : [],
++          },
++          now,
++        )
++      : undefined);
++
 +  const short = (value: number) => formatContextWindowTokens(value, locale);
 +  const exact = (value: number) => new Intl.NumberFormat(locale).format(value);
 +  const percent = (value: number) => formatRunPercent(value, locale);
++  const timeLeft = (expiresAt: string) => formatDuration(Date.parse(expiresAt) - now, m);
 +  const atLeast = tokens?.partial ? "≥" : "";
 +  const shared = readings?.shared === true;
-+  const rows = limits.map(({ id, kind: stored, label, change, used, group }) => {
-+    // Runs stored before the combined total have no kind.
-+    const kind = stored ?? (/session/i.test(label) ? "session" : "weekly");
-+    // A model's own weekly limit is not part of the total, so only the first of a kind shows it.
-+    const first = limits.find((limit) => limit.kind === stored)?.id === id;
-+    const total = stored !== undefined && first ? sumLeft(readings?.left, kind) : null;
-+    return {
-+      id,
-+      kind,
-+      label,
-+      inLine: stored === undefined || first,
-+      left: total?.left ?? 100 - used,
-+      of: total?.of ?? 100,
-+      change:
-+        change === null
-+          ? null
-+          : formatRunChange(
-+              { change, used, shared, ...(group === undefined ? {} : { group }) },
-+              locale,
-+            ),
-+    };
-+  });
++  const changes = limits.map((limit) => ({
++    kind: limitKind(limit),
++    label: limit.label,
++    left: 100 - limit.used,
++    change:
++      limit.change === null
++        ? null
++        : formatRunChange(
++            {
++              change: limit.change,
++              used: limit.used,
++              shared,
++              ...(limit.group === undefined ? {} : { group: limit.group }),
++            },
++            locale,
++          ),
++  }));
++  const rows = providerRows(left, { driver, name: provider?.displayName ?? driver }, limits);
 +  const kinds = [
 +    { kind: "session", label: gt`Session` },
 +    { kind: "weekly", label: gt`Weekly` },
@@ -194,17 +386,25 @@ index 00000000..5d28a61c
 +          ...(tokens.partial ? [gt`The provider reported only part of this turn.`] : []),
 +        ]
 +      : []),
-+    ...rows.map(({ label, change, left, of }) =>
++    ...changes.map(({ label, change, left }) =>
 +      change === null
-+        ? gt`${label}: ${percent(left)} of ${percent(of)} left`
-+        : gt`${label}: ${change} this turn, ${percent(left)} of ${percent(of)} left`,
++        ? gt`${label}: ${percent(left)} left`
++        : gt`${label}: ${change} this turn, ${percent(left)} left`,
 +    ),
-+    ...(readings?.left ?? []).map((provider) => {
-+      const values = kinds.flatMap(({ kind, label }) => {
-+        const value = provider[kind];
-+        return value === undefined ? [] : [`${label} ${percent(value)}`];
-+      });
-+      return gt`${provider.name} left: ${values.join(", ")}`;
++    ...rows
++      .filter(({ own }) => !own)
++      .map((row) => {
++        const values = kinds.flatMap(({ kind, label }) => {
++          const value = row[kind];
++          return value === undefined ? [] : [`${label} ${percent(value)}`];
++        });
++        return gt`${row.name} left: ${values.join(", ")}`;
++      }),
++    ...resets.map(({ name, count, labels, expiresAt }) => {
++      const kind = labels.length > 0 ? labels.join(", ") : gt`Limit reset`;
++      return expiresAt
++        ? gt`${name}: ${kind} × ${count}, expires in ${timeLeft(expiresAt)}`
++        : gt`${name}: ${kind} × ${count}`;
 +    }),
 +    ...(limits.length > 0
 +      ? split
@@ -225,14 +425,34 @@ index 00000000..5d28a61c
 +      : []),
 +  ];
 +
++  const gridRows = rows.map((row) => {
++    const cell = (kind: "session" | "weekly") => {
++      const value = row[kind];
++      if (value === undefined) return undefined;
++      const change = row.own ? changes.find((entry) => entry.kind === kind)?.change : null;
++      return { left: percent(Math.round(value)), change: change ?? null };
++    };
++    const reset = resets.find((entry) => entry.driver === row.driver);
++    return {
++      driver: row.driver,
++      name: row.name,
++      own: row.own,
++      session: cell("session"),
++      weekly: cell("weekly"),
++      tokens:
++        row.own && tokens
++          ? { input: atLeast + short(tokens.input), output: atLeast + short(tokens.output) }
++          : undefined,
++      resets: reset && {
++        count: reset.count,
++        timeLeft: reset.expiresAt === undefined ? null : timeLeft(reset.expiresAt),
++      },
++    };
++  });
++
 +  return (
 +    <SharedTooltipTrigger
-+      render={
-+        <p
-+          data-run-usage=""
-+          className="mt-1 flex w-fit max-w-full flex-wrap items-center gap-x-3 text-muted-foreground text-xs tabular-nums"
-+        />
-+      }
++      render={<div data-run-usage="" className="mt-1 w-fit max-w-full overflow-x-auto" />}
 +      label={
 +        <span className="flex flex-col">
 +          {details.map((detail) => (
@@ -241,44 +461,8 @@ index 00000000..5d28a61c
 +        </span>
 +      }
 +    >
-+      {tokens ? (
-+        <>
-+          <Figure icon={ArrowUpIcon} label={gt`Input tokens`}>
-+            {atLeast + short(tokens.input)}
-+          </Figure>
-+          <Figure icon={ArrowDownIcon} label={gt`Output tokens`}>
-+            {atLeast + short(tokens.output)}
-+          </Figure>
-+        </>
-+      ) : null}
-+      {rows
-+        .filter(({ inLine }) => inLine)
-+        .map(({ id, kind, label, change, left }) => (
-+          <Figure key={id} icon={kind === "session" ? ClockIcon : CalendarDaysIcon} label={label}>
-+            {change === null ? null : <span className="text-foreground">{change}</span>}
-+            <span>{percent(Math.round(left))}</span>
-+          </Figure>
-+        ))}
++      <RunUsageGrid rows={gridRows} />
 +    </SharedTooltipTrigger>
-+  );
-+}
-+
-+/** A number told apart by its icon; the label is for screen readers. */
-+function Figure({
-+  icon: Icon,
-+  label,
-+  children,
-+}: {
-+  readonly icon: LucideIcon;
-+  readonly label: string;
-+  readonly children: ReactNode;
-+}) {
-+  return (
-+    <span className="inline-flex items-center gap-1">
-+      <Icon aria-hidden className="size-3 shrink-0 opacity-70" />
-+      <span className="sr-only">{label}</span>
-+      {children}
-+    </span>
 +  );
 +}
 diff --git a/apps/web/src/components/chat/TimelineAssistantRows.tsx b/apps/web/src/components/chat/TimelineAssistantRows.tsx
@@ -309,12 +493,146 @@ index 16b27a21..4694c11d 100644
      </div>
    );
  }
+diff --git a/apps/web/src/components/chat/resetCredits.test.ts b/apps/web/src/components/chat/resetCredits.test.ts
+new file mode 100644
+index 00000000..15cfe04d
+--- /dev/null
++++ b/apps/web/src/components/chat/resetCredits.test.ts
+@@ -0,0 +1,26 @@
++import { describe, expect, it } from "vite-plus/test";
++import type { ServerProvider } from "@t3tools/contracts";
++
++import { rememberResets, usableResets } from "./resetCredits";
++
++const now = Date.parse("2026-12-22T13:00:00.000Z");
++const claude = (resetCredits?: { availableCount: number; nextExpiresAt?: string }) =>
++  [
++    { driver: "claudeAgent", enabled: true, usageLimits: { resetCredits } },
++  ] as unknown as ReadonlyArray<ServerProvider>;
++const reset = { availableCount: 1, nextExpiresAt: "2026-12-25T07:59:00.000Z" };
++
++describe("rememberResets", () => {
++  it("keeps the last report when a read brings none, and clears it on zero", () => {
++    const known = rememberResets([], claude(reset), now);
++    expect(known).toMatchObject([{ name: "Claude", count: 1, expiresAt: reset.nextExpiresAt }]);
++    expect(rememberResets(known, claude(), now)).toEqual(known);
++    expect(rememberResets(known, claude({ availableCount: 0 }), now)).toEqual([]);
++  });
++
++  it("drops a remembered reset once it expires", () => {
++    const known = rememberResets([], claude(reset), now);
++    expect(usableResets(known, now)).toHaveLength(1);
++    expect(usableResets(known, Date.parse(reset.nextExpiresAt))).toHaveLength(0);
++  });
++});
+diff --git a/apps/web/src/components/chat/resetCredits.ts b/apps/web/src/components/chat/resetCredits.ts
+new file mode 100644
+index 00000000..71fc7a73
+--- /dev/null
++++ b/apps/web/src/components/chat/resetCredits.ts
+@@ -0,0 +1,96 @@
++import { useSyncExternalStore } from "react";
++import type { EnvironmentId, ServerProvider } from "@t3tools/contracts";
++
++import { COMBINED_PROVIDERS } from "./runUsage.logic";
++
++/** A provider's unused limit resets, as last reported. */
++export interface KnownResets {
++  readonly driver: string;
++  readonly name: string;
++  readonly count: number;
++  readonly labels: ReadonlyArray<string>;
++  readonly expiresAt?: string;
++  readonly seenAt: number;
++}
++
++/** How long a reset without an expiry date is trusted after its last report. */
++const UNDATED_TRUST_MS = 24 * 60 * 60_000;
++
++/**
++ * Updates `known` from a provider snapshot. A snapshot without credits usually means that one read
++ * failed (Claude rate limits it), so the last report stays; a report of zero clears it.
++ */
++export function rememberResets(
++  known: ReadonlyArray<KnownResets>,
++  providers: ReadonlyArray<Pick<ServerProvider, "driver" | "enabled" | "usageLimits">>,
++  now: number,
++): ReadonlyArray<KnownResets> {
++  return COMBINED_PROVIDERS.flatMap(({ driver, name }) => {
++    const provider = providers.find((entry) => entry.driver === driver && entry.enabled);
++    if (!provider) return [];
++    const credits = provider.usageLimits?.resetCredits;
++    if (!credits) return known.filter((entry) => entry.driver === driver);
++    if (credits.availableCount === 0) return [];
++    return [
++      {
++        driver,
++        name,
++        count: credits.availableCount,
++        labels: (credits.options ?? []).map(({ label }) => label),
++        ...(credits.nextExpiresAt === undefined ? {} : { expiresAt: credits.nextExpiresAt }),
++        seenAt: now,
++      },
++    ];
++  });
++}
++
++export function usableResets(
++  known: ReadonlyArray<KnownResets>,
++  now: number,
++): ReadonlyArray<KnownResets> {
++  return known.filter(({ expiresAt, seenAt }) =>
++    expiresAt === undefined ? now - seenAt < UNDATED_TRUST_MS : Date.parse(expiresAt) > now,
++  );
++}
++
++const STORAGE_KEY = "t3code:known-limit-resets:v1";
++const NONE: ReadonlyArray<KnownResets> = [];
++type Stored = Readonly<Record<string, ReadonlyArray<KnownResets>>>;
++
++function load(): Stored {
++  try {
++    const parsed: unknown = JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? "{}");
++    return typeof parsed === "object" && parsed !== null ? (parsed as Stored) : {};
++  } catch {
++    return {};
++  }
++}
++
++let stored: Stored | null = null;
++const listeners = new Set<() => void>();
++const current = () => (stored ??= load());
++
++export function recordResets(
++  environmentId: EnvironmentId,
++  providers: ReadonlyArray<ServerProvider>,
++): void {
++  stored = {
++    ...current(),
++    [environmentId]: rememberResets(current()[environmentId] ?? NONE, providers, Date.now()),
++  };
++  try {
++    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(stored));
++  } catch {
++    // Storage is full or blocked: this session still shows the resets.
++  }
++  for (const listener of listeners) listener();
++}
++
++function subscribe(listener: () => void) {
++  listeners.add(listener);
++  return () => listeners.delete(listener);
++}
++
++export function useKnownResets(environmentId: EnvironmentId): ReadonlyArray<KnownResets> {
++  return useSyncExternalStore(subscribe, () => current()[environmentId] ?? NONE);
++}
 diff --git a/apps/web/src/components/chat/runUsage.logic.test.ts b/apps/web/src/components/chat/runUsage.logic.test.ts
 new file mode 100644
-index 00000000..d293f6eb
+index 00000000..afe340fb
 --- /dev/null
 +++ b/apps/web/src/components/chat/runUsage.logic.test.ts
-@@ -0,0 +1,247 @@
+@@ -0,0 +1,261 @@
 +import { describe, expect, it } from "vite-plus/test";
 +import { RunAttemptId, RunId, type ServerProvider } from "@t3tools/contracts";
 +
@@ -322,12 +640,12 @@ index 00000000..d293f6eb
 +  combinedLeft,
 +  formatRunChange,
 +  modelTokenRates,
++  providerRows,
 +  runCost,
 +  runLimitChanges,
 +  runLimitWindows,
 +  runTokens,
 +  splitLimitChanges,
-+  sumLeft,
 +  type RunLimitReadings,
 +} from "./runUsage.logic";
 +
@@ -548,26 +866,40 @@ index 00000000..d293f6eb
 +    ],
 +  } as const;
 +
-+  it("counts Claude, Codex and Antigravity for 100% each", () => {
-+    const left = combinedLeft(providers, own, now);
-+    expect(left.map(({ name }) => name)).toEqual(["Claude", "Codex", "Antigravity"]);
-+    // Codex's session window has reset since its last reading.
-+    expect(sumLeft(left, "session")).toEqual({ left: 88 + 100 + 95, of: 300 });
-+    expect(sumLeft(left, "weekly")).toEqual({ left: 98 + 88 + 99, of: 300 });
++  it("lists Codex, Claude and Antigravity in that order", () => {
++    expect(combinedLeft(providers, own, now)).toEqual([
++      // Its session window has reset since its last reading.
++      { driver: "codex", name: "Codex", session: 100, weekly: 88 },
++      { driver: "claudeAgent", name: "Claude", session: 88, weekly: 98 },
++      { driver: "antigravity", name: "Antigravity", session: 95, weekly: 99 },
++    ]);
 +  });
 +
-+  it("leaves a provider without limits out of the total", () => {
-+    const left = combinedLeft(providers.slice(0, 2), own, now);
-+    expect(sumLeft(left, "weekly")).toEqual({ left: 186, of: 200 });
-+    expect(sumLeft(undefined, "weekly")).toBeNull();
++  it("marks the run's own provider and adds one that is not listed", () => {
++    const left = combinedLeft(providers, own, now);
++    const marked = (driver: string) =>
++      providerRows(left, { driver, name: driver }, []).map((row) => [row.driver, row.own]);
++    expect(marked("claudeAgent")).toEqual([
++      ["codex", false],
++      ["claudeAgent", true],
++      ["antigravity", false],
++    ]);
++    expect(marked("cursor").at(-1)).toEqual(["cursor", true]);
++  });
++
++  it("shows only the run's own provider when the others were not saved", () => {
++    const limits = [{ id: "five_hour", label: "Session", used: 12, change: 1 }];
++    expect(providerRows(undefined, { driver: "claudeAgent", name: "Claude" }, limits)).toEqual([
++      { driver: "claudeAgent", name: "Claude", session: 88, own: true },
++    ]);
 +  });
 +});
 diff --git a/apps/web/src/components/chat/runUsage.logic.ts b/apps/web/src/components/chat/runUsage.logic.ts
 new file mode 100644
-index 00000000..fcc545a7
+index 00000000..c40edefa
 --- /dev/null
 +++ b/apps/web/src/components/chat/runUsage.logic.ts
-@@ -0,0 +1,342 @@
+@@ -0,0 +1,367 @@
 +import type {
 +  OrchestrationV2ProviderTurn,
 +  OrchestrationV2RunAttempt,
@@ -580,7 +912,7 @@ index 00000000..fcc545a7
 +/** One plan window as the provider reported it, trimmed to what a finished run needs. */
 +export interface RunLimitWindow {
 +  readonly id: string;
-+  /** Absent from runs stored before the combined total. */
++  /** Absent from runs stored by the first version. */
 +  readonly kind?: "session" | "weekly";
 +  readonly label: string;
 +  readonly used: number;
@@ -698,10 +1030,10 @@ index 00000000..fcc545a7
 +    }));
 +}
 +
-+/** Each of these counts for 100% of the combined total. */
-+const COMBINED_PROVIDERS = [
-+  { driver: "claudeAgent", name: "Claude" },
++/** The providers each response lists, top to bottom. */
++export const COMBINED_PROVIDERS = [
 +  { driver: "codex", name: "Codex" },
++  { driver: "claudeAgent", name: "Claude" },
 +  { driver: "antigravity", name: "Antigravity" },
 +] as const;
 +
@@ -736,14 +1068,39 @@ index 00000000..fcc545a7
 +  });
 +}
 +
-+/** The combined percentage left, out of 100 for each provider that has this window. */
-+export function sumLeft(
++export interface ProviderRow extends ProviderLeft {
++  /** The run used this provider. */
++  readonly own: boolean;
++}
++
++/** One row per listed provider, always in the same order. A run on any other adds its own row. */
++export function providerRows(
 +  left: ReadonlyArray<ProviderLeft> | undefined,
-+  kind: "session" | "weekly",
-+): { readonly left: number; readonly of: number } | null {
-+  const values = (left ?? []).flatMap((entry) => entry[kind] ?? []);
-+  if (values.length === 0) return null;
-+  return { left: values.reduce((sum, value) => sum + value, 0), of: values.length * 100 };
++  own: { readonly driver: string; readonly name: string },
++  limits: ReadonlyArray<RunLimitChange>,
++): ReadonlyArray<ProviderRow> {
++  // A model's own weekly limit follows the plan's, so the first of a kind is the plan's.
++  const ownLeft = (kind: "session" | "weekly") => {
++    const limit = limits.find((entry) => limitKind(entry) === kind);
++    return limit ? { [kind]: 100 - limit.used } : {};
++  };
++  const listed = COMBINED_PROVIDERS.flatMap(({ driver, name }): ReadonlyArray<ProviderRow> => {
++    const entry = left?.find((candidate) => candidate.driver === driver);
++    if (entry) return [{ ...entry, own: driver === own.driver }];
++    if (driver !== own.driver) return [];
++    return [{ driver, name, ...ownLeft("session"), ...ownLeft("weekly"), own: true }];
++  });
++  return listed.some((row) => row.own)
++    ? listed
++    : [...listed, { ...own, ...ownLeft("session"), ...ownLeft("weekly"), own: true }];
++}
++
++/** Runs stored by the first version have no kind. */
++export function limitKind({
++  kind,
++  label,
++}: Pick<RunLimitChange, "kind" | "label">): "session" | "weekly" {
++  return kind ?? (/session/i.test(label) ? "session" : "weekly");
 +}
 +
 +export interface TokenRates {
@@ -991,11 +1348,12 @@ index 00000000..bf3f0198
 +}
 diff --git a/apps/web/src/components/chat/runUsageTracker.test.ts b/apps/web/src/components/chat/runUsageTracker.test.ts
 new file mode 100644
-index 00000000..f3f33cf8
+index 00000000..d43cdedd
 --- /dev/null
 +++ b/apps/web/src/components/chat/runUsageTracker.test.ts
-@@ -0,0 +1,100 @@
+@@ -0,0 +1,121 @@
 +import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
++import * as DateTime from "effect/DateTime";
 +import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 +import { ProviderDriverKind, RunId } from "@t3tools/contracts";
 +
@@ -1004,18 +1362,19 @@ index 00000000..f3f33cf8
 +import { createRunUsageTracker, type RunUsageSource } from "./runUsageTracker";
 +
 +const NOW = "2026-12-22T12:00:00.000Z";
-+const account = { used: 0, refreshes: 0 };
++const account = { used: 0, refreshes: 0, checkedAt: "" };
 +const source: RunUsageSource = {
 +  read: () => ({
 +    driver: ProviderDriverKind.make("claudeAgent"),
 +    usageLimits: {
-+      checkedAt: `reading-${account.refreshes}`,
++      checkedAt: account.checkedAt,
 +      windows: [{ id: "five_hour", kind: "session", label: "Session", usedPercent: account.used }],
 +    },
 +  }),
 +  providers: () => [],
 +  refresh: async () => {
 +    account.refreshes += 1;
++    account.checkedAt = DateTime.formatIso(DateTime.makeUnsafe(vi.getMockedSystemTime()!));
 +  },
 +  spend: async ({ runId, model }) => ({ model, weight: runId === "second" ? 1 : 3 }),
 +};
@@ -1036,6 +1395,7 @@ index 00000000..f3f33cf8
 +    vi.useFakeTimers({ now: Date.parse(NOW) });
 +    account.used = 3;
 +    account.refreshes = 0;
++    account.checkedAt = "2026-12-22T09:00:00.000Z";
 +  });
 +  afterEach(() => vi.useRealTimers());
 +
@@ -1094,13 +1454,31 @@ index 00000000..f3f33cf8
 +    await settle();
 +    expect(change("old")).toBeNull();
 +  });
++
++  it("starts the next run from the previous run's last reading", async () => {
++    const track = createRunUsageTracker(source);
++    track([thread("one", "running")]);
++    await settle();
++    account.used = 5;
++    track([thread("one", "completed")]);
++    await settle();
++    expect(account.refreshes).toBe(2);
++    track([thread("two", "running")]);
++    await settle();
++    expect(account.refreshes).toBe(2);
++    account.used = 6;
++    track([thread("two", "completed")]);
++    await settle();
++    expect(account.refreshes).toBe(3);
++    expect(change("two")).toBe(1);
++  });
 +});
 diff --git a/apps/web/src/components/chat/runUsageTracker.ts b/apps/web/src/components/chat/runUsageTracker.ts
 new file mode 100644
-index 00000000..a1b92e10
+index 00000000..4d095acf
 --- /dev/null
 +++ b/apps/web/src/components/chat/runUsageTracker.ts
-@@ -0,0 +1,152 @@
+@@ -0,0 +1,182 @@
 +import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 +import {
 +  ORCHESTRATION_V2_HANDOFF_BLOCKING_RUN_STATUSES,
@@ -1122,6 +1500,10 @@ index 00000000..a1b92e10
 +/** A run first seen later than this has already spent something. */
 +const JUST_CHANGED_MS = 30_000;
 +const READING_TIMEOUT_MS = 20_000;
++/** A reading this old may miss use from outside T3 Code. */
++const BASELINE_MAX_AGE_MS = 10 * 60_000;
++/** While other runs still spend the account, a reading this recent is close enough. */
++const BUSY_MAX_AGE_MS = 60_000;
 +
 +export interface Account {
 +  readonly environmentId: EnvironmentId;
@@ -1175,13 +1557,37 @@ index 00000000..a1b92e10
 +
 +export function createRunUsageTracker(source: RunUsageSource) {
 +  const tracked = new Map<RunId, TrackedRun>();
++  /** Runs that settled before this are unknown, so older readings cannot be trusted either. */
++  const createdAt = Date.now();
++  /** When a run last settled on each account; an older reading misses what that run used. */
++  const lastSettled = new Map<string, number>();
++  const accountKey = ({ environmentId, instanceId }: Account) =>
++    JSON.stringify([environmentId, instanceId]);
++  const isBusy = (run: AccountRun) =>
++    [...tracked.values()].some(
++      (other) => other.runId !== run.runId && accountKey(other) === accountKey(run),
++    );
 +
-+  const recordStart = async (runId: RunId, account: Account) => {
-+    const start = await takeReading(source, account);
-+    if (start?.length) updateRunLimits(runId, { start });
++  /** Every read costs a provider request, and Claude rate limits those, so reuse what still holds. */
++  const reuseReading = (account: Account, maxAge: number, since: number) => {
++    const provider = source.read(account);
++    const checkedAt = Date.parse(provider?.usageLimits?.checkedAt ?? "");
++    if (!provider || !(checkedAt >= since) || Date.now() - checkedAt > maxAge) return undefined;
++    return runLimitWindows(provider, account.model);
++  };
++
++  const recordStart = async (run: AccountRun) => {
++    // An overlapping group is measured from its first run's start, so later ones need no read.
++    const start =
++      (isBusy(run)
++        ? reuseReading(run, BASELINE_MAX_AGE_MS, createdAt)
++        : reuseReading(run, BASELINE_MAX_AGE_MS, lastSettled.get(accountKey(run)) ?? createdAt)) ??
++      (await takeReading(source, run));
++    if (start?.length) updateRunLimits(run.runId, { start });
 +  };
 +  const recordEnd = async (run: TrackedRun) => {
 +    const endAt = Date.now();
++    lastSettled.set(accountKey(run), endAt);
 +    // Only an overlapping run needs its tokens here; reading them can load its thread.
 +    if (readRunLimits(run.runId)?.shared) {
 +      void source.spend(run).then((spend) => {
@@ -1189,7 +1595,9 @@ index 00000000..a1b92e10
 +      });
 +    }
 +    await run.started;
-+    const end = await takeReading(source, run);
++    const end =
++      (isBusy(run) ? reuseReading(run, BUSY_MAX_AGE_MS, createdAt) : undefined) ??
++      (await takeReading(source, run));
 +    if (!end?.length) return;
 +    const left = combinedLeft(
 +      source.providers(run),
@@ -1242,7 +1650,7 @@ index 00000000..a1b92e10
 +      const justStarted = isRecent(run.startedAt ?? run.requestedAt, JUST_CHANGED_MS);
 +      tracked.set(run.runId, {
 +        ...account,
-+        started: !known && justStarted ? recordStart(run.runId, account) : Promise.resolve(),
++        started: !known && justStarted ? recordStart(account) : Promise.resolve(),
 +      });
 +    }
 +    // Also covers a run that a queued follow-up replaced as its thread's latest.
