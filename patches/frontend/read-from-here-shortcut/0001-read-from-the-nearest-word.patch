@@ -1,0 +1,524 @@
+diff --git a/apps/web/src/appInit.tsx b/apps/web/src/appInit.tsx
+index 338906cc880..d6380a43496 100644
+--- a/apps/web/src/appInit.tsx
++++ b/apps/web/src/appInit.tsx
+@@ -64,6 +64,7 @@ import { appAtomRegistry } from "./rpc/atomRegistry";
+ import { environmentProjects } from "./state/projects";
+ import { primaryRelayTracingAllowedAtom, primaryServerConfigAtom } from "./state/server";
+ import { environmentShell } from "./state/shell";
++import { startReloadKeys } from "./lib/reloadKeys";
+ import { startWorkspaceFocus } from "./lib/workspaceFocus";
+ import { startI18n, whenLocaleReady } from "./i18n/runtime";
+ import { guardDomAgainstPageTranslation } from "./lib/pageTranslationGuard";
+@@ -298,6 +299,7 @@ export function startAppServices(): AppRouter {
+   startI18n();
+   void whenLocaleReady().then(() => startDocumentTitle(router));
+   startKeybindingsUpdateToasts();
++  if (isElectron) startReloadKeys(window);
+   startThreadNotifications(appAtomRegistry, router);
+   startHostEnvironmentLookup();
+   appAtomRegistry.subscribe(primaryRelayTracingAllowedAtom, setServerRelayTelemetry, {
+diff --git a/apps/web/src/components/ThreadPopoutHost.tsx b/apps/web/src/components/ThreadPopoutHost.tsx
+index e591340e607..9233b07b22e 100644
+--- a/apps/web/src/components/ThreadPopoutHost.tsx
++++ b/apps/web/src/components/ThreadPopoutHost.tsx
+@@ -19,6 +19,7 @@ import {
+   runMainWindowCommand,
+ } from "../shortcuts/dispatcher";
+ import { useQuietThreadShell } from "../state/entities";
++import { startReloadKeys } from "../lib/reloadKeys";
+ import { useEnvironmentShellStatus } from "../state/shell";
+ import { environmentThreadShells, useEnvironmentThread } from "../state/threads";
+ import {
+@@ -103,6 +104,7 @@ function startPopoutWindow(view: Window): () => void {
+   };
+   const stops = [
+     startWorkspaceFocusIn(view.document),
++    startReloadKeys(view),
+     registerCommands(commands, { view }),
+     // Capture phase, so the key also leaves widgets that swallow keys, such as the terminal.
+     registerCommands(
+diff --git a/apps/web/src/components/chat/AssistantSelectionToolbar.tsx b/apps/web/src/components/chat/AssistantSelectionToolbar.tsx
+index c3f197e0e07..52ec3d0f930 100644
+--- a/apps/web/src/components/chat/AssistantSelectionToolbar.tsx
++++ b/apps/web/src/components/chat/AssistantSelectionToolbar.tsx
+@@ -23,6 +23,9 @@ import {
+   type AssistantCitationSourceAnchor,
+ } from "~/lib/assistantTextSelection";
+ import { isEditableFocused } from "~/lib/editableFocus";
++import { useClientSettings } from "~/hooks/useSettings";
++import { distanceToRect, lastPointer, type Point, trackPointer } from "~/lib/lastPointer";
++import { nearestSpokenWord } from "~/speech/readAloudHighlight";
+ import {
+   isSelectionRectVisible,
+   observeSelectionActions,
+@@ -132,6 +135,57 @@ export function AssistantSelectionToolbar({
+     toolbar.style.top = `${position.y}px`;
+   });
+ 
++  const skipCodeBlocks = useClientSettings((settings) => settings.readAloud.skipCodeBlocks);
++  const handleReadShortcut = useEffectEvent((event: KeyboardEvent) => {
++    if (!viewport || !readFromHere || event.isComposing || event.defaultPrevented) return;
++    const context = getShortcutContext?.(event.target) ?? {
++      editableFocus: isEditableFocused(event.target),
++    };
++    if (resolveShortcutCommand(event, keybindings, { context }) !== "chat.readFromHere") return;
++    const pointer = lastPointer(view);
++    // The main chat and a side chat both listen. The selection picks one, or else the mouse.
++    if (readingViewport(view, pointer) !== viewport) return;
++    event.preventDefault();
++    event.stopPropagation();
++    if (event.repeat) return;
++    const selected = captureAssistantTextSelection(viewport, view.getSelection());
++    const selectedId = selected?.source.dataset.assistantCitationSource;
++    if (selected && selectedId && readFromHere.canRead(MessageId.make(selectedId))) {
++      const { startContainer, startOffset } = selected.range;
++      readFromHere.read(MessageId.make(selectedId), startContainer, startOffset);
++      view.getSelection()?.removeAllRanges();
++      actionsRef.current?.cancel();
++      setSelection(null);
++      return;
++    }
++    const readable = [
++      ...viewport.querySelectorAll<HTMLElement>("[data-assistant-citation-source]"),
++    ].filter((source) =>
++      readFromHere.canRead(MessageId.make(source.dataset.assistantCitationSource!)),
++    );
++    const bounds = viewport.getBoundingClientRect();
++    const word = nearestSpokenWord(
++      readable,
++      bounds,
++      pointer ?? { x: bounds.left, y: bounds.top },
++      skipCodeBlocks,
++    );
++    if (!word) return;
++    readFromHere.read(
++      MessageId.make(word.source.dataset.assistantCitationSource!),
++      word.node,
++      word.offset,
++    );
++  });
++  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to document keydown while this timeline is on screen
++  useEffect(() => {
++    if (hiddenThread) return;
++    trackPointer(view);
++    const doc = view.document;
++    doc.addEventListener("keydown", handleReadShortcut, true);
++    return () => doc.removeEventListener("keydown", handleReadShortcut, true);
++  }, [hiddenThread, view]);
++
+   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the working row can move the selection without a scroll or selectionchange
+   useEffect(() => {
+     if (!isWorking && toolbarRef.current) actionsRef.current?.selectionChanged();
+@@ -324,3 +378,16 @@ export function AssistantSelectionToolbar({
+     portalContainer ?? document.body,
+   );
+ }
++
++/** The visible timeline that holds the selection, or else the one at or nearest to the mouse. */
++function readingViewport(view: Window, pointer: Point | null) {
++  const viewports = [
++    ...view.document.querySelectorAll<HTMLElement>("[data-assistant-citation-viewport]"),
++  ].filter((element) => element.checkVisibility({ visibilityProperty: true }));
++  const selection = view.getSelection();
++  const selected = viewports.find((element) => captureAssistantTextSelection(element, selection));
++  if (selected || !pointer) return selected ?? viewports[0];
++  const distance = (element: HTMLElement) =>
++    distanceToRect(pointer, element.getBoundingClientRect());
++  return viewports.toSorted((a, b) => distance(a) - distance(b))[0];
++}
+diff --git a/apps/web/src/components/chat/ReadAloudBar.tsx b/apps/web/src/components/chat/ReadAloudBar.tsx
+index dfc583d83a8..84cd3ff52fe 100644
+--- a/apps/web/src/components/chat/ReadAloudBar.tsx
++++ b/apps/web/src/components/chat/ReadAloudBar.tsx
+@@ -4,6 +4,7 @@ import { useGT } from "gt-react";
+ import { ArrowDownIcon, ArrowUpIcon, PauseIcon, PlayIcon, SquareIcon } from "lucide-react";
+ import { useFormattingLocale } from "~/i18n/I18nProvider";
+ import { useOwnerWindow } from "~/lib/ownerWindow";
++import { isTerminalFocused } from "~/lib/terminalFocus";
+ import { updateClientSettings, useClientSettings } from "../../hooks/useSettings";
+ import { readAloudController } from "../../speech/readAloud";
+ import {
+@@ -16,6 +17,7 @@ import { Button } from "../ui/button";
+ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
+ import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+ import { ComposerBanner } from "./ComposerBanner";
++import { ESCAPE_LAYER_SELECTOR } from "./composerFocusRedirect";
+ import { VoiceWaveform } from "./VoiceInputPill";
+ 
+ /** Tucked above the composer while a reply is read: what it is doing, how loud, how fast. */
+@@ -43,6 +45,32 @@ export function ReadAloudBar() {
+     view.document.addEventListener("play", pauseForMedia, true);
+     return () => view.document.removeEventListener("play", pauseForMedia, true);
+   }, [shown, view]);
++  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Holds a key listener that stops reading on Escape.
++  useEffect(() => {
++    if (!shown) return;
++    const { body } = view.document;
++    // On the body, so menus and fields inside it take Escape first, and stopping the reading
++    // comes before stopping the agent.
++    const stopOnEscape = (event: KeyboardEvent) => {
++      if (
++        event.key !== "Escape" ||
++        event.defaultPrevented ||
++        event.isComposing ||
++        event.shiftKey ||
++        event.altKey ||
++        event.ctrlKey ||
++        event.metaKey ||
++        isTerminalFocused(view.document) ||
++        view.document.querySelector(`${ESCAPE_LAYER_SELECTOR},[data-thread-find-bar]`)
++      )
++        return;
++      event.preventDefault();
++      event.stopPropagation();
++      readAloudController.stop();
++    };
++    body.addEventListener("keydown", stopOnEscape);
++    return () => body.removeEventListener("keydown", stopOnEscape);
++  }, [shown, view]);
+   if (!shown) return null;
+   const paused = state.status === "paused";
+   const toggle = paused ? gt`Resume reading` : gt`Pause reading`;
+diff --git a/apps/web/src/components/chat/readFromHereShortcut.browser.test.tsx b/apps/web/src/components/chat/readFromHereShortcut.browser.test.tsx
+new file mode 100644
+index 00000000000..8c638bd28ec
+--- /dev/null
++++ b/apps/web/src/components/chat/readFromHereShortcut.browser.test.tsx
+@@ -0,0 +1,156 @@
++import { DEFAULT_READ_ALOUD_SETTINGS, EnvironmentId, ThreadId } from "@t3tools/contracts";
++import { useState } from "react";
++import { page, userEvent } from "vite-plus/test/browser";
++import { expect, it, onTestFinished, vi } from "vite-plus/test";
++
++import "~/index.css";
++import { startReloadKeys } from "~/lib/reloadKeys";
++import { readAloudController } from "~/speech/readAloud";
++import { render } from "../../../test/render";
++import { AssistantSelectionToolbar } from "./AssistantSelectionToolbar";
++import { ReadAloudBar } from "./ReadAloudBar";
++
++const environmentId = EnvironmentId.make("environment");
++
++function Chat({
++  name,
++  read,
++}: {
++  name: string;
++  read: (messageId: string, node: Node, offset: number) => void;
++}) {
++  const [viewport, setViewport] = useState<HTMLElement | null>(null);
++  return (
++    <div style={{ width: 300 }}>
++      <div ref={setViewport} data-assistant-citation-viewport="true" style={{ height: 300 }}>
++        <div data-assistant-citation-source={`${name}-first`}>
++          <p>Alpha bravo charlie.</p>
++          <pre>code block</pre>
++        </div>
++        <p>My own prompt.</p>
++        <div data-assistant-citation-source={`${name}-second`}>
++          <p>Delta echo foxtrot.</p>
++        </div>
++        <div data-assistant-citation-source={`${name}-streaming`}>
++          <p>Still being written.</p>
++        </div>
++      </div>
++      <AssistantSelectionToolbar
++        viewport={viewport}
++        isWorking={false}
++        threadRef={{ environmentId, threadId: ThreadId.make(name) }}
++        readFromHere={{ canRead: (id) => !id.endsWith("streaming"), read }}
++      />
++    </div>
++  );
++}
++
++const press = () => userEvent.keyboard("{Control>}{Shift>}r{/Shift}{/Control}");
++
++function pointAt(text: Node, word: string) {
++  const range = document.createRange();
++  const at = text.textContent!.indexOf(word);
++  range.setStart(text, at);
++  range.setEnd(text, at + word.length);
++  const box = range.getBoundingClientRect();
++  document.dispatchEvent(
++    new PointerEvent("pointermove", {
++      bubbles: true,
++      clientX: box.left + box.width / 2,
++      clientY: box.top + box.height / 2,
++    }),
++  );
++  return at;
++}
++
++it("reads from the selection, or else from the word nearest the mouse, in the chat it is in", async () => {
++  const main = vi.fn();
++  const side = vi.fn();
++  await using screen = await render(
++    <div style={{ display: "flex" }}>
++      <Chat name="main" read={main} />
++      <Chat name="side" read={side} />
++    </div>,
++  );
++  const texts = [...screen.container.querySelectorAll("p, pre")].map((p) => p.firstChild!);
++  const [alpha, code, prompt, delta, streaming, , , , sideDelta] = texts;
++
++  let at = pointAt(alpha!, "charlie");
++  await press();
++  expect(main).toHaveBeenLastCalledWith("main-first", alpha, at);
++  at = pointAt(sideDelta!, "echo");
++  await press();
++  expect(side).toHaveBeenLastCalledWith("side-second", sideDelta, at);
++  expect(main).toHaveBeenCalledOnce();
++
++  // Not spoken: a code block, a prompt, and a reply that is still being written.
++  pointAt(code!, "code");
++  await press();
++  expect(main).toHaveBeenLastCalledWith("main-first", alpha, expect.any(Number));
++  pointAt(prompt!, "prompt");
++  await press();
++  expect(main.mock.lastCall![0]).toMatch(/first|second/);
++  at = pointAt(streaming!, "Still");
++  await press();
++  expect(main).toHaveBeenLastCalledWith("main-second", delta, 0);
++
++  // A selection wins over the mouse, also from the other chat.
++  getSelection()!.setBaseAndExtent(alpha!, 6, alpha!, 11);
++  await expect.element(page.getByRole("button", { name: "Read from here" })).toBeVisible();
++  pointAt(sideDelta!, "foxtrot");
++  await press();
++  expect(main).toHaveBeenLastCalledWith("main-first", alpha, 6);
++  expect(side).toHaveBeenCalledOnce();
++  expect(getSelection()!.isCollapsed).toBe(true);
++  await press();
++  expect(side).toHaveBeenCalledTimes(2);
++});
++
++it("stops reading on Escape before anything else hears it", async () => {
++  vi.spyOn(speechSynthesis, "speak").mockImplementation(() => {});
++  onTestFinished(() => {
++    readAloudController.stop();
++    vi.restoreAllMocks();
++  });
++  await using screen = await render(
++    <>
++      <textarea aria-label="Composer" />
++      <ReadAloudBar />
++    </>,
++  );
++  const stopAgent = vi.fn();
++  window.addEventListener("keydown", stopAgent);
++  onTestFinished(() => window.removeEventListener("keydown", stopAgent));
++  await screen.getByRole("textbox").click();
++  void readAloudController.start("reply", "Read me.", {
++    ...DEFAULT_READ_ALOUD_SETTINGS,
++    provider: "system",
++  });
++  await expect.element(screen.getByRole("toolbar", { name: "Read aloud" })).toBeVisible();
++
++  await userEvent.keyboard("{Escape}");
++  expect(readAloudController.getSnapshot().status).toBe("idle");
++  expect(stopAgent).not.toHaveBeenCalled();
++  await expect.element(screen.getByRole("toolbar", { name: "Read aloud" })).not.toBeInTheDocument();
++  await userEvent.keyboard("{Escape}");
++  expect(stopAgent).toHaveBeenCalledOnce();
++});
++
++it("reloads with F5 and keeps Mod+Shift+R from the app menu", async () => {
++  const reload = vi.fn();
++  onTestFinished(startReloadKeys(window, reload));
++  const prevented = new Map<string, boolean>();
++  const last = (event: KeyboardEvent) => {
++    prevented.set(event.key.toLowerCase(), event.defaultPrevented);
++    event.preventDefault();
++  };
++  window.addEventListener("keydown", last);
++  onTestFinished(() => window.removeEventListener("keydown", last));
++  await press();
++  expect(prevented.get("r")).toBe(true);
++  expect(reload).not.toHaveBeenCalled();
++  await userEvent.keyboard("{F5}");
++  expect(reload).toHaveBeenCalledOnce();
++  await userEvent.keyboard("{Control>}r{/Control}");
++  expect(prevented.get("r")).toBe(false);
++});
+diff --git a/apps/web/src/components/settings/KeybindingsSettings.logic.ts b/apps/web/src/components/settings/KeybindingsSettings.logic.ts
+index 937d91b14dc..3d1b00d3940 100644
+--- a/apps/web/src/components/settings/KeybindingsSettings.logic.ts
++++ b/apps/web/src/components/settings/KeybindingsSettings.logic.ts
+@@ -614,6 +614,7 @@ const COMMAND_LABELS: Partial<Record<KeybindingCommand, string>> = {
+   "composer.workspace": msg("Composer: Workspace"),
+   "composer.previousWorktree": msg("Composer: Previous Worktree"),
+   "composer.branch": msg("Composer: Branch"),
++  "chat.readFromHere": msg("Chat: Read from Here"),
+   "chat.new": msg("Chat: New"),
+   "chat.newLocal": msg("Chat: New Local"),
+   "chat.newWithoutProject": msg("Chat: New Without Project"),
+diff --git a/apps/web/src/lib/lastPointer.ts b/apps/web/src/lib/lastPointer.ts
+new file mode 100644
+index 00000000000..f76b93d0d4a
+--- /dev/null
++++ b/apps/web/src/lib/lastPointer.ts
+@@ -0,0 +1,25 @@
++export type Point = { readonly x: number; readonly y: number };
++
++const lastPoints = new WeakMap<Window, Point | null>();
++
++/** Remembers where the mouse is in a window, for keys that act on what it points at. */
++export function trackPointer(view: Window) {
++  if (lastPoints.has(view)) return;
++  lastPoints.set(view, null);
++  view.addEventListener(
++    "pointermove",
++    (event) => lastPoints.set(view, { x: event.clientX, y: event.clientY }),
++    { capture: true, passive: true },
++  );
++}
++
++/** Null until the mouse first moves in the window. */
++export const lastPointer = (view: Window): Point | null => lastPoints.get(view) ?? null;
++
++/** How far a point is from a box; 0 inside it. */
++export function distanceToRect({ x, y }: Point, rect: DOMRect) {
++  return Math.hypot(
++    Math.max(rect.left - x, 0, x - rect.right),
++    Math.max(rect.top - y, 0, y - rect.bottom),
++  );
++}
+diff --git a/apps/web/src/lib/reloadKeys.ts b/apps/web/src/lib/reloadKeys.ts
+new file mode 100644
+index 00000000000..1525d9a0231
+--- /dev/null
++++ b/apps/web/src/lib/reloadKeys.ts
+@@ -0,0 +1,32 @@
++import { isMacPlatform } from "./utils";
++
++/**
++ * In the desktop app, F5 reloads and Mod+Shift+R does not, because it reads aloud. The View menu
++ * keeps Force Reload on Mod+Shift+R, and only gets a key that the page left alone.
++ */
++export function startReloadKeys(
++  view: Window,
++  reload: () => void = () => window.location.reload(),
++): () => void {
++  const onKeyDown = (event: KeyboardEvent) => {
++    if (event.defaultPrevented) return;
++    const mod = isMacPlatform(navigator.platform)
++      ? event.metaKey && !event.ctrlKey
++      : event.ctrlKey && !event.metaKey;
++    if (mod && event.shiftKey && !event.altKey && event.key.toLowerCase() === "r") {
++      event.preventDefault();
++    } else if (
++      event.key === "F5" &&
++      !event.repeat &&
++      !event.shiftKey &&
++      !event.altKey &&
++      !event.ctrlKey &&
++      !event.metaKey
++    ) {
++      event.preventDefault();
++      reload();
++    }
++  };
++  view.addEventListener("keydown", onKeyDown);
++  return () => view.removeEventListener("keydown", onKeyDown);
++}
+diff --git a/apps/web/src/speech/readAloudHighlight.ts b/apps/web/src/speech/readAloudHighlight.ts
+index 809ea616a7e..32b9114767f 100644
+--- a/apps/web/src/speech/readAloudHighlight.ts
++++ b/apps/web/src/speech/readAloudHighlight.ts
+@@ -7,6 +7,7 @@ import {
+   spokenWordAt,
+   type ReadAloudCue,
+ } from "@t3tools/shared/read-aloud";
++import { distanceToRect, type Point } from "../lib/lastPointer";
+ import { isElementOfAnyWindow } from "../lib/ownerWindow";
+ import { readAloudController } from "./readAloud";
+ 
+@@ -347,6 +348,50 @@ export function readAloudSourceAt(id: string, markdown: string, node: Node, offs
+   return from !== null && from >= own.start && from < own.end ? from : own.start;
+ }
+ 
++/** The visible spoken word nearest to a point in any of `sources`, as where it starts. */
++export function nearestSpokenWord(
++  sources: Iterable<HTMLElement>,
++  bounds: DOMRect,
++  point: Point,
++  skipCodeBlocks: boolean,
++) {
++  const visible = (rect: DOMRect) =>
++    rect.width > 0 && rect.bottom > bounds.top && rect.top < bounds.bottom;
++  let nearest: { source: HTMLElement; node: Text; distance: number } | null = null;
++  for (const source of sources) {
++    const box = source.getBoundingClientRect();
++    if (!visible(box) || (nearest && distanceToRect(point, box) >= nearest.distance)) continue;
++    const range = source.ownerDocument.createRange();
++    const walker = source.ownerDocument.createTreeWalker(source, NodeFilter.SHOW_TEXT);
++    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
++      if (!isText(node) || !node.data.trim()) continue;
++      const parent = node.parentElement;
++      if (parent?.closest(UNSPOKEN_SELECTOR) || (skipCodeBlocks && parent?.closest("pre")))
++        continue;
++      range.selectNodeContents(node);
++      for (const line of range.getClientRects()) {
++        if (!visible(line)) continue;
++        const distance = distanceToRect(point, line);
++        if (!nearest || distance < nearest.distance) nearest = { source, node, distance };
++      }
++    }
++  }
++  if (!nearest) return null;
++  const { source, node } = nearest;
++  const range = source.ownerDocument.createRange();
++  let word: { offset: number; distance: number } | null = null;
++  for (const match of node.data.matchAll(/\S+/g)) {
++    range.setStart(node, match.index);
++    range.setEnd(node, match.index + match[0].length);
++    for (const rect of range.getClientRects()) {
++      if (!visible(rect)) continue;
++      const distance = distanceToRect(point, rect);
++      if (!word || distance < word.distance) word = { offset: match.index, distance };
++    }
++  }
++  return word && { source, node, offset: word.offset };
++}
++
+ /** The word under a pointer in message `id` while it is read aloud, as a DOM range. */
+ function wordAtPoint(id: string, event: MouseEvent) {
+   const target = event.target;
+diff --git a/docs/user/keybindings.md b/docs/user/keybindings.md
+index fd9aaeed178..2d3b3322267 100644
+--- a/docs/user/keybindings.md
++++ b/docs/user/keybindings.md
+@@ -85,6 +85,7 @@ The last matching rule in `keybindings.json` wins, even across different command
+ - `thread.stop` (`Escape`): Interrupts the running turn when no dialog, menu, Find bar, or text input (except an empty composer) has focus.
+ - `thread.popout` (desktop only) opens the thread in its own window or returns it to the main window. Enable **Settings → Labs → Thread pop-out windows** and assign a shortcut to use it.
+ - `thread.regenerateTitle`: Regenerates the focused thread's title (unbound by default).
++- `chat.readFromHere` (`mod+shift+r`): Reads a reply aloud from the start of the selected text, like clicking **Read from here**, or from the word closest to the mouse when nothing is selected. Press it again to read from somewhere else, and `Escape` to stop. In the desktop app, `F5` reloads the window.
+ - `thread.previousTurn` / `thread.nextTurn` (unbound by default): Jumps to the previous or next prompt in the open thread, like the minimap arrows.
+ - `thread.toggleRead` (unbound by default): Marks the focused thread's latest result read or unread.
+ - `chat.citeSelection`: Cites the text selected in an assistant message, like clicking **Cite** (unbound by default).
+diff --git a/packages/contracts/src/keybindings.ts b/packages/contracts/src/keybindings.ts
+index 1b5636653fc..d0a7e6e655b 100644
+--- a/packages/contracts/src/keybindings.ts
++++ b/packages/contracts/src/keybindings.ts
+@@ -111,6 +111,7 @@ export const STATIC_KEYBINDING_COMMANDS = [
+   "composer.workspace",
+   "composer.previousWorktree",
+   "composer.branch",
++  "chat.readFromHere",
+   "chat.new",
+   "chat.newLocal",
+   "chat.newWithoutProject",
+diff --git a/packages/shared/src/keybindings.ts b/packages/shared/src/keybindings.ts
+index 093c9ea23a5..d82dfbaecb3 100644
+--- a/packages/shared/src/keybindings.ts
++++ b/packages/shared/src/keybindings.ts
+@@ -133,6 +133,7 @@ export const DEFAULT_KEYBINDINGS: ReadonlyArray<KeybindingRule> = [
+     command: "thread.steerQueuedMessage",
+     when: "!terminalFocus && (!editableFocus || composerFocus) && (isMac || !composerFocus || composerEmpty)",
+   },
++  { key: "mod+shift+r", command: "chat.readFromHere", when: "!terminalFocus" },
+   { key: "mod+n", command: "chat.new", when: "!terminalFocus" },
+   { key: "mod+shift+o", command: "chat.new", when: "!terminalFocus" },
+   { key: "mod+shift+n", command: "chat.newLocal", when: "!terminalFocus" },

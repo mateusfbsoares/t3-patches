@@ -1,0 +1,14 @@
+{
+  "title": "Read From Here Shortcut",
+  "ends": "An official nightly has a shortcut that reads aloud from the selection. Then remove the patch, its catalog rows and the fork branch.",
+  "link": "https://github.com/pingdotgg/t3code/discussions/63529",
+  "watch": [
+    {
+      "label": "read-aloud shortcuts",
+      "file": "packages/contracts/src/keybindings.ts",
+      "lines": "[rR]ead(Aloud|From|Selection)|\\.read|[sS]peech",
+      "fingerprint": "e3b0c44298fc1c14"
+    }
+  ],
+  "reviewed": "v0.1.18-nightly.20261221.6574"
+}

@@ -2,7 +2,6 @@
 
 Highlight text without clicking: point at the start, hold **Shift**, move the mouse, and let go of Shift. The highlight stays, and **Cite** appears as after a drag.
 
-- Tap **Shift** on its own to clear any selection. In a text field, the caret stays after the text.
 - Scroll the wheel while holding Shift to reach more text.
 - **Esc** before letting go puts back what was selected before.
 - Typing a capital letter while the mouse moves undoes the highlight and keeps the letter in your message.

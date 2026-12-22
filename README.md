@@ -13,11 +13,12 @@ Unofficial patches for the T3 Code desktop app. This project is independent of T
 | [Panel Focus Shortcuts](patches/frontend/panel-focus-shortcuts) | Jump to the main chat (Ctrl+Shift+H) or side panel (Ctrl+Shift+L), and cycle right-panel tabs with Ctrl+Tab. |
 | [Quiet Details](patches/frontend/quiet-details) | Start new threads with details closed. Keep typing in the composer when opening details. |
 | [Quote File Previews](patches/frontend/quote-file-previews) | Quote selected text from rendered sidebar previews, including page numbers for PDFs. |
+| [Read From Here Shortcut](patches/frontend/read-from-here-shortcut) | Press Ctrl+Shift+R to read a reply aloud from the selection, or from the word closest to the mouse. Esc stops, and F5 reloads the app instead. |
 | [Response Usage](patches/frontend/response-usage) | Show what Codex, Claude and Antigravity have left right now and when it resets, also before starting a chat, and which responses used a lot. Click a provider to move every active thread to it, except the ones you locked. |
 | [Restore Thread Windows](patches/frontend/restore-thread-windows) | Threads you had open in their own windows open again, at the same size, when the app restarts. |
 | [Selection Actions in Header](patches/frontend/selection-actions-in-header) | Selecting text no longer opens a toolbar over it. Cite, Ask in side chat and Read from here appear beside the thread title. |
 | [Settle Only Key](patches/frontend/settle-only-key) | The settle key never un-settles. On a settled thread it opens an active one. |
-| [Shift Hover Select](patches/frontend/shift-hover-select) | Highlight text by moving the mouse with Shift held, without clicking. Tap Shift to clear it. |
+| [Shift Hover Select](patches/frontend/shift-hover-select) | Highlight text by moving the mouse with Shift held, without clicking. |
 | [Side Chat Focus](patches/frontend/side-chat-focus) | Show with a line whether the main thread or the side chat gets your shortcuts. |
 | [Side Chats in Pop-outs](patches/frontend/side-chat-popouts) | Start and use side chats in a thread's pop-out window instead of only in the main window. |
 | [Side Chat Return](patches/frontend/side-chat-return) | Come back to a thread with focus still in its side chat, if that is where you left it. |

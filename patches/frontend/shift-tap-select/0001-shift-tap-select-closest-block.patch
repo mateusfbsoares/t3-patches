@@ -18,10 +18,10 @@ index 274de57d7d9..2bd059ea1ac 100644
                  ref={minimapRef}
 diff --git a/apps/web/src/components/chat/ShiftTapSelect.browser.test.tsx b/apps/web/src/components/chat/ShiftTapSelect.browser.test.tsx
 new file mode 100644
-index 00000000000..610e31a91d7
+index 00000000000..b0c29289adf
 --- /dev/null
 +++ b/apps/web/src/components/chat/ShiftTapSelect.browser.test.tsx
-@@ -0,0 +1,64 @@
+@@ -0,0 +1,70 @@
 +import { useState } from "react";
 +import { expect, it } from "vite-plus/test";
 +import { userEvent } from "vite-plus/test/browser";
@@ -85,13 +85,19 @@ index 00000000000..610e31a91d7
 +  // Shift + A chord must not select.
 +  await userEvent.keyboard("{Shift>}a{/Shift}");
 +  expect(window.getSelection()?.isCollapsed ?? true).toBe(true);
++
++  // Highlighting with Shift held keeps its own selection.
++  await userEvent.keyboard("{Shift>}");
++  document.dispatchEvent(new CustomEvent("t3:shift-selection", { detail: { phase: "start" } }));
++  await userEvent.keyboard("{/Shift}");
++  expect(window.getSelection()?.isCollapsed ?? true).toBe(true);
 +});
 diff --git a/apps/web/src/components/chat/ShiftTapSelect.tsx b/apps/web/src/components/chat/ShiftTapSelect.tsx
 new file mode 100644
-index 00000000000..86a945bc48e
+index 00000000000..2cf865ee684
 --- /dev/null
 +++ b/apps/web/src/components/chat/ShiftTapSelect.tsx
-@@ -0,0 +1,120 @@
+@@ -0,0 +1,127 @@
 +import { use, useEffect } from "react";
 +
 +import { useOwnerWindow } from "~/lib/ownerWindow";
@@ -131,6 +137,11 @@ index 00000000000..86a945bc48e
 +    };
 +
 +    const onWheel = () => {
++      if (tapDownAt !== null) tapDirty = true;
++    };
++
++    // Highlighting by moving the mouse with Shift held, when that is installed too, is not a tap.
++    const onShiftHighlight = () => {
 +      if (tapDownAt !== null) tapDirty = true;
 +    };
 +
@@ -197,6 +208,7 @@ index 00000000000..86a945bc48e
 +    ownerWindow.addEventListener("pointerdown", onPointerDown, true);
 +    ownerWindow.addEventListener("wheel", onWheel, { passive: true });
 +    ownerWindow.addEventListener("blur", onBlur);
++    doc.addEventListener("t3:shift-selection", onShiftHighlight);
 +    ownerWindow.addEventListener("keydown", onKeyDown, true);
 +    ownerWindow.addEventListener("keyup", onKeyUp, true);
 +
@@ -205,6 +217,7 @@ index 00000000000..86a945bc48e
 +      ownerWindow.removeEventListener("pointerdown", onPointerDown, true);
 +      ownerWindow.removeEventListener("wheel", onWheel);
 +      ownerWindow.removeEventListener("blur", onBlur);
++      doc.removeEventListener("t3:shift-selection", onShiftHighlight);
 +      ownerWindow.removeEventListener("keydown", onKeyDown, true);
 +      ownerWindow.removeEventListener("keyup", onKeyUp, true);
 +    };
