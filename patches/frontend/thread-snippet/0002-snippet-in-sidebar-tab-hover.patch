@@ -1,5 +1,5 @@
 diff --git a/apps/web/src/components/Sidebar.tabs.browser.test.tsx b/apps/web/src/components/Sidebar.tabs.browser.test.tsx
-index 814f79b802..0760cc1ec6 100644
+index 814f79b8027..70198c2e25e 100644
 --- a/apps/web/src/components/Sidebar.tabs.browser.test.tsx
 +++ b/apps/web/src/components/Sidebar.tabs.browser.test.tsx
 @@ -1,6 +1,6 @@
@@ -18,16 +18,16 @@ index 814f79b802..0760cc1ec6 100644
  const environmentId = EnvironmentId.make("local");
  const projectId = ProjectId.make("web");
  const running = {
-@@ -139,6 +140,68 @@ it("lists a tab's threads on hover and opens the one clicked", async () => {
+@@ -139,6 +140,71 @@ it("lists a tab's threads on hover and opens the one clicked", async () => {
      .toHaveAttribute("aria-selected", "true");
  });
  
-+it("shows the generated lines in every tab and hover, with the time in that state", async () => {
++it("replaces titles with generated titles and descriptions in every tab and hover, with the time in that state", async () => {
 +  setup();
 +  vi.setSystemTime(NOW);
 +  const ago = (hours: number) => new Date(NOW - hours * 3_600_000).toISOString();
 +  const lines = (id: string) => ({
-+    subtitle: `${id} subtitle`,
++    title: `${id} generated title`,
 +    description: `${id} description ${"that wraps ".repeat(16)}to its end`,
 +  });
 +  const realFetch = window.fetch.bind(window);
@@ -64,14 +64,17 @@ index 814f79b802..0760cc1ec6 100644
 +    ["Settled 1", "Old", /Settled for 3d/],
 +  ] as const) {
 +    await screen.getByRole("tab", { name: "Inbox 1" }).click();
-+    await expect.element(screen.getByText("Idle subtitle")).toBeVisible();
++    await expect.element(screen.getByText("Idle generated title")).toBeVisible();
++    await expect.element(screen.getByText("Idle", { exact: true })).not.toBeInTheDocument();
 +    await screen.getByRole("tab", { name: tab }).hover();
-+    await expect.element(preview.getByText(`${id} subtitle`)).toBeVisible();
++    await expect.element(preview.getByText(`${id} generated title`)).toBeVisible();
++    await expect.element(preview.getByText(id, { exact: true })).not.toBeInTheDocument();
 +    await expect
 +      .element(preview.getByText(new RegExp(`^${id} description .* to its end$`)))
 +      .toBeVisible();
 +    await expect.poll(() => preview.element().textContent).toMatch(time);
 +    await screen.getByRole("tab", { name: tab }).click();
++    await expect.element(screen.getByText(`${id} generated title`)).toBeVisible();
 +    const row = screen.getByTestId("sidebar-thread-description");
 +    await expect
 +      .element(row.getByText(new RegExp(`^${id} description .* to its end$`)))
@@ -88,7 +91,7 @@ index 814f79b802..0760cc1ec6 100644
    setup();
    vi.mocked(useQuietThreadShells).mockReturnValue([threads[3]!]);
 diff --git a/apps/web/src/components/sidebar/SidebarThreadTabs.tsx b/apps/web/src/components/sidebar/SidebarThreadTabs.tsx
-index 51a1bd7a5b..eddd616c2b 100644
+index 51a1bd7a5b8..97bd86d9083 100644
 --- a/apps/web/src/components/sidebar/SidebarThreadTabs.tsx
 +++ b/apps/web/src/components/sidebar/SidebarThreadTabs.tsx
 @@ -9,7 +9,12 @@ import { useState } from "react";
@@ -114,11 +117,12 @@ index 51a1bd7a5b..eddd616c2b 100644
                >
                  <div className="p-1">
                    <p className="px-2 py-1 text-xs font-medium text-muted-foreground">
-@@ -178,21 +183,23 @@ function PreviewThread({
+@@ -178,21 +183,24 @@ function PreviewThread({
      woke: false,
      unread: false,
    });
 +  const lines = useThreadLines(thread);
++  const displayTitle = lines.title ?? thread.title;
    return (
      <button
        type="button"
@@ -133,20 +137,21 @@ index 51a1bd7a5b..eddd616c2b 100644
 -      ) : null}
 -      <span className="flex min-w-0 flex-1 items-center gap-1.5">
 -        <span className="min-w-0 truncate" dir={textDirection(thread.title) ?? "auto"}>
+-          {thread.title}
 +      <span className="flex w-full items-start gap-2">
 +        {status ? (
 +          <span role="img" aria-label={status.label} className={status.className}>
 +            <TopStatusIcon icon={status.icon} />
 +          </span>
 +        ) : null}
-+        <span className="min-w-0 wrap-break-word" dir={textDirection(thread.title) ?? "auto"}>
-           {thread.title}
++        <span className="min-w-0 wrap-break-word" dir={textDirection(displayTitle) ?? "auto"}>
++          {displayTitle}
          </span>
 +        <ThreadStateTime thread={thread} />
          {environmentLabel ? (
            <span
              className="max-w-36 shrink-0 truncate text-muted-foreground/60"
-@@ -201,9 +208,26 @@ function PreviewThread({
+@@ -201,9 +209,18 @@ function PreviewThread({
              {environmentLabel}
            </span>
          ) : null}
@@ -156,14 +161,6 @@ index 51a1bd7a5b..eddd616c2b 100644
        </span>
 -      {projectName ? (
 -        <span className="max-w-48 shrink-0 truncate text-muted-foreground">{projectName}</span>
-+      {lines.subtitle ? (
-+        <span
-+          className="w-full font-medium wrap-break-word italic"
-+          dir={textDirection(lines.subtitle) ?? "auto"}
-+        >
-+          {lines.subtitle}
-+        </span>
-+      ) : null}
 +      {lines.description ? (
 +        <span
 +          data-testid="sidebar-tab-preview-description"

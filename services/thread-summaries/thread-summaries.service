@@ -1,5 +1,5 @@
 [Unit]
-Description=Write a subtitle and description for each T3 Code thread
+Description=Write a fresh title and description for each T3 Code thread
 
 [Service]
 Nice=10

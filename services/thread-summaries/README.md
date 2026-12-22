@@ -1,11 +1,11 @@
 # Thread Summaries
 
-A small local service that writes the two generated lines [Thread Snippet](../../patches/frontend/thread-snippet) shows under each thread title:
+A small local service that writes a fresh title and description for [Thread Snippet](../../patches/frontend/thread-snippet) to show on every thread:
 
-- **Subtitle:** the current step or latest topic, in a few words.
+- **Title:** what the thread is about now (the current topic or step), in a few words. Replaces T3 Code's own title in the sidebar, hovers and chat header.
 - **Description:** one sentence on what is being done, was just done, or how the thread ended.
 
-It never touches the title. Without this service, rows show the start of the latest message instead.
+It never edits T3 Code's database. Without this service, rows keep T3 Code's own title and show the start of the latest message underneath instead.
 
 **This one uses AI.** Each time you send a prompt, an answer ends or a thread is settled, it sends the thread's title, its last four prompts and the latest answer, all shortened, to the provider you choose, through that provider's own command-line tool and your existing login. That applies to every thread, including ones that ran on another provider. Nothing else in this repository calls a model.
 
