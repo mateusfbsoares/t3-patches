@@ -1,13 +1,14 @@
 # Dictation Cites Selection
 
-Select text in a reply and press the dictation shortcut (**Ctrl+Shift+D**, Cmd+Shift+D on Mac). The selection goes into the composer as a citation and recording starts, so what you say lands right after the quote.
+Select text in a reply and press the dictation shortcut (**Ctrl+Shift+D**, Cmd+Shift+D on Mac). The citation's comment box opens and records there, the same as clicking **Cite** and then pressing the shortcut.
 
-- The comment box that **Cite** opens is skipped. To cite with a comment, click **Cite** as before.
+- Press **Enter** to finish and save the comment, or **Ctrl+Enter** to send it too. Holding the shortcut to talk also works.
+- **Esc** stops the recording, and a second **Esc** removes the citation.
 - It works on whatever **Cite** works on: replies and expanded plans, not your own messages. The selection must be visible on screen.
-- With text selected in a side chat, the citation and the dictation go to that side chat.
-- If the selection is too long to cite, a warning says so and recording starts without it.
+- With text selected in a side chat, the citation goes to that side chat.
+- If the selection is too long to cite, a warning says so and recording starts in the composer without it.
 - With nothing selected, or when starting from the microphone button, dictation works as before.
-- Cancelling the dictation keeps the citation in the draft.
+- The very first dictation, before a transcription destination is chosen, sets that up instead and leaves the selection alone.
 
 It follows your key if you changed **Composer: Dictation** in **Settings → Keybindings**.
 

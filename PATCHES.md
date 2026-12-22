@@ -5,7 +5,7 @@ All current changes target the desktop frontend. The updater reads only [patches
 | Feature | Patch | Effect |
 | --- | --- | --- |
 | [Anchor Prompt on Reply](patches/frontend/anchor-prompt-on-reply) | [0001](patches/frontend/anchor-prompt-on-reply/0001-anchor-latest-prompt-without-following-tail.patch) | Anchors your latest prompt near the top on every turn and stops auto-scrolling to the bottom during and after responses. |
-| [Dictation Cites Selection](patches/frontend/dictation-cites-selection) | [0001](patches/frontend/dictation-cites-selection/0001-dictation-cites-highlighted-text.patch) | The dictation shortcut cites the selected reply text in the composer before recording. |
+| [Dictation Cites Selection](patches/frontend/dictation-cites-selection) | [0001](patches/frontend/dictation-cites-selection/0001-dictation-cites-highlighted-text.patch) | The dictation shortcut opens a citation comment on the selected reply text and records in it. |
 | [Dictation Recovery](patches/frontend/dictation-recovery) | [0001](patches/frontend/dictation-recovery/0001-recover-unfinished-dictations.patch) | Saves a dictation while it records and offers to recover it if it never reached the draft. |
 | [Dictation Recovery](patches/frontend/dictation-recovery) | [0002](patches/frontend/dictation-recovery/0002-continue-dictation-automatically.patch) | Recovers a recent one and resumes recording without a click, also in citation comments. Asks in a small tab for older ones, or always with a setting. |
 | [Enter Finishes Dictation](patches/frontend/enter-finishes-dictation) | [0001](patches/frontend/enter-finishes-dictation/0001-enter-finishes-dictation.patch) | Enter while dictating writes the transcript without sending. From an open upstream PR. |

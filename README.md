@@ -5,7 +5,7 @@ Unofficial patches for the T3 Code desktop app. This project is independent of T
 | Desktop frontend | What changes |
 | --- | --- |
 | [Anchor Prompt on Reply](patches/frontend/anchor-prompt-on-reply) | Keep your latest prompt near the top while a response streams and after it finishes, without following the tail to the bottom. |
-| [Dictation Cites Selection](patches/frontend/dictation-cites-selection) | Select text in a reply and press the dictation shortcut. It is cited in the composer and your words go after it. |
+| [Dictation Cites Selection](patches/frontend/dictation-cites-selection) | Select text in a reply and press the dictation shortcut. Its citation comment opens and records what you say. |
 | [Dictation Recovery](patches/frontend/dictation-recovery) | Continue a dictation after closing, reloading or crashing mid-recording: the text comes back and recording resumes by itself, or only when you ask. |
 | [Enter Finishes Dictation](patches/frontend/enter-finishes-dictation) | Press Enter while dictating to write the text without sending. Ctrl+Enter sends it, and Ctrl+Shift+Enter queues it. |
 | [Exact Scroll Position](patches/frontend/exact-scroll-position) | Reopens threads exactly where you left them after a reload or restart, and stops replaying a quote when you come back to its thread. |
