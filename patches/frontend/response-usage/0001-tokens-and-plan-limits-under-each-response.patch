@@ -150,10 +150,10 @@ index 00000000..1de36dcf
 +}
 diff --git a/apps/web/src/components/chat/RunUsageGrid.tsx b/apps/web/src/components/chat/RunUsageGrid.tsx
 new file mode 100644
-index 00000000..98c23d48
+index 00000000..f83258eb
 --- /dev/null
 +++ b/apps/web/src/components/chat/RunUsageGrid.tsx
-@@ -0,0 +1,147 @@
+@@ -0,0 +1,157 @@
 +import { PROVIDER_DISPLAY_NAMES, ProviderDriverKind } from "@t3tools/contracts";
 +import { useGT } from "gt-react";
 +import {
@@ -187,6 +187,8 @@ index 00000000..98c23d48
 +  readonly change: string | null;
 +  /** What the plan has left now; null on older responses. */
 +  readonly left: string | null;
++  /** Time until the window refills; null when unknown. */
++  readonly resetsIn: string | null;
 +  /** The last reading is too old to trust. */
 +  readonly stale: boolean;
 +}
@@ -271,12 +273,20 @@ index 00000000..98c23d48
 +  );
 +}
 +
-+function Limit({ change, left, stale }: LimitCell) {
++function Limit({ change, left, resetsIn, stale }: LimitCell) {
++  const gt = useGT();
 +  if (left === null) return <span>{change}</span>;
 +  return (
 +    <>
 +      <span className={cn(stale && "opacity-50")}>{left}</span>
 +      {change === null ? null : <span className="font-normal opacity-80">({change})</span>}
++      {resetsIn === null ? null : (
++        <span className="font-normal opacity-80">
++          <span aria-hidden>↻ </span>
++          <span className="sr-only">{gt`resets in`} </span>
++          {resetsIn}
++        </span>
++      )}
 +    </>
 +  );
 +}
@@ -303,10 +313,10 @@ index 00000000..98c23d48
 +}
 diff --git a/apps/web/src/components/chat/RunUsageLine.tsx b/apps/web/src/components/chat/RunUsageLine.tsx
 new file mode 100644
-index 00000000..fd5403cc
+index 00000000..234eb826
 --- /dev/null
 +++ b/apps/web/src/components/chat/RunUsageLine.tsx
-@@ -0,0 +1,201 @@
+@@ -0,0 +1,206 @@
 +import type { RunId, ScopedThreadRef } from "@t3tools/contracts";
 +import { useAtomValue } from "@effect/atom-react";
 +import { formatDuration } from "@t3tools/shared/usageLimitsCopy";
@@ -389,7 +399,7 @@ index 00000000..fd5403cc
 +  const short = (value: number) => formatContextWindowTokens(value, locale);
 +  const exact = (value: number) => new Intl.NumberFormat(locale).format(value);
 +  const percent = (value: number) => formatRunPercent(value, locale);
-+  const timeLeft = (expiresAt: string) => formatDuration(Date.parse(expiresAt) - now, m);
++  const timeLeft = (until: string) => formatDuration(Date.parse(until) - now, m);
 +  const atLeast = tokens?.partial ? "≥" : "";
 +  const shared = readings?.shared === true;
 +  const changes = limits.map((limit) => ({
@@ -431,7 +441,10 @@ index 00000000..fd5403cc
 +    ...rows.flatMap((row) => {
 +      const values = kinds.flatMap(({ kind, label }) => {
 +        const value = row[kind];
-+        return value === undefined ? [] : [`${label} ${percent(value)}`];
++        if (value === undefined) return [];
++        const resetsAt = row[`${kind}ResetsAt`];
++        const amount = `${label} ${percent(value)}`;
++        return [resetsAt ? gt`${amount} (resets in ${timeLeft(resetsAt)})` : amount];
 +      });
 +      if (values.length === 0) return [];
 +      const left = gt`${row.name} left now: ${values.join(", ")}`;
@@ -466,12 +479,14 @@ index 00000000..fd5403cc
 +  const gridRows = rows.map((row) => {
 +    const cell = (kind: "session" | "weekly") => {
 +      const value = row[kind];
++      const resetsAt = row[`${kind}ResetsAt`];
 +      const change =
 +        (row.own ? changes.find((entry) => entry.kind === kind)?.change : undefined) ?? null;
 +      if (value === undefined && change === null) return undefined;
 +      return {
 +        left: value === undefined ? null : percent(Math.round(value)),
 +        change,
++        resetsIn: resetsAt === undefined ? null : timeLeft(resetsAt),
 +        stale: limitsAreStale(row.checkedAt, now),
 +      };
 +    };
@@ -672,10 +687,10 @@ index 00000000..71fc7a73
 +}
 diff --git a/apps/web/src/components/chat/runUsage.logic.test.ts b/apps/web/src/components/chat/runUsage.logic.test.ts
 new file mode 100644
-index 00000000..0c19fd8a
+index 00000000..958e1759
 --- /dev/null
 +++ b/apps/web/src/components/chat/runUsage.logic.test.ts
-@@ -0,0 +1,262 @@
+@@ -0,0 +1,269 @@
 +import { describe, expect, it } from "vite-plus/test";
 +import { RunAttemptId, RunId, type ServerProvider } from "@t3tools/contracts";
 +
@@ -914,6 +929,13 @@ index 00000000..0c19fd8a
 +    ]);
 +  });
 +
++  it("says when each window refills, unless it already did", () => {
++    const [codex, claude] = liveProviderRows(providers, own("claudeAgent"), now);
++    expect(claude).toMatchObject({ sessionResetsAt: later, weeklyResetsAt: later });
++    expect(codex).not.toHaveProperty("sessionResetsAt");
++    expect(codex).toHaveProperty("weeklyResetsAt", later);
++  });
++
 +  it("follows the pool the run's model spends and adds a provider that is not listed", () => {
 +    const last = (driver: string, model: string) =>
 +      liveProviderRows(providers, own(driver, model), now).at(-1);
@@ -940,10 +962,10 @@ index 00000000..0c19fd8a
 +});
 diff --git a/apps/web/src/components/chat/runUsage.logic.ts b/apps/web/src/components/chat/runUsage.logic.ts
 new file mode 100644
-index 00000000..bde280ee
+index 00000000..da7a08a5
 --- /dev/null
 +++ b/apps/web/src/components/chat/runUsage.logic.ts
-@@ -0,0 +1,411 @@
+@@ -0,0 +1,416 @@
 +import type {
 +  OrchestrationV2ProviderTurn,
 +  OrchestrationV2RunAttempt,
@@ -982,6 +1004,9 @@ index 00000000..bde280ee
 +  readonly name: string;
 +  readonly session?: number;
 +  readonly weekly?: number;
++  /** When each window refills; absent when unknown or already past. */
++  readonly sessionResetsAt?: string;
++  readonly weeklyResetsAt?: string;
 +  /** When the provider last reported these. */
 +  readonly checkedAt?: string;
 +}
@@ -1087,8 +1112,10 @@ index 00000000..bde280ee
 +  const left = (kind: "session" | "weekly") => {
 +    const window = windows.find((entry) => limitKind(entry) === kind);
 +    if (!window) return {};
-+    const reset = window.resetsAt !== undefined && Date.parse(window.resetsAt) <= now;
-+    return { [kind]: reset ? 100 : 100 - window.used };
++    const { resetsAt, used } = window;
++    if (resetsAt === undefined) return { [kind]: 100 - used };
++    if (Date.parse(resetsAt) <= now) return { [kind]: 100 };
++    return { [kind]: 100 - used, [`${kind}ResetsAt`]: resetsAt };
 +  };
 +  return { ...left("session"), ...left("weekly") };
 +}
