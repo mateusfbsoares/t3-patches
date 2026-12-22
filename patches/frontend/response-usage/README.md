@@ -3,12 +3,12 @@
 Shows what each plan has left right now under the newest response, and marks turns that used a lot of it.
 
 ```text
-  Codex        🕒 100%                📅 88% ↻ 4d 2h
-> Claude       🕒 64% (+12%) ↻ 3h 12m 📅 95% ↻ 5d 6h   🎟 1 · 2d 18h
-  Antigravity  🕒 98% ↻ 41m           📅 100% ↻ 6d 1h
+  Codex        🕒 100% | 88%         ↻ –      | 4d 2h   2🎟 (9d 4h)
+> Claude       🕒 64% (+12%) | 95%   ↻ 3h 12m | 5d 6h   🎟 (2d 16h)
+  Antigravity  🕒 98% | 100%         ↻ 41m    | 6d 1h
 ```
 
-Each provider has its logo and color. The arrow and bold text mark the one that answered. The clock is the session limit left and the calendar the weekly limit left, with this turn's use in red parentheses when it is 10% or more. Smaller amounts are only in the hover. `↻` is the time until that limit resets by itself. Older responses show only what their own turn used, and nothing if that was under 10%. On the newest response, the ticket shows a provider's unused limit resets and the time until the first one expires. Hover the rows for exact token counts, cache reads and writes, reasoning tokens and subagent work.
+Each provider has its logo and color. The arrow and bold text mark the one that answered. The clock is the limit left, session | weekly, with this turn's use in red parentheses when it is 10% or more. Smaller amounts are only in the hover. `↻` is the time until each resets by itself, in the same order. `–` marks a value the provider did not report. Older responses show only what their own turn used, and nothing if that was under 10%. On the newest response, the ticket means an unused limit reset, with the time until it expires in parentheses. With several, their number comes first and the time is for the earliest. Hover the rows for exact token counts, cache reads and writes, reasoning tokens and subagent work.
 
 - **Tokens** are only in the hover. To list input (↑) and output (↓) in the rows too, set `SHOW_TOKENS` to `true` in `runUsage.logic.ts`; `NOTABLE_CHANGE` there is the 10%. They come from the per-turn totals T3 Code already stores, so with the switch on, past responses show them too. Input counts every model call in the turn, and each call resends the conversation. Most of it is usually cached.
 - **Plan limits** are not stored per turn. The patch reads the provider's limits when a run settles, and when one starts if the last reading no longer holds. It keeps both readings in this app's local storage for the latest 1,500 runs. Responses from before the patch, or from while the app was closed, have only tokens.

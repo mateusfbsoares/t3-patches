@@ -150,18 +150,18 @@ index 00000000..1de36dcf
 +}
 diff --git a/apps/web/src/components/chat/RunUsageGrid.tsx b/apps/web/src/components/chat/RunUsageGrid.tsx
 new file mode 100644
-index 00000000..a86913e5
+index 00000000..1c911ad2
 --- /dev/null
 +++ b/apps/web/src/components/chat/RunUsageGrid.tsx
-@@ -0,0 +1,157 @@
+@@ -0,0 +1,186 @@
 +import { PROVIDER_DISPLAY_NAMES, ProviderDriverKind } from "@t3tools/contracts";
 +import { useGT } from "gt-react";
 +import {
 +  ArrowDownIcon,
 +  ArrowUpIcon,
-+  CalendarDaysIcon,
 +  ChevronRightIcon,
 +  ClockIcon,
++  RotateCwIcon,
 +  TicketIcon,
 +  type LucideIcon,
 +} from "lucide-react";
@@ -181,6 +181,9 @@ index 00000000..a86913e5
 +  readonly tokens?: { readonly input: string; readonly output: string } | undefined;
 +  readonly resets?: { readonly count: number; readonly timeLeft: string | null } | undefined;
 +}
++
++/** Holds the place of a missing half, so the other is not mistaken for it. */
++const UNKNOWN = "–";
 +
 +interface LimitCell {
 +  /** What the run used, when it was a lot; null otherwise. */
@@ -206,7 +209,7 @@ index 00000000..a86913e5
 +export function RunUsageGrid({ rows }: { readonly rows: ReadonlyArray<RunUsageGridRow> }) {
 +  const gt = useGT();
 +  return (
-+    <span className="grid w-fit grid-cols-[repeat(7,auto)] items-center gap-x-3 gap-y-0.5 text-xs tabular-nums">
++    <span className="grid w-fit grid-cols-[repeat(9,auto)] items-center gap-x-3 gap-y-0.5 text-xs tabular-nums">
 +      {rows.map(({ driver, name, own, session, weekly, tokens, resets }) => {
 +        const driverKind = ProviderDriverKind.make(driver);
 +        return (
@@ -233,35 +236,46 @@ index 00000000..a86913e5
 +              />
 +              <span className="sr-only">{name}</span>
 +            </span>
-+            {session ? (
-+              <Figure
-+                icon={ClockIcon}
-+                label={session.left === null ? gt`Session used` : gt`Session left`}
-+                className="col-start-3"
-+              >
-+                <Limit {...session} />
-+              </Figure>
++            {session || weekly ? (
++              <>
++                <Figure icon={ClockIcon} label={gt`Session`} className="col-start-3">
++                  <Limit limit={session} />
++                </Figure>
++                <AfterBar label={gt`Weekly`} className="col-start-4">
++                  <Limit limit={weekly} />
++                </AfterBar>
++              </>
 +            ) : null}
-+            {weekly ? (
-+              <Figure
-+                icon={CalendarDaysIcon}
-+                label={weekly.left === null ? gt`Weekly used` : gt`Weekly left`}
-+                className="col-start-4"
-+              >
-+                <Limit {...weekly} />
-+              </Figure>
++            {session?.resetsIn || weekly?.resetsIn ? (
++              <>
++                <Figure
++                  icon={RotateCwIcon}
++                  label={gt`Session resets in`}
++                  className="col-start-5 font-normal"
++                >
++                  {session?.resetsIn ?? UNKNOWN}
++                </Figure>
++                <AfterBar label={gt`Weekly resets in`} className="col-start-6 font-normal">
++                  {weekly?.resetsIn ?? UNKNOWN}
++                </AfterBar>
++              </>
 +            ) : null}
 +            {resets ? (
-+              <Figure icon={TicketIcon} label={gt`Resets available`} className="col-start-5">
-+                {resets.timeLeft === null ? resets.count : `${resets.count} · ${resets.timeLeft}`}
-+              </Figure>
++              <span className="col-start-7 inline-flex items-center whitespace-nowrap">
++                <span className="sr-only">{gt`Resets available`} </span>
++                <span className={cn(resets.count === 1 && "sr-only")}>{resets.count}</span>
++                <TicketIcon aria-hidden className="size-3 shrink-0" />
++                {resets.timeLeft === null ? null : (
++                  <span className="ml-1 font-normal">({resets.timeLeft})</span>
++                )}
++              </span>
 +            ) : null}
 +            {tokens ? (
 +              <>
-+                <Figure icon={ArrowUpIcon} label={gt`Input tokens`} className="col-start-6">
++                <Figure icon={ArrowUpIcon} label={gt`Input tokens`} className="col-start-8">
 +                  {tokens.input}
 +                </Figure>
-+                <Figure icon={ArrowDownIcon} label={gt`Output tokens`} className="col-start-7">
++                <Figure icon={ArrowDownIcon} label={gt`Output tokens`} className="col-start-9">
 +                  {tokens.output}
 +                </Figure>
 +              </>
@@ -273,21 +287,36 @@ index 00000000..a86913e5
 +  );
 +}
 +
-+function Limit({ change, left, resetsIn, stale }: LimitCell) {
-+  const gt = useGT();
++function Limit({ limit }: { readonly limit: LimitCell | undefined }) {
++  if (!limit) return UNKNOWN;
++  const { change, left, stale } = limit;
 +  if (left === null) return <span className="text-destructive">{change}</span>;
 +  return (
 +    <>
 +      <span className={cn(stale && "opacity-50")}>{left}</span>
 +      {change === null ? null : <span className="text-destructive">({change})</span>}
-+      {resetsIn === null ? null : (
-+        <span className="font-normal opacity-80">
-+          <span aria-hidden>↻ </span>
-+          <span className="sr-only">{gt`resets in`} </span>
-+          {resetsIn}
-+        </span>
-+      )}
 +    </>
++  );
++}
++
++/** The weekly half of a session | weekly pair; its own column, so the bars line up. */
++function AfterBar({
++  label,
++  className,
++  children,
++}: {
++  readonly label: string;
++  readonly className: string;
++  readonly children: ReactNode;
++}) {
++  return (
++    <span className={cn("-ml-1.5 inline-flex items-center gap-1 whitespace-nowrap", className)}>
++      <span aria-hidden className="mr-0.5 font-normal opacity-50">
++        |
++      </span>
++      <span className="sr-only">{label}</span>
++      {children}
++    </span>
 +  );
 +}
 +
@@ -559,10 +588,10 @@ index 16b27a21..4694c11d 100644
  }
 diff --git a/apps/web/src/components/chat/resetCredits.test.ts b/apps/web/src/components/chat/resetCredits.test.ts
 new file mode 100644
-index 00000000..15cfe04d
+index 00000000..7ee71670
 --- /dev/null
 +++ b/apps/web/src/components/chat/resetCredits.test.ts
-@@ -0,0 +1,26 @@
+@@ -0,0 +1,48 @@
 +import { describe, expect, it } from "vite-plus/test";
 +import type { ServerProvider } from "@t3tools/contracts";
 +
@@ -588,13 +617,35 @@ index 00000000..15cfe04d
 +    expect(usableResets(known, now)).toHaveLength(1);
 +    expect(usableResets(known, Date.parse(reset.nextExpiresAt))).toHaveLength(0);
 +  });
++
++  it("keeps the earliest expiry when there are several", () => {
++    const provider = {
++      driver: "claudeAgent",
++      enabled: true,
++      usageLimits: {
++        checkedAt: "2026-12-22T12:00:00.000Z",
++        windows: [],
++        resetCredits: {
++          availableCount: 2,
++          nextExpiresAt: "2026-12-30T00:00:00.000Z",
++          options: [
++            { label: "Full reset", expiresAt: "2026-12-30T00:00:00.000Z" },
++            { label: "5-hour reset", expiresAt: "2026-12-25T00:00:00.000Z" },
++          ],
++        },
++      },
++    } as unknown as Parameters<typeof rememberResets>[1][number];
++    expect(rememberResets([], [provider], 0)).toMatchObject([
++      { count: 2, expiresAt: "2026-12-25T00:00:00.000Z" },
++    ]);
++  });
 +});
 diff --git a/apps/web/src/components/chat/resetCredits.ts b/apps/web/src/components/chat/resetCredits.ts
 new file mode 100644
-index 00000000..71fc7a73
+index 00000000..b732b3ef
 --- /dev/null
 +++ b/apps/web/src/components/chat/resetCredits.ts
-@@ -0,0 +1,96 @@
+@@ -0,0 +1,100 @@
 +import { useSyncExternalStore } from "react";
 +import type { EnvironmentId, ServerProvider } from "@t3tools/contracts";
 +
@@ -628,13 +679,17 @@ index 00000000..71fc7a73
 +    const credits = provider.usageLimits?.resetCredits;
 +    if (!credits) return known.filter((entry) => entry.driver === driver);
 +    if (credits.availableCount === 0) return [];
++    // The next reset to be used is not always the first to expire.
++    const [expiresAt] = [credits.nextExpiresAt, ...(credits.options ?? []).map((o) => o.expiresAt)]
++      .filter((at) => at !== undefined)
++      .toSorted((left, right) => Date.parse(left) - Date.parse(right));
 +    return [
 +      {
 +        driver,
 +        name,
 +        count: credits.availableCount,
 +        labels: (credits.options ?? []).map(({ label }) => label),
-+        ...(credits.nextExpiresAt === undefined ? {} : { expiresAt: credits.nextExpiresAt }),
++        ...(expiresAt === undefined ? {} : { expiresAt }),
 +        seenAt: now,
 +      },
 +    ];
