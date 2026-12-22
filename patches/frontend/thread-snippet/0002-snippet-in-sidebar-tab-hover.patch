@@ -88,7 +88,7 @@ index 814f79b802..0760cc1ec6 100644
    setup();
    vi.mocked(useQuietThreadShells).mockReturnValue([threads[3]!]);
 diff --git a/apps/web/src/components/sidebar/SidebarThreadTabs.tsx b/apps/web/src/components/sidebar/SidebarThreadTabs.tsx
-index 51a1bd7a5b..29762d9bfd 100644
+index 51a1bd7a5b..eddd616c2b 100644
 --- a/apps/web/src/components/sidebar/SidebarThreadTabs.tsx
 +++ b/apps/web/src/components/sidebar/SidebarThreadTabs.tsx
 @@ -9,7 +9,12 @@ import { useState } from "react";
@@ -132,13 +132,14 @@ index 51a1bd7a5b..29762d9bfd 100644
 -        </span>
 -      ) : null}
 -      <span className="flex min-w-0 flex-1 items-center gap-1.5">
-+      <span className="flex w-full items-center gap-2">
+-        <span className="min-w-0 truncate" dir={textDirection(thread.title) ?? "auto"}>
++      <span className="flex w-full items-start gap-2">
 +        {status ? (
 +          <span role="img" aria-label={status.label} className={status.className}>
 +            <TopStatusIcon icon={status.icon} />
 +          </span>
 +        ) : null}
-         <span className="min-w-0 truncate" dir={textDirection(thread.title) ?? "auto"}>
++        <span className="min-w-0 wrap-break-word" dir={textDirection(thread.title) ?? "auto"}>
            {thread.title}
          </span>
 +        <ThreadStateTime thread={thread} />

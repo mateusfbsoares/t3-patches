@@ -22,6 +22,7 @@ All current changes target the desktop frontend. The updater reads only [patches
 | [Sidebar Tabs](patches/frontend/sidebar-tabs) | [0002](patches/frontend/sidebar-tabs/0002-existing-sidebar-tests-use-tabs.patch) | Moves the official sidebar tests to the tabs. |
 | [Thread Snippet](patches/frontend/thread-snippet) | [0001](patches/frontend/thread-snippet/0001-latest-message-snippet-below-title.patch) | Shows a subtitle and description below each thread title in all rows and hover cards, from the optional [Thread Summaries](services/thread-summaries) service, or else the latest message. Hover cards add the time working, snoozed or settled. |
 | [Thread Snippet](patches/frontend/thread-snippet) | [0002](patches/frontend/thread-snippet/0002-snippet-in-sidebar-tab-hover.patch) | Also shows those lines and times in the Sidebar Tabs hover previews. |
+| [Thread Snippet](patches/frontend/thread-snippet) | [0003](patches/frontend/thread-snippet/0003-existing-sidebar-tests-expect-full-titles.patch) | Updates the official sidebar tests for full titles. |
 
 ## Maintaining a feature
 

@@ -1,5 +1,18 @@
+diff --git a/apps/web/src/components/ThreadHoverCard.tsx b/apps/web/src/components/ThreadHoverCard.tsx
+index 8a5c4a338c..759b2e5292 100644
+--- a/apps/web/src/components/ThreadHoverCard.tsx
++++ b/apps/web/src/components/ThreadHoverCard.tsx
+@@ -47,7 +47,7 @@ export function ThreadHoverCard({
+   return (
+     <div className="flex min-w-0 max-w-80 flex-col gap-2 px-1 py-2">
+       <div
+-        className="min-w-0 truncate text-xs leading-tight font-medium text-foreground"
++        className="min-w-0 text-xs leading-tight font-medium wrap-break-word text-foreground"
+         dir={textDirection(title)}
+       >
+         {title}
 diff --git a/apps/web/src/components/sidebar/SidebarThreadRow.tsx b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
-index d00f9ef567..a50f20d8e5 100644
+index d00f9ef567..0ae73ecc69 100644
 --- a/apps/web/src/components/sidebar/SidebarThreadRow.tsx
 +++ b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
 @@ -173,6 +173,7 @@ import { ActivityShimmerOverlay } from "../chat/TimelineRowParts";
@@ -138,7 +151,96 @@ index d00f9ef567..a50f20d8e5 100644
      />
    );
  
-@@ -1855,36 +1942,62 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -1370,12 +1457,25 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+         props.layout[line].some((token) => token.id === "title") &&
+         props.layout[line].some((token) => token.id === "spacer"),
+     );
+-  // Cards can let a long title wrap onto a second line; slim and folder rows stay one line.
+-  const titleWraps =
+-    variant === "card" &&
+-    (["top", "middle", "bottom"] as const).some((line) =>
+-      props.layout[line].some((token) => token.id === "title" && token.form === "wrap"),
+-    );
++  const titleLine =
++    (["top", "middle", "bottom"] as const).find((line) =>
++      props.layout[line].some((token) => token.id === "title"),
++    ) ?? "middle";
++  const titleSetToWrap = props.layout[titleLine].some(
++    (token) => token.id === "title" && token.form === "wrap",
++  );
++  // The whole title shows, on as many lines as it needs. Only a card that keeps one height, or has
++  // the title among its top or bottom items, still cuts it, unless the layout wraps it.
++  const titleGrows =
++    variant !== "card" ||
++    (props.layout.keepLines.length === 0 &&
++      (titleLine === "middle" || (titleLine === "bottom" && titleSetToWrap)));
++  const titleWraps = variant === "card" && (titleGrows || titleSetToWrap);
++  const titleOverflowClassName = titleGrows
++    ? "wrap-break-word whitespace-normal"
++    : titleWraps
++      ? "line-clamp-2 break-words whitespace-normal"
++      : "truncate";
+   const title = isRenaming ? (
+     <ThreadRenameInput
+       title={renamingTitle}
+@@ -1397,10 +1497,10 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+         sidebarRowItemFlexClassName({ id: "title", form: null, key: "title" }, titleStretches),
+         shouldRecede ? "font-normal" : "font-medium",
+         isRegeneratingTitle
+-          ? "relative truncate text-muted-foreground"
++          ? cn("relative text-muted-foreground", titleOverflowClassName)
+           : variant !== "slim"
+             ? cn(
+-                titleWraps ? "line-clamp-2 break-words whitespace-normal" : "truncate",
++                titleOverflowClassName,
+                 shouldRecede
+                   ? "text-sidebar-foreground/75 group-hover/sidebar-row:text-sidebar-foreground group-focus-visible/sidebar-row:text-sidebar-foreground"
+                   : status === "failed" && !isUnread && !isWoke
+@@ -1408,7 +1508,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+                     : "text-sidebar-foreground",
+               )
+             : cn(
+-                "truncate group-focus-within/sidebar-row:text-foreground group-hover/sidebar-row:text-foreground",
++                titleOverflowClassName,
++                "group-focus-within/sidebar-row:text-foreground group-hover/sidebar-row:text-foreground",
+                 shouldRecede
+                   ? "text-secondary-label"
+                   : props.isActive ||
+@@ -1426,7 +1527,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+     >
+       {thread.title}
+       {isRegeneratingTitle ? (
+-        <ActivityShimmerOverlay className="truncate">{thread.title}</ActivityShimmerOverlay>
++        <ActivityShimmerOverlay className={titleOverflowClassName}>
++          {thread.title}
++        </ActivityShimmerOverlay>
+       ) : null}
+     </span>
+   );
+@@ -1749,13 +1852,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+       .filter((item) => item.node !== null)
+       .map((item) => <Fragment key={item.token.key}>{item.node}</Fragment>);
+   };
+-  const titleLine =
+-    (["top", "middle", "bottom"] as const).find((line) =>
+-      props.layout[line].some((token) => token.id === "title"),
+-    ) ?? "middle";
+-  // Under Fit, a wrapped title takes a second line only when it needs one. Same height reserves it,
+-  // and so does the top line, where hover controls narrow the title and would make it rewrap.
+-  const titleGrows = titleWraps && titleLine !== "top" && props.layout.keepLines.length === 0;
+   const inFolderVariant = variant !== "card" && variant !== "slim";
+   // Folder and outline rows sit under a heading and draw the title themselves: the title's line
+   // keeps its other items, and every other line joins one line under it.
+@@ -1847,6 +1943,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+         "mt-0.5 flex min-h-4 min-w-0 items-center gap-1.5 overflow-x-clip text-secondary-label text-xs",
+         // Clipped across only: the line can be shorter than the badge's reach below the icon.
+         LINE_BADGE_ROOM_CLASS_NAME,
++        // The card grows, so a taller status must not stretch it while its thread works.
++        titleLine !== "bottom" && variant === "card" && "h-4",
+         titleLine === "bottom" &&
+           !inFolderVariant &&
+           (titleWraps ? (titleGrows ? "min-h-5 items-start" : "h-10 items-start") : "h-5"),
+@@ -1855,36 +1953,62 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
        {renderLine("bottom", tokensFor("bottom"))}
      </div>
    );
@@ -217,7 +319,7 @@ index d00f9ef567..a50f20d8e5 100644
      // Outline rows show no time, so the hover controls take their own room instead of covering
      // the traits at the end of the line.
      const controlsTakeRoom = outline && "group-any-hover/sidebar-row:static";
-@@ -1899,6 +2012,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -1899,6 +2023,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
          data-sidebar-section={props.section}
          {...sortableRootProps}
          {...(fileDropHandlers ?? {})}
@@ -227,14 +329,15 @@ index d00f9ef567..a50f20d8e5 100644
          className={cn(
            "list-none",
            !outline && skipOffscreenClassName,
-@@ -1959,12 +2075,13 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -1959,12 +2086,13 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                className={cn(
                  rowSurfaceClassName,
                  outline && skipOffscreenClassName,
 -                multiline
 +                stacked
                    ? "flex flex-col justify-center px-2.5 py-1.5"
-                   : "flex h-9 items-center gap-2.5 px-2.5",
+-                  : "flex h-9 items-center gap-2.5 px-2.5",
++                  : "flex min-h-9 items-center gap-2.5 px-2.5",
                  // Lines titles up with the folder name, past its chevron and icon.
                  outline ? "ps-3" : inFolder && "ps-9",
                )}
@@ -242,24 +345,65 @@ index d00f9ef567..a50f20d8e5 100644
                onClick={handleClick}
                onPointerEnter={intentPrefetch.onPointerEnter}
                onPointerLeave={intentPrefetch.onPointerLeave}
-@@ -1976,7 +2093,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -1976,11 +2104,11 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
            }
          >
            {/* `contents` keeps one-line rows a single flex row. */}
 -          <div className={multiline ? "flex h-6 min-w-0 items-center gap-2.5" : "contents"}>
-+          <div className={stacked ? "flex h-6 min-w-0 items-center gap-2.5" : "contents"}>
++          <div className={stacked ? "flex min-h-6 min-w-0 items-start gap-2.5" : "contents"}>
              {inFolder || !shows("projectIcon") ? null : (
                <span
                  className={cn(
-@@ -2156,6 +2273,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+-                  "flex shrink-0 items-center transition-opacity",
++                  "flex h-6 shrink-0 items-center transition-opacity",
+                   (!props.isActive || variantAction === "unsettle") &&
+                     DIMMED_PROJECT_ICON_CLASS_NAME,
+                 )}
+@@ -1994,21 +2122,24 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+                 ) : null}
+               </span>
              )}
+-            {outline ? projectFavicon : null}
+-            {draftIndicator}
+-            {title}
+-            {outline ? (
++            {/* Beside a wrapped title, everything else stays on its first line. */}
++            <span className="flex h-6 shrink-0 items-center gap-2.5 empty:hidden">
++              {outline ? projectFavicon : null}
++              {draftIndicator}
++            </span>
++            <span className="flex min-w-0 flex-1 py-0.5">{title}</span>
++            {multiline && titleLineItems.length > 0 ? (
+               // The title keeps most of the line: a long machine name truncates first.
+-              <span className="flex max-w-[40%] min-w-0 items-center gap-1.5">
++              <span className="flex h-6 max-w-[40%] min-w-0 items-center gap-1.5">
+                 {titleLineItems}
+               </span>
+-            ) : multiline ? (
+-              titleLineItems
+             ) : null}
+-            {pinIndicator}
+-            {hostPressureIcon}
+-            {multiline || !shows("terminals") ? null : terminalStatusIcon}
+-            {multiline || !shows("issues") ? null : issueBadge}
++            <span className="flex h-6 shrink-0 items-center gap-2.5 empty:hidden">
++              {pinIndicator}
++              {hostPressureIcon}
++              {multiline || !shows("terminals") ? null : terminalStatusIcon}
++              {multiline || !shows("issues") ? null : issueBadge}
++            </span>
+             {isRegeneratingTitle ? (
+               <span role="status" className="sr-only">
+                 <T>Regenerating title</T>
+@@ -2157,6 +2288,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
              {props.sweepAction !== null ? dragDestination : null}
            </div>
-+          {threadLines}
            {multiline ? metaLine : null}
++          {threadLines}
          </ThreadHoverCardTrigger>
        </li>
-@@ -2175,7 +2293,10 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+     );
+@@ -2175,7 +2307,10 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
          sortable?.isDragging && "relative z-20",
          props.dragInGroup && "ps-5",
        )}
@@ -271,7 +415,7 @@ index d00f9ef567..a50f20d8e5 100644
      >
        <ThreadHoverCardTrigger
          card={detailsTooltip}
-@@ -2207,7 +2328,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -2207,7 +2342,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
          <div
            className={cn(
              "relative z-10 px-(--sidebar-row-content-inset) py-(--sidebar-content-inset)",
@@ -282,15 +426,15 @@ index d00f9ef567..a50f20d8e5 100644
            )}
            style={{ "--sidebar-card-height": cardHeight } as CSSProperties}
          >
-@@ -2345,6 +2468,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
-               {titleLineItems}
+@@ -2346,6 +2483,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
              </div>
            )}
-+          {threadLines}
            {metaLine}
++          {threadLines}
          </div>
        </ThreadHoverCardTrigger>
-@@ -2457,6 +2581,7 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
+     </li>
+@@ -2457,6 +2595,7 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
      },
      addFolders: () => {},
    });
@@ -298,7 +442,7 @@ index d00f9ef567..a50f20d8e5 100644
    return (
      <li
        ref={props.scrollIntoView ? scrollHighlightedResultIntoView : undefined}
-@@ -2481,6 +2606,7 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
+@@ -2481,6 +2620,7 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
              branchMismatch={branchMismatch}
              terminalStatus={terminalStatus}
              terminalProcessCount={runningTerminalIds.length}

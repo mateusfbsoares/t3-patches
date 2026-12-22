@@ -33,7 +33,13 @@ The default is Claude Haiku 5.5 at low effort. In a first run of 24 threads it a
 { "provider": "codex", "model": "gpt-6.2-sol", "effort": "low" }
 ```
 
-The change applies from the next update. In one small test, Opus 5.5 cost about 30 times as much as Haiku 5.5, and Codex read about 22,000 tokens per update, most of it its own and your global instructions. `settledBackfill` (default 300) is how many of the latest settled threads get their first summary.
+All options go in the same file, and changes apply from the next update. In one small test, Opus 5.5 cost about 30 times as much as Haiku 5.5, and Codex read about 22,000 tokens per update, most of it its own and your global instructions. To help it recognize names that dictation gets wrong, list them in `names`, which replaces the default list:
+
+```json
+{ "names": ["T3 Code", "Claude", "Codex", "My Project"] }
+```
+
+`settledBackfill` (default 300) is how many of the latest settled threads get their first summary.
 
 ## How it works
 
