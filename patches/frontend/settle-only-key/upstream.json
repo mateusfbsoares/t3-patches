@@ -1,0 +1,15 @@
+{
+  "title": "Settle Only Key",
+  "ends": "The official settle key no longer un-settles. Then remove the patch, its catalog rows and the fork branch.",
+  "link": "https://github.com/mateusfbsoares/t3-patches/tree/main/patches/frontend/settle-only-key",
+  "watch": [
+    {
+      "label": "settle key command",
+      "file": "apps/web/src/components/chat/useThreadLifecycle.tsx",
+      "from": "    \"thread.settle\": (",
+      "to": "\n    },",
+      "fingerprint": "be9164c22ff27f0a"
+    }
+  ],
+  "reviewed": "v0.1.18-nightly.20261221.6574"
+}

@@ -3,7 +3,7 @@
 With focus in a side chat, the **Thread: Settle** key (Ctrl+Shift+S by default, or whatever you set) settles that side chat and closes its tab. Officially the key does nothing there. With focus in the main chat it still settles the main thread.
 
 - Settled side chats move under a folded **Settled** heading in the **Side chats** list of the thread details.
-- To bring one back, choose **Undo** in the notice, or open it from the list and press the key again or send a message.
+- To bring one back, choose **Undo** in the notice, or open it from the list and choose **Un-settle** or send a message. Pressing the key in a settled side chat only closes its tab.
 - A side chat you never used is deleted, as when you close its tab.
 - One that is still working or waiting for you stays open, with a notice saying why.
 

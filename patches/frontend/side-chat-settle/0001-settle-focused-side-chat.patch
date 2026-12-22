@@ -251,7 +251,7 @@ index 09bb3b3e8c..7061fbfc41 100644
    "thread.editQueuedMessage",
    "thread.previousTurn",
 diff --git a/apps/web/src/components/chat/useThreadLifecycle.browser.test.tsx b/apps/web/src/components/chat/useThreadLifecycle.browser.test.tsx
-index 21947ff940..de9e363f55 100644
+index 21947ff940..50a161c980 100644
 --- a/apps/web/src/components/chat/useThreadLifecycle.browser.test.tsx
 +++ b/apps/web/src/components/chat/useThreadLifecycle.browser.test.tsx
 @@ -39,6 +39,7 @@ vi.mock(import("../../state/entities"), async (importOriginal) => ({
@@ -278,13 +278,22 @@ index 21947ff940..de9e363f55 100644
      persistThreadSettingsForNextTurn: async () => ({ _tag: "Success", value: undefined }) as never,
    });
    props.onShortcuts?.(lifecycle.shortcuts);
-@@ -322,3 +325,64 @@ it.each([{ switchThread: false, resets: 1 }])(
+@@ -322,3 +325,76 @@ it.each([{ switchThread: false, resets: 1 }])(
      expect(resetLocalDispatch).toHaveBeenCalledTimes(resets);
    },
  );
 +
 +it.each([
 +  { name: "a used side chat", sideChat: true, used: true, ok: true, settles: 1, closes: 1 },
++  {
++    name: "an already settled side chat",
++    sideChat: true,
++    settled: true,
++    used: true,
++    ok: true,
++    settles: 0,
++    closes: 1,
++  },
 +  {
 +    name: "a side chat the server refuses",
 +    sideChat: true,
@@ -295,90 +304,89 @@ index 21947ff940..de9e363f55 100644
 +  },
 +  { name: "an unused side chat", sideChat: true, used: false, ok: true, settles: 0, closes: 1 },
 +  { name: "a subagent", sideChat: false, used: true, ok: true, settles: 0, closes: 0 },
-+])("settles $name from its right panel tab", async ({ sideChat, used, ok, settles, closes }) => {
-+  setup();
-+  const settleThread = vi.fn(async () =>
-+    ok
-+      ? { _tag: "Success", value: undefined }
-+      : { _tag: "Failure", cause: Cause.fail(new Error("Busy")) },
-+  );
-+  state.threadActions = { settleThread };
-+  const closeThreadTab = vi.fn();
-+  const sidebarSettle = vi.fn();
-+  const unregister = registerSettleAndAdvance(sidebarSettle);
-+  const thread = threadInput("thread:side", "main");
-+  let shortcuts: Shortcuts | undefined;
-+  await using _screen = await render(
-+    <RestoreBranchHarness
-+      thread={thread}
-+      currentRouteThreadKeyRef={{ current: thread.routeThreadKey }}
-+      refreshGitStatus={() => undefined}
-+      focusComposer={() => undefined}
-+      closeThreadTab={closeThreadTab}
-+      shell={
-+        {
-+          id: thread.activeThreadId,
-+          environmentId,
-+          lineage: { sideChat },
-+          latestUserMessageAt: used ? "2026-01-01T00:00:00.000Z" : null,
-+          settledOverride: null,
-+        } as unknown as EnvironmentThreadShell
-+      }
-+      onShortcuts={(next) => {
-+        shortcuts = next;
-+      }}
-+    />,
-+  );
++])(
++  "settles $name from its right panel tab",
++  async ({ sideChat, settled, used, ok, settles, closes }) => {
++    setup();
++    const settleThread = vi.fn(async () =>
++      ok
++        ? { _tag: "Success", value: undefined }
++        : { _tag: "Failure", cause: Cause.fail(new Error("Busy")) },
++    );
++    state.threadActions = { settleThread };
++    const closeThreadTab = vi.fn();
++    const sidebarSettle = vi.fn();
++    const unregister = registerSettleAndAdvance(sidebarSettle);
++    const thread = threadInput("thread:side", "main");
++    let shortcuts: Shortcuts | undefined;
++    await using _screen = await render(
++      <RestoreBranchHarness
++        thread={thread}
++        currentRouteThreadKeyRef={{ current: thread.routeThreadKey }}
++        refreshGitStatus={() => undefined}
++        focusComposer={() => undefined}
++        closeThreadTab={closeThreadTab}
++        shell={
++          {
++            id: thread.activeThreadId,
++            environmentId,
++            lineage: { sideChat },
++            latestUserMessageAt: used ? "2026-01-01T00:00:00.000Z" : null,
++            settledOverride: settled ? "settled" : null,
++          } as unknown as EnvironmentThreadShell
++        }
++        onShortcuts={(next) => {
++          shortcuts = next;
++        }}
++      />,
++    );
 +
-+  const handled = shortcuts!["thread.settle"]({
-+    event: new KeyboardEvent("keydown"),
-+    terminalFocusOwner: null,
-+  } as never);
-+  await Promise.resolve();
-+  await Promise.resolve();
++    const handled = shortcuts!["thread.settle"]({
++      event: new KeyboardEvent("keydown"),
++      terminalFocusOwner: null,
++    } as never);
++    await Promise.resolve();
++    await Promise.resolve();
 +
-+  expect(handled === false).toBe(!sideChat);
-+  expect(settleThread).toHaveBeenCalledTimes(settles);
-+  expect(closeThreadTab).toHaveBeenCalledTimes(closes);
-+  expect(sidebarSettle).not.toHaveBeenCalled();
-+  unregister();
-+});
++    expect(handled === false).toBe(!sideChat);
++    expect(settleThread).toHaveBeenCalledTimes(settles);
++    expect(closeThreadTab).toHaveBeenCalledTimes(closes);
++    expect(sidebarSettle).not.toHaveBeenCalled();
++    unregister();
++  },
++);
+diff --git a/docs/user/thread-sidebar.md b/docs/user/thread-sidebar.md
+index 2a52da5c65..9803110eb6 100644
+--- a/docs/user/thread-sidebar.md
++++ b/docs/user/thread-sidebar.md
+@@ -155,4 +155,5 @@ Ask a quick side question about a thread without polluting its history. A side c
+ - Side chats stay in their original project. To continue in another project, choose **Fork from this response** under a reply, then move the new thread. On web and desktop, **Context from** links back to the thread that supplied the side chat's context.
+ - **Find later**: Listed under **Side chats** in thread details (web/desktop) or above the composer (mobile); hidden from the main sidebar.
+ - **Bring results back**: Click **Add to chat** in the side chat, or `@`-mention its title in the parent composer (not readable by external OpenCode servers).
++- **Settle**: With focus in a side chat (web/desktop), press the `thread.settle` key. Its tab closes and it moves under **Settled** in the **Side chats** list. Sending a message there, or choosing **Un-settle** in it, brings it back.
+ - **Lifecycle**: Closing an unused side chat deletes it. Deleting or archiving the parent thread deletes or archives its side chats.
 diff --git a/apps/web/src/components/chat/useThreadLifecycle.tsx b/apps/web/src/components/chat/useThreadLifecycle.tsx
-index 1ace3a5eba..f7b2d53e11 100644
+index 1ace3a5eba..82781cbe6c 100644
 --- a/apps/web/src/components/chat/useThreadLifecycle.tsx
 +++ b/apps/web/src/components/chat/useThreadLifecycle.tsx
-@@ -147,6 +147,8 @@ interface ThreadLifecycleInput {
-   readonly beginLocalDispatch: LocalDispatchState["beginLocalDispatch"];
-   readonly resetLocalDispatch: LocalDispatchState["resetLocalDispatch"];
+@@ -149,2 +149,4 @@ interface ThreadLifecycleInput {
    readonly scrollToEnd: (animated?: boolean) => void;
 +  /** Set while the thread shows as a right panel tab. */
 +  readonly closeThreadTab?: (() => void) | undefined;
    readonly persistThreadSettingsForNextTurn: (input: {
-     threadId: ThreadId;
-     createdAt: string;
-@@ -197,6 +199,7 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
-     beginLocalDispatch,
-     resetLocalDispatch,
+@@ -199,2 +201,3 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
      scrollToEnd,
 +    closeThreadTab,
      persistThreadSettingsForNextTurn,
-   } = input;
-   const gt = useGT();
-@@ -751,12 +754,26 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
-       if (eventDocument(event).querySelector(TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR) !== null)
+@@ -752,2 +755,18 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
          return false;
-       if (!threadTriagePermitted(environmentId)) return false;
-+      // A subagent shown as a tab belongs to its parent's work.
-+      if (closeThreadTab && activeThreadShell?.lineage.sideChat !== true) return false;
-       // A held key would toggle back on every repeat; act on the first press only.
-       if (event.repeat || !activeThreadShell || !activeThreadRef || !serverConfigLoaded) return;
-       if (activeThreadSettled) {
-         void handleUnsettleActiveThread();
-         return;
-       }
 +      if (closeThreadTab) {
++        // A subagent shown as a tab belongs to its parent's work.
++        if (activeThreadShell?.lineage.sideChat !== true || !threadTriagePermitted(environmentId))
++          return false;
++        if (event.repeat || !activeThreadRef || !serverConfigLoaded) return;
 +        // Closing a side chat that was never used deletes it, so there is nothing to settle.
-+        if (activeThreadShell.latestUserMessageAt === null) {
++        if (activeThreadSettled || activeThreadShell.latestUserMessageAt === null) {
 +          closeThreadTab();
 +          return;
 +        }
@@ -388,16 +396,4 @@ index 1ace3a5eba..f7b2d53e11 100644
 +        });
 +        return;
 +      }
-       if (settleAndAdvance(activeThreadRef)) return;
-       void settleThread(activeThreadRef).then(
-         toastThreadActionFailure(messages(msg("Failed to settle thread"))),
-diff --git a/docs/user/thread-sidebar.md b/docs/user/thread-sidebar.md
-index 2a52da5c65..4bd4dd5605 100644
---- a/docs/user/thread-sidebar.md
-+++ b/docs/user/thread-sidebar.md
-@@ -155,4 +155,5 @@ Ask a quick side question about a thread without polluting its history. A side c
- - Side chats stay in their original project. To continue in another project, choose **Fork from this response** under a reply, then move the new thread. On web and desktop, **Context from** links back to the thread that supplied the side chat's context.
- - **Find later**: Listed under **Side chats** in thread details (web/desktop) or above the composer (mobile); hidden from the main sidebar.
- - **Bring results back**: Click **Add to chat** in the side chat, or `@`-mention its title in the parent composer (not readable by external OpenCode servers).
-+- **Settle**: With focus in a side chat (web/desktop), press the `thread.settle` key. Its tab closes and it moves under **Settled** in the **Side chats** list. Sending a message there, or pressing the key again after you reopen it, brings it back.
- - **Lifecycle**: Closing an unused side chat deletes it. Deleting or archiving the parent thread deletes or archives its side chats.
+       if (!threadTriagePermitted(environmentId)) return false;
