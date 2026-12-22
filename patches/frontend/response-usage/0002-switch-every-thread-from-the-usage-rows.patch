@@ -140,7 +140,7 @@ index 0000000000..905e551d5d
 +  );
 +}
 diff --git a/apps/web/src/components/chat/RunUsageGrid.tsx b/apps/web/src/components/chat/RunUsageGrid.tsx
-index 1b194fc420..d91439cdb0 100644
+index 1b194fc420..990975399a 100644
 --- a/apps/web/src/components/chat/RunUsageGrid.tsx
 +++ b/apps/web/src/components/chat/RunUsageGrid.tsx
 @@ -4,6 +4,8 @@ import {
@@ -164,7 +164,7 @@ index 1b194fc420..d91439cdb0 100644
    /** The reasoning level a new chat will use. */
    readonly effort?: string | null | undefined;
    readonly session?: LimitCell | undefined;
-@@ -49,77 +53,101 @@ function rowColor(driver: string): string {
+@@ -49,77 +53,91 @@ function rowColor(driver: string): string {
    );
  }
  
@@ -190,22 +190,12 @@ index 1b194fc420..d91439cdb0 100644
 +  readonly compact?: boolean | undefined;
  }) {
    const gt = useGT();
-+  const hasResets = rows.some((row) => row.resets !== undefined);
-+  const hasTokens = rows.some((row) => row.tokens !== undefined);
-+  const gridCols = hasTokens
-+    ? hasResets
-+      ? "grid-cols-[repeat(7,auto)]"
-+      : "grid-cols-[repeat(6,auto)]"
-+    : hasResets
-+      ? "grid-cols-[repeat(5,auto)]"
-+      : "grid-cols-[repeat(4,auto)]";
    return (
 -    <span className="grid w-fit grid-cols-[repeat(7,auto)] items-center gap-x-3 gap-y-0.5 text-xs tabular-nums">
 -      {rows.map(({ driver, name, own, effort, session, weekly, tokens, resets }) => {
 +    <span
 +      className={cn(
-+        "grid w-fit items-center text-xs tabular-nums",
-+        gridCols,
++        "grid w-fit grid-cols-[repeat(7,auto)] items-center text-xs tabular-nums",
 +        compact ? "gap-x-1.5" : "gap-x-3",
 +        actions ? "gap-y-0" : "gap-y-0.5",
 +      )}
@@ -288,11 +278,11 @@ index 1b194fc420..d91439cdb0 100644
 +                onClick={() => actions.onSwitch(driverKind)}
 +              >
 +                <span className="sr-only">{gt`Switch every unlocked thread to ${{ name }}.`}</span>
-+                <RowCells row={row} compact={compact} hasResets={hasResets} />
++                <RowCells row={row} compact={compact} />
 +              </button>
 +            ) : (
 +              <span className={ROW_CELLS}>
-+                <RowCells row={row} compact={compact} hasResets={hasResets} />
++                <RowCells row={row} compact={compact} />
                </span>
 -            ) : null}
 -            {tokens ? (
@@ -309,22 +299,14 @@ index 1b194fc420..d91439cdb0 100644
            </span>
          );
        })}
-@@ -127,6 +155,83 @@ export function RunUsageGrid({
+@@ -127,6 +145,67 @@ export function RunUsageGrid({
    );
  }
  
 +/** Everything right of the arrow. Its columns line up across rows. */
-+const ROW_CELLS = "col-start-2 -col-end-1 grid grid-cols-subgrid items-center";
++const ROW_CELLS = "col-start-2 col-end-8 grid grid-cols-subgrid items-center";
 +
-+function RowCells({
-+  row,
-+  compact,
-+  hasResets,
-+}: {
-+  readonly row: RunUsageGridRow;
-+  readonly compact: boolean;
-+  readonly hasResets: boolean;
-+}) {
++function RowCells({ row, compact }: { readonly row: RunUsageGridRow; readonly compact: boolean }) {
 +  const gt = useGT();
 +  const { driver, name, isDefault, effort, session, weekly, tokens, resets } = row;
 +  const driverKind = ProviderDriverKind.make(driver);
@@ -370,18 +352,10 @@ index 1b194fc420..d91439cdb0 100644
 +      ) : null}
 +      {tokens ? (
 +        <>
-+          <Figure
-+            icon={ArrowUpIcon}
-+            label={gt`Input tokens`}
-+            className={hasResets ? "col-start-5" : "col-start-4"}
-+          >
++          <Figure icon={ArrowUpIcon} label={gt`Input tokens`} className="col-start-5">
 +            {tokens.input}
 +          </Figure>
-+          <Figure
-+            icon={ArrowDownIcon}
-+            label={gt`Output tokens`}
-+            className={hasResets ? "col-start-6" : "col-start-5"}
-+          >
++          <Figure icon={ArrowDownIcon} label={gt`Output tokens`} className="col-start-6">
 +            {tokens.output}
 +          </Figure>
 +        </>
@@ -394,7 +368,7 @@ index 1b194fc420..d91439cdb0 100644
  function Limit({ change, left, resetsIn, stale }: LimitCell) {
    const gt = useGT();
 diff --git a/apps/web/src/components/chat/RunUsageLine.tsx b/apps/web/src/components/chat/RunUsageLine.tsx
-index 96c07d3e55..6588756fef 100644
+index 96c07d3e55..9873a37359 100644
 --- a/apps/web/src/components/chat/RunUsageLine.tsx
 +++ b/apps/web/src/components/chat/RunUsageLine.tsx
 @@ -1,20 +1,29 @@
@@ -543,7 +517,7 @@ index 96c07d3e55..6588756fef 100644
 +      render={
 +        <div
 +          data-run-usage=""
-+          className={cn("mt-1 w-fit max-w-full overflow-hidden", className)}
++          className={cn("mt-1 w-fit max-w-full overflow-x-auto overflow-y-hidden", className)}
 +        />
 +      }
        label={
@@ -713,7 +687,7 @@ index 96c07d3e55..6588756fef 100644
 +      environmentId={environmentId}
 +      interactive
 +      compact
-+      className="mx-auto mt-1.5 px-0.5"
++      className="mt-1.5 px-0.5"
 +      ownLabel={gt`Selected provider`}
 +      details={[
 +        ...rows.flatMap(text.leftDetails),
@@ -1085,10 +1059,10 @@ index 0000000000..96622ab29a
 +}
 diff --git a/apps/web/src/components/chat/useSwitchProvider.ts b/apps/web/src/components/chat/useSwitchProvider.ts
 new file mode 100644
-index 0000000000..0fd8e9e395
+index 0000000000..ccaae92f6f
 --- /dev/null
 +++ b/apps/web/src/components/chat/useSwitchProvider.ts
-@@ -0,0 +1,315 @@
+@@ -0,0 +1,324 @@
 +import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 +import { isReasoningSelect } from "@t3tools/client-runtime/model-traits";
 +import {
@@ -1128,6 +1102,12 @@ index 0000000000..0fd8e9e395
 +const NO_PROVIDERS: ReadonlyArray<ServerProvider> = [];
 +const UNDO_MS = 10_000;
 +
++/** Preferred model slug when switching to a provider via the usage rows, if available. */
++const PREFERRED_MODEL_BY_DRIVER: Readonly<Partial<Record<ProviderDriverKind, string>>> = {
++  claudeAgent: "claude-opus-5-5",
++  codex: "gpt-6.2-sol",
++};
++
 +const readProviders = (environmentId: EnvironmentId) =>
 +  appAtomRegistry.get(serverEnvironment.providersValueAtom(environmentId)) ?? NO_PROVIDERS;
 +
@@ -1150,7 +1130,7 @@ index 0000000000..0fd8e9e395
 +  return [...others, { id: reasoning.id, value: medium.id }];
 +}
 +
-+/** The model last used on the provider, else its default, with Medium reasoning when supported. */
++/** The preferred model for the provider, else last used or default, with Medium reasoning. */
 +function modelFor(
 +  environmentId: EnvironmentId,
 +  providers: ReadonlyArray<ServerProvider>,
@@ -1158,12 +1138,15 @@ index 0000000000..0fd8e9e395
 +): ModelSelection | null {
 +  const { stickyModelSelectionByProvider, stickyOptionsByModelByProvider } =
 +    useComposerDraftStore.getState();
++  const preferred = PREFERRED_MODEL_BY_DRIVER[target.driver];
++  const preferredAvailable =
++    preferred !== undefined && target.models.some((candidate) => candidate.slug === preferred);
 +  const last = stickyModelSelectionByProvider[target.instanceId];
 +  const model = resolveAppModelSelectionForInstance(
 +    target.instanceId,
 +    readEnvironmentSettings(environmentId),
 +    providers,
-+    last?.model,
++    preferredAvailable ? preferred : last?.model,
 +  );
 +  if (!model) return null;
 +  const baseOptions =
