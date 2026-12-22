@@ -1,5 +1,5 @@
 diff --git a/apps/web/src/components/sidebar/SidebarThreadRow.tsx b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
-index d00f9ef567..b961912a0c 100644
+index d00f9ef567..a35fefed12 100644
 --- a/apps/web/src/components/sidebar/SidebarThreadRow.tsx
 +++ b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
 @@ -173,6 +173,7 @@ import { ActivityShimmerOverlay } from "../chat/TimelineRowParts";
@@ -10,19 +10,47 @@ index d00f9ef567..b961912a0c 100644
  
  // The fields thread rows show. Provider status pushes refresh `checkedAt`,
  // status and auth on every provider; leaving those out keeps each
-@@ -1855,17 +1856,45 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
-       {renderLine("bottom", tokensFor("bottom"))}
-     </div>
-   );
+@@ -333,6 +334,7 @@ function SidebarThreadTooltip({
+   branchMismatch,
+   terminalStatus,
+   terminalProcessCount,
++  snippetText,
+ }: {
+   thread: SidebarThreadSummary;
+   project: ProjectFaviconProject | null;
+@@ -351,6 +353,7 @@ function SidebarThreadTooltip({
+   } | null;
+   terminalStatus: TerminalStatusIndicator | null;
+   terminalProcessCount: number;
++  snippetText: string | null;
+ }) {
+   const driverKind = providerEntry?.driverKind ?? null;
+   const worktreePath = thread.worktreePath?.trim();
+@@ -376,6 +379,15 @@ function SidebarThreadTooltip({
+           ) : null
+         }
+       >
++        {snippetText ? (
++          <div
++            data-testid="sidebar-hover-snippet"
++            className="line-clamp-2 text-xs text-muted-foreground"
++            dir={textDirection(snippetText) ?? "auto"}
++          >
++            {snippetText}
++          </div>
++        ) : null}
+         {projectDisplayName ? (
+           <div className="flex min-w-0 items-center gap-2">
+             {project ? (
+@@ -1153,6 +1165,19 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+     ? getTriggerDisplayModelName(selectedModel, providerEntry?.driverKind)
+     : formatModelSlugName(thread.modelSelection.model);
+ 
 +  const threadSnippet = useThreadSnippet({
 +    environmentId: thread.environmentId,
 +    threadId: thread.id,
 +    updatedAt: thread.updatedAt,
-+    enabled:
-+      variant === "card" &&
-+      !props.preview &&
-+      props.section !== "settled" &&
-+      (thread.itemCount > 0 || thread.visibleItemCount > 0),
++    enabled: !props.preview && (thread.itemCount > 0 || thread.visibleItemCount > 0),
 +  });
 +  const threadSnippetText =
 +    threadSnippet === null
@@ -30,6 +58,22 @@ index d00f9ef567..b961912a0c 100644
 +      : threadSnippet.role === "user"
 +        ? gt`You: ${{ text: threadSnippet.text }}`
 +        : threadSnippet.text;
++
+   const projectIconFallbacks = props.projectIconFallbacks ?? [];
+   const detailsTooltip = (
+     <SidebarThreadTooltip
+@@ -1170,6 +1195,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+       branchMismatch={branchMismatch}
+       terminalStatus={terminalStatus}
+       terminalProcessCount={terminalProcessCount}
++      snippetText={threadSnippetText}
+     />
+   );
+ 
+@@ -1855,17 +1881,29 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+       {renderLine("bottom", tokensFor("bottom"))}
+     </div>
+   );
 +  const threadSnippetLine =
 +    threadSnippetText !== null ? (
 +      <p
@@ -62,7 +106,15 @@ index d00f9ef567..b961912a0c 100644
    const shows = (id: SidebarRowItemId) => !props.layout.hidden.some((token) => token.id === id);
  
    if (variant !== "card") {
-@@ -2345,6 +2374,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -2156,6 +2194,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+             )}
+             {props.sweepAction !== null ? dragDestination : null}
+           </div>
++          {multiline ? threadSnippetLine : null}
+           {multiline ? metaLine : null}
+         </ThreadHoverCardTrigger>
+       </li>
+@@ -2345,6 +2384,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                {titleLineItems}
              </div>
            )}
@@ -70,6 +122,34 @@ index d00f9ef567..b961912a0c 100644
            {metaLine}
          </div>
        </ThreadHoverCardTrigger>
+@@ -2457,6 +2497,19 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
+     },
+     addFolders: () => {},
+   });
++  const gt = useGT();
++  const searchSnippet = useThreadSnippet({
++    environmentId: thread.environmentId,
++    threadId: thread.id,
++    updatedAt: thread.updatedAt,
++    enabled: thread.itemCount > 0 || thread.visibleItemCount > 0,
++  });
++  const searchSnippetText =
++    searchSnippet === null
++      ? null
++      : searchSnippet.role === "user"
++        ? gt`You: ${{ text: searchSnippet.text }}`
++        : searchSnippet.text;
+   return (
+     <li
+       ref={props.scrollIntoView ? scrollHighlightedResultIntoView : undefined}
+@@ -2481,6 +2534,7 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
+             branchMismatch={branchMismatch}
+             terminalStatus={terminalStatus}
+             terminalProcessCount={runningTerminalIds.length}
++            snippetText={searchSnippetText}
+           />
+         }
+         render={
 diff --git a/apps/web/src/components/sidebar/threadSnippetStore.test.ts b/apps/web/src/components/sidebar/threadSnippetStore.test.ts
 new file mode 100644
 index 0000000000..58acd3b49f
