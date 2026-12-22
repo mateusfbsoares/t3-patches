@@ -1,0 +1,29 @@
+{
+  "title": "Anchor Prompt on Reply",
+  "ends": "An official nightly keeps the latest user prompt anchored near the top without following the streaming tail. Then remove the patch, its catalog rows and the fork branch.",
+  "link": "https://github.com/pingdotgg/t3code/discussions/12042",
+  "watch": [
+    {
+      "label": "anchored end-space lookup",
+      "file": "packages/shared/src/chatList.ts",
+      "from": "export function resolveChatListAnchoredEndSpace",
+      "to": "\n}\n",
+      "fingerprint": "fe75797e09d97900"
+    },
+    {
+      "label": "timeline follow transitions",
+      "file": "apps/web/src/components/chat/timelineViewport.ts",
+      "from": "export function transitionTimelineFollow(",
+      "to": "\n}\n",
+      "fingerprint": "9462bccbf100a342"
+    },
+    {
+      "label": "anchor tool-activity release and anchorNewTurn",
+      "file": "apps/web/src/components/chat/useTimelineFollow.ts",
+      "from": "  // timelineEntries leave out reasoning rows",
+      "to": "  return {\n",
+      "fingerprint": "58a17761944d9672"
+    }
+  ],
+  "reviewed": "v0.1.18-nightly.20261221.6574"
+}

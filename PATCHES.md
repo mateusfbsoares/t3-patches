@@ -4,6 +4,7 @@ All current changes target the desktop frontend. The updater reads only [patches
 
 | Feature | Patch | Effect |
 | --- | --- | --- |
+| [Anchor Prompt on Reply](patches/frontend/anchor-prompt-on-reply) | [0001](patches/frontend/anchor-prompt-on-reply/0001-anchor-latest-prompt-without-following-tail.patch) | Anchors your latest prompt near the top on every turn and stops auto-scrolling to the bottom during and after responses. |
 | [Dictation Recovery](patches/frontend/dictation-recovery) | [0001](patches/frontend/dictation-recovery/0001-recover-unfinished-dictations.patch) | Saves a dictation while it records and offers to recover it if it never reached the draft. |
 | [Enter Finishes Dictation](patches/frontend/enter-finishes-dictation) | [0001](patches/frontend/enter-finishes-dictation/0001-enter-finishes-dictation.patch) | Enter while dictating writes the transcript without sending. From an open upstream PR. |
 | [Enter Finishes Dictation](patches/frontend/enter-finishes-dictation) | [0002](patches/frontend/enter-finishes-dictation/0002-ctrl-enter-sends-dictation.patch) | Ctrl+Enter while dictating sends in the open thread. |
