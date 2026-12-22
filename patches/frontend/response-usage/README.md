@@ -45,4 +45,4 @@ Click a provider's row, under the newest response or in a new chat, and every ac
 
 Run `./install.sh response-usage` from the repository root, then [activate the frontend](../../../README.md#activate-once).
 
-[Upstream idea](https://github.com/pingdotgg/t3code/discussions/17967) · [Fork branch](https://github.com/mateusfbsoares/t3code/tree/response-usage)
+[Upstream idea](https://github.com/pingdotgg/t3code/discussions/17967) · [Upstream idea for switching and locks](https://github.com/pingdotgg/t3code/discussions/63344) · [Fork branch](https://github.com/mateusfbsoares/t3code/tree/response-usage)
