@@ -1,6 +1,6 @@
 # Response Usage
 
-Shows what each plan has left right now under the newest response and in a new chat, and marks turns that used a lot of it. Click a provider there to move every active thread to it.
+Shows what each plan has left right now under the newest response, in a new chat, and in the sidebar above the thread list. Click a provider there to move every active thread to it.
 
 ```text
   Codex        100%                88% 4d 2h     2🎟 (9d 4h)
@@ -22,9 +22,9 @@ A model without reasoning levels shows none, and a very short window hides the r
 
 ## Switch every thread at once
 
-Click a provider's row, under the newest response or in a new chat, and every active thread moves to that provider, except the locked ones. A notice says how many switched and offers **Undo** for ten seconds.
+Click a provider's row — under the newest response, in a new chat, or in the sidebar — and every active thread moves to that provider, except the locked ones. A notice says how many switched and offers **Undo** for ten seconds.
 
-- The switch is the same as picking a model in each thread by hand: it applies from that thread's next message, so nothing that is running stops. Until then, the arrow under a response still marks who answered it.
+- The switch is the same as picking a model in each thread by hand: it applies from that thread's next message, so nothing that is running stops. The arrow and bold text immediately move to the selected provider in both the chat and the sidebar.
 - Each thread gets the model you last used on that provider, or its default one.
 - Active means not settled, snoozed or archived. The open thread always counts, and so do chats you have not sent yet. A new chat with several models selected is left alone.
 - To keep a thread where it is, click the lock to the left of the model in the message box. Its model picker then offers only that provider's models, and its usage rows show a lock beside the provider's logo. Click either lock to unlock.

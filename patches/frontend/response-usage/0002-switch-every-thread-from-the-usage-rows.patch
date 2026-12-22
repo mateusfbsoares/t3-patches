@@ -140,7 +140,7 @@ index 0000000000..905e551d5d
 +  );
 +}
 diff --git a/apps/web/src/components/chat/RunUsageGrid.tsx b/apps/web/src/components/chat/RunUsageGrid.tsx
-index 1b194fc420..bbfb7d4e7e 100644
+index 1b194fc420..34d61f50fe 100644
 --- a/apps/web/src/components/chat/RunUsageGrid.tsx
 +++ b/apps/web/src/components/chat/RunUsageGrid.tsx
 @@ -4,6 +4,7 @@ import {
@@ -151,7 +151,7 @@ index 1b194fc420..bbfb7d4e7e 100644
    TicketIcon,
    type LucideIcon,
  } from "lucide-react";
-@@ -49,77 +50,77 @@ function rowColor(driver: string): string {
+@@ -49,77 +50,90 @@ function rowColor(driver: string): string {
    );
  }
  
@@ -168,16 +168,25 @@ index 1b194fc420..bbfb7d4e7e 100644
    rows,
    ownLabel,
 +  actions,
++  compact = false,
  }: {
    readonly rows: ReadonlyArray<RunUsageGridRow>;
    /** What the arrow means, for screen readers. */
    readonly ownLabel: string;
 +  readonly actions?: RunUsageActions | undefined;
++  readonly compact?: boolean | undefined;
  }) {
    const gt = useGT();
    return (
-     <span className="grid w-fit grid-cols-[repeat(7,auto)] items-center gap-x-3 gap-y-0.5 text-xs tabular-nums">
+-    <span className="grid w-fit grid-cols-[repeat(7,auto)] items-center gap-x-3 gap-y-0.5 text-xs tabular-nums">
 -      {rows.map(({ driver, name, own, effort, session, weekly, tokens, resets }) => {
++    <span
++      className={cn(
++        "grid w-fit grid-cols-[repeat(7,auto)] items-center text-xs tabular-nums",
++        compact ? "gap-x-1.5" : "gap-x-3",
++        actions ? "gap-y-0" : "gap-y-0.5",
++      )}
++    >
 +      {rows.map((row) => {
 +        const { driver, name, own } = row;
          const driverKind = ProviderDriverKind.make(driver);
@@ -194,7 +203,12 @@ index 1b194fc420..bbfb7d4e7e 100644
              style={{ color: rowColor(driver) }}
            >
 -            <span className="col-start-1 -mr-2 size-3">
-+            <span className="col-start-1 -mr-2 flex min-w-3 items-center justify-end gap-0.5">
++            <span
++              className={cn(
++                "col-start-1 flex min-w-3 items-center justify-end gap-0.5",
++                actions ? (compact ? "-mr-0.5" : "-mr-1.5") : "-mr-2",
++              )}
++            >
                {own ? (
                  <>
                    <ChevronRightIcon aria-hidden className="size-3" strokeWidth={3} />
@@ -205,7 +219,7 @@ index 1b194fc420..bbfb7d4e7e 100644
 +                <button
 +                  type="button"
 +                  aria-label={gt`Unlock ${{ name }} for this thread`}
-+                  className="relative cursor-pointer rounded-xs outline-none after:absolute after:-inset-1 hover:opacity-70 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
++                  className="flex cursor-pointer items-center justify-center rounded-sm p-0.5 outline-none transition-colors duration-100 hover:bg-foreground/[0.08] active:bg-foreground/[0.12] focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
 +                  onClick={actions.onUnlock}
 +                >
 +                  <LockIcon aria-hidden className="size-3" strokeWidth={2.5} />
@@ -245,16 +259,16 @@ index 1b194fc420..bbfb7d4e7e 100644
 +                type="button"
 +                className={cn(
 +                  ROW_CELLS,
-+                  "cursor-pointer rounded-xs text-start outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
++                  "cursor-pointer rounded-md px-1.5 py-0.5 text-start outline-none transition-colors duration-100 hover:bg-foreground/[0.06] active:bg-foreground/[0.1] focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
                  )}
 +                onClick={() => actions.onSwitch(driverKind)}
 +              >
 +                <span className="sr-only">{gt`Switch every unlocked thread to ${{ name }}.`}</span>
-+                <RowCells row={row} />
++                <RowCells row={row} compact={compact} />
 +              </button>
 +            ) : (
 +              <span className={ROW_CELLS}>
-+                <RowCells row={row} />
++                <RowCells row={row} compact={compact} />
                </span>
 -            ) : null}
 -            {tokens ? (
@@ -271,17 +285,18 @@ index 1b194fc420..bbfb7d4e7e 100644
            </span>
          );
        })}
-@@ -127,6 +128,60 @@ export function RunUsageGrid({
+@@ -127,6 +141,61 @@ export function RunUsageGrid({
    );
  }
  
 +/** Everything right of the arrow. Its columns line up across rows. */
 +const ROW_CELLS = "col-start-2 col-end-8 grid grid-cols-subgrid items-center";
 +
-+function RowCells({ row }: { readonly row: RunUsageGridRow }) {
++function RowCells({ row, compact }: { readonly row: RunUsageGridRow; readonly compact: boolean }) {
 +  const gt = useGT();
 +  const { driver, name, effort, session, weekly, tokens, resets } = row;
 +  const driverKind = ProviderDriverKind.make(driver);
++  const gap = compact ? "ml-1.5" : "ml-3";
 +  return (
 +    <>
 +      <span className="col-start-1 inline-flex items-center gap-1.5 whitespace-nowrap">
@@ -300,13 +315,13 @@ index 1b194fc420..bbfb7d4e7e 100644
 +        </span>
 +      ) : null}
 +      {weekly ? (
-+        <span className="col-start-3 ml-3 whitespace-nowrap">
++        <span className={cn("col-start-3 whitespace-nowrap", gap)}>
 +          <span className="sr-only">{gt`Weekly`} </span>
 +          <Limit {...weekly} />
 +        </span>
 +      ) : null}
 +      {resets ? (
-+        <span className="col-start-4 ml-3 inline-flex items-center whitespace-nowrap">
++        <span className={cn("col-start-4 inline-flex items-center whitespace-nowrap", gap)}>
 +          <span className="sr-only">{gt`Resets available`} </span>
 +          <span className={cn(resets.count === 1 && "sr-only")}>{resets.count}</span>
 +          <TicketIcon aria-hidden className="size-3 shrink-0" />
@@ -333,10 +348,10 @@ index 1b194fc420..bbfb7d4e7e 100644
  function Limit({ change, left, resetsIn, stale }: LimitCell) {
    const gt = useGT();
 diff --git a/apps/web/src/components/chat/RunUsageLine.tsx b/apps/web/src/components/chat/RunUsageLine.tsx
-index 96c07d3e55..b108d179d4 100644
+index 96c07d3e55..0c6475a301 100644
 --- a/apps/web/src/components/chat/RunUsageLine.tsx
 +++ b/apps/web/src/components/chat/RunUsageLine.tsx
-@@ -4,6 +4,7 @@ import type {
+@@ -4,17 +4,23 @@ import type {
    ProviderInstanceId,
    RunId,
    ScopedThreadRef,
@@ -344,7 +359,24 @@ index 96c07d3e55..b108d179d4 100644
  } from "@t3tools/contracts";
  import { useAtomValue } from "@effect/atom-react";
  import { formatDuration } from "@t3tools/shared/usageLimitsCopy";
-@@ -30,8 +31,10 @@ import {
+ import { useGT, useMessages } from "gt-react";
+ import { use } from "react";
+ 
++import { useComposerDraftStore } from "../../composerDraftStore";
+ import { useNowMinute } from "../../hooks/useNowMinute";
++import { useShownThreadRouteTarget } from "../../hooks/useShownThreadRouteTarget";
+ import { useFormattingLocale } from "../../i18n/I18nProvider";
+ import { formatContextWindowTokens } from "../../lib/contextWindow";
+-import { useQuietThreadProjection } from "../../state/entities";
++import { cn } from "../../lib/utils";
++import { useQuietThreadProjection, useQuietThreadShell } from "../../state/entities";
++import { usePrimaryEnvironmentId } from "../../state/environments";
+ import { serverEnvironment } from "../../state/server";
++import { resolveActiveThreadRouteRef } from "../../threadRoutes";
+ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+ import { usableResets, useKnownResets, type KnownResets } from "./resetCredits";
+ import {
+@@ -30,8 +36,10 @@ import {
    splitLimitChanges,
    type ProviderRow,
  } from "./runUsage.logic";
@@ -355,7 +387,7 @@ index 96c07d3e55..b108d179d4 100644
  import { TimelineRowCtx } from "./timelineRowContext";
  
  /**
-@@ -100,12 +103,14 @@ function usePlanText(now: number) {
+@@ -100,12 +108,14 @@ function usePlanText(now: number) {
  
  /** What each provider's plan has left before a new chat starts, marking the selected one. */
  export function NewChatUsage({
@@ -370,7 +402,7 @@ index 96c07d3e55..b108d179d4 100644
    readonly environmentId: EnvironmentId;
    readonly instanceId: ProviderInstanceId;
    readonly driver: ProviderDriverKind;
-@@ -129,6 +134,7 @@ export function NewChatUsage({
+@@ -129,6 +139,7 @@ export function NewChatUsage({
    const resets = usableResets(knownResets, now);
    return (
      <UsageRows
@@ -378,17 +410,26 @@ index 96c07d3e55..b108d179d4 100644
        ownLabel={gt`Selected for this chat`}
        details={[...rows.flatMap(text.leftDetails), ...resets.map(text.resetDetail)]}
        rows={rows.map((row) => ({
-@@ -145,14 +151,18 @@ export function NewChatUsage({
+@@ -145,30 +156,212 @@ export function NewChatUsage({
  }
  
  function UsageRows({
 +  threadId,
++  environmentId,
++  interactive = threadId !== null,
++  compact = false,
++  className,
    rows,
    ownLabel,
    details,
  }: {
-+  /** Makes the rows switch providers; null on older responses, which show only their own use. */
++  /** The open thread for locking/unlocking; null on older responses or when no thread is open. */
 +  readonly threadId: ThreadId | null;
++  readonly environmentId?: EnvironmentId | null | undefined;
++  /** Makes the rows switch providers; false on older responses, which show only their own use. */
++  readonly interactive?: boolean | undefined;
++  readonly compact?: boolean | undefined;
++  readonly className?: string | undefined;
    readonly rows: ReadonlyArray<RunUsageGridRow>;
    readonly ownLabel: string;
    readonly details: ReadonlyArray<string>;
@@ -396,22 +437,35 @@ index 96c07d3e55..b108d179d4 100644
 +  const gt = useGT();
    return (
      <SharedTooltipTrigger
-       render={<div data-run-usage="" className="mt-1 w-fit max-w-full overflow-x-auto" />}
-@@ -161,14 +171,36 @@ function UsageRows({
+-      render={<div data-run-usage="" className="mt-1 w-fit max-w-full overflow-x-auto" />}
++      render={
++        <div
++          data-run-usage=""
++          className={cn("mt-1 w-fit max-w-full overflow-x-auto overflow-y-hidden", className)}
++        />
++      }
+       label={
+         <span className="flex flex-col">
            {details.map((detail) => (
              <span key={detail}>{detail}</span>
            ))}
-+          {threadId === null ? null : (
++          {interactive ? (
 +            <span>{gt`Click a provider to use it in every active thread that is not locked.`}</span>
-+          )}
++          ) : null}
          </span>
        }
      >
 -      <RunUsageGrid rows={rows} ownLabel={ownLabel} />
-+      {threadId === null ? (
-+        <RunUsageGrid rows={rows} ownLabel={ownLabel} />
++      {interactive ? (
++        <SwitchableGrid
++          threadId={threadId}
++          environmentId={environmentId}
++          rows={rows}
++          ownLabel={ownLabel}
++          compact={compact}
++        />
 +      ) : (
-+        <SwitchableGrid threadId={threadId} rows={rows} ownLabel={ownLabel} />
++        <RunUsageGrid rows={rows} ownLabel={ownLabel} compact={compact} />
 +      )}
      </SharedTooltipTrigger>
    );
@@ -419,23 +473,217 @@ index 96c07d3e55..b108d179d4 100644
  
 +function SwitchableGrid({
 +  threadId,
++  environmentId,
 +  rows,
 +  ownLabel,
++  compact,
 +}: {
-+  readonly threadId: ThreadId;
++  readonly threadId: ThreadId | null;
++  readonly environmentId?: EnvironmentId | null | undefined;
 +  readonly rows: ReadonlyArray<RunUsageGridRow>;
 +  readonly ownLabel: string;
++  readonly compact: boolean;
 +}) {
 +  const locked = useProviderLock(threadId);
-+  const onSwitch = useSwitchProvider(threadId);
-+  const onUnlock = () => setProviderLock(threadId, null);
-+  return <RunUsageGrid rows={rows} ownLabel={ownLabel} actions={{ locked, onSwitch, onUnlock }} />;
++  const onSwitch = useSwitchProvider(threadId, environmentId);
++  const onUnlock = () => {
++    if (threadId !== null) setProviderLock(threadId, null);
++  };
++  return (
++    <RunUsageGrid
++      rows={rows}
++      ownLabel={ownLabel}
++      compact={compact}
++      actions={{ locked, onSwitch, onUnlock }}
++    />
++  );
++}
++
++/** Live provider limits in the sidebar above the thread inbox tabs, with the same switch & lock actions. */
++export function SidebarUsage() {
++  const primaryEnvironmentId = usePrimaryEnvironmentId();
++  const routeTarget = useShownThreadRouteTarget().shownTarget;
++  const routeDraftThread = useComposerDraftStore((store) =>
++    routeTarget?.kind === "draft" ? store.getDraftSession(routeTarget.draftId) : null,
++  );
++  const routeDraftRedirect = useComposerDraftStore((store) =>
++    routeTarget?.kind === "draft" ? store.getPromotedDraftRedirect(routeTarget.draftId) : null,
++  );
++  const routeThreadRef = resolveActiveThreadRouteRef(
++    routeTarget,
++    routeDraftThread,
++    routeDraftRedirect,
++  );
++  const threadShell = useQuietThreadShell(routeThreadRef);
++  const composerDraft = useComposerDraftStore((store) =>
++    routeThreadRef !== null
++      ? store.getComposerDraft(routeThreadRef)
++      : routeTarget?.kind === "draft"
++        ? store.getComposerDraft(routeTarget.draftId)
++        : null,
++  );
++  const stickyActiveProvider = useComposerDraftStore((store) => store.stickyActiveProvider);
++  const stickyModelSelectionByProvider = useComposerDraftStore(
++    (store) => store.stickyModelSelectionByProvider,
++  );
++
++  const environmentId =
++    routeThreadRef?.environmentId ?? routeDraftThread?.environmentId ?? primaryEnvironmentId;
++  if (!environmentId) return null;
++
++  const openThreadId = routeThreadRef?.threadId ?? routeDraftThread?.threadId ?? null;
++  let activeInstanceId: ProviderInstanceId | null = null;
++  let activeModel = "";
++  if (routeThreadRef !== null) {
++    if (composerDraft?.modelSelectionExplicit === true && composerDraft.activeProvider) {
++      activeInstanceId = composerDraft.activeProvider;
++      activeModel = composerDraft.modelSelectionByProvider[activeInstanceId]?.model ?? "";
++    } else if (threadShell) {
++      activeInstanceId = threadShell.modelSelection.instanceId;
++      activeModel = threadShell.modelSelection.model;
++    }
++  } else if (routeTarget?.kind === "draft") {
++    activeInstanceId = composerDraft?.activeProvider ?? stickyActiveProvider;
++    activeModel =
++      (activeInstanceId
++        ? (composerDraft?.modelSelectionByProvider[activeInstanceId]?.model ??
++          stickyModelSelectionByProvider[activeInstanceId]?.model)
++        : undefined) ?? "";
++  } else {
++    activeInstanceId = stickyActiveProvider;
++    activeModel =
++      (activeInstanceId ? stickyModelSelectionByProvider[activeInstanceId]?.model : undefined) ??
++      "";
++  }
++
++  return (
++    <SidebarUsageRows
++      environmentId={environmentId}
++      openThreadId={openThreadId}
++      activeInstanceId={activeInstanceId}
++      activeModel={activeModel}
++    />
++  );
++}
++
++function SidebarUsageRows({
++  environmentId,
++  openThreadId,
++  activeInstanceId,
++  activeModel,
++}: {
++  readonly environmentId: EnvironmentId;
++  readonly openThreadId: ThreadId | null;
++  readonly activeInstanceId: ProviderInstanceId | null;
++  readonly activeModel: string;
++}) {
++  const gt = useGT();
++  const providers = useAtomValue(serverEnvironment.providersValueAtom(environmentId));
++  const knownResets = useKnownResets(environmentId);
++  const now = Date.parse(`${useNowMinute()}:00Z`);
++  const text = usePlanText(now);
++  const activeProvider = activeInstanceId
++    ? providers?.find((entry) => entry.instanceId === activeInstanceId)
++    : undefined;
++  const rows = liveProviderRows(
++    providers ?? [],
++    activeProvider
++      ? {
++          driver: activeProvider.driver,
++          name: activeProvider.displayName ?? activeProvider.driver,
++          instanceId: activeProvider.instanceId,
++          model: activeModel,
++        }
++      : null,
++    now,
++  );
++  if (!rows.some(({ session, weekly }) => session !== undefined || weekly !== undefined)) {
++    return null;
++  }
++  const resets = usableResets(knownResets, now);
++  return (
++    <UsageRows
++      threadId={openThreadId}
++      environmentId={environmentId}
++      interactive
++      compact
++      className="mt-1.5 px-0.5"
++      ownLabel={gt`Selected provider`}
++      details={[...rows.flatMap(text.leftDetails), ...resets.map(text.resetDetail)]}
++      rows={rows.map((row) => ({
++        driver: row.driver,
++        name: row.name,
++        own: row.own,
++        session: text.cell(row, "session", null),
++        weekly: text.cell(row, "weekly", null),
++        resets: text.resetFigure(resets, row.driver),
++      }))}
++    />
++  );
 +}
 +
  function RunUsage({
    threadRef,
    runId,
-@@ -290,5 +322,12 @@ function RunUsage({
+@@ -179,6 +372,8 @@ function RunUsage({
+   const gt = useGT();
+   const locale = useFormattingLocale();
+   const thread = useQuietThreadProjection(threadRef);
++  const threadShell = useQuietThreadShell(threadRef);
++  const composerDraft = useComposerDraftStore((store) => store.getComposerDraft(threadRef));
+   const providers = useAtomValue(serverEnvironment.providersValueAtom(threadRef.environmentId));
+   const stored = useRunLimits();
+   const knownResets = useKnownResets(threadRef.environmentId);
+@@ -201,11 +396,27 @@ function RunUsage({
+       ({ completedAt, status }) => completedAt !== null && status !== "rolled_back",
+     )?.id === runId;
+   const resets = newest ? usableResets(knownResets, now) : [];
++  const selectedInstanceId =
++    composerDraft?.modelSelectionExplicit === true && composerDraft.activeProvider
++      ? composerDraft.activeProvider
++      : (threadShell?.modelSelection.instanceId ?? run.providerInstanceId);
++  const selectedModel =
++    composerDraft?.modelSelectionExplicit === true && composerDraft.activeProvider
++      ? (composerDraft.modelSelectionByProvider[composerDraft.activeProvider]?.model ??
++        run.modelSelection.model)
++      : (threadShell?.modelSelection.model ?? run.modelSelection.model);
++  const selectedProvider = providers?.find(({ instanceId }) => instanceId === selectedInstanceId);
++  const selectedDriver = selectedProvider?.driver ?? driver;
+   const own = { driver, name: provider?.displayName ?? driver };
+   const rows: ReadonlyArray<ProviderRow> = newest
+     ? liveProviderRows(
+         providers ?? [],
+-        { ...own, instanceId: run.providerInstanceId, model: run.modelSelection.model },
++        {
++          driver: selectedDriver,
++          name: selectedProvider?.displayName ?? selectedDriver,
++          instanceId: selectedInstanceId,
++          model: selectedModel,
++        },
+         now,
+       )
+     : [{ ...own, own: true }];
+@@ -269,8 +480,9 @@ function RunUsage({
+   ];
+ 
+   const gridRows = rows.map((row) => {
++    const isRunProvider = row.driver === driver;
+     const cell = (kind: "session" | "weekly") => {
+-      const used = row.own ? changes.find((entry) => entry.kind === kind) : undefined;
++      const used = isRunProvider ? changes.find((entry) => entry.kind === kind) : undefined;
+       return text.cell(row, kind, used?.notable ? used.change : null);
+     };
+     return {
+@@ -280,7 +492,7 @@ function RunUsage({
+       session: cell("session"),
+       weekly: cell("weekly"),
+       tokens:
+-        SHOW_TOKENS && row.own && tokens
++        SHOW_TOKENS && isRunProvider && tokens
+           ? { input: atLeast + short(tokens.input), output: atLeast + short(tokens.output) }
+           : undefined,
+       resets: text.resetFigure(resets, row.driver),
+@@ -290,5 +502,17 @@ function RunUsage({
    // An older response that used little of the plan has nothing to show.
    if (!gridRows.some(({ session, weekly, tokens }) => session || weekly || tokens)) return null;
  
@@ -443,8 +691,13 @@ index 96c07d3e55..b108d179d4 100644
 +  return (
 +    <UsageRows
 +      threadId={newest ? threadRef.threadId : null}
++      environmentId={threadRef.environmentId}
 +      rows={gridRows}
-+      ownLabel={gt`Used for this response`}
++      ownLabel={
++        newest && selectedDriver !== driver
++          ? gt`Selected for next message`
++          : gt`Used for this response`
++      }
 +      details={details}
 +    />
 +  );
@@ -535,6 +788,43 @@ index 474df488a6..6de7be1461 100644
        separatorAndGapWidth,
      blockWidths: widths.map((width) => width.natural),
      iconOnlyBlockWidths: widths.map((width) => width.iconOnly),
+diff --git a/apps/web/src/components/chat/runUsage.logic.ts b/apps/web/src/components/chat/runUsage.logic.ts
+index bd85d7e819..fe7a45202f 100644
+--- a/apps/web/src/components/chat/runUsage.logic.ts
++++ b/apps/web/src/components/chat/runUsage.logic.ts
+@@ -171,10 +171,12 @@ export function liveProviderRows(
+     readonly name: string;
+     readonly instanceId: string;
+     readonly model: string;
+-  },
++  } | null,
+   now: number,
+ ): ReadonlyArray<ProviderRow> {
+-  const ownProvider = providers.find(({ instanceId }) => instanceId === own.instanceId);
++  const ownProvider = own
++    ? providers.find(({ instanceId }) => instanceId === own.instanceId)
++    : undefined;
+   const row = (
+     { driver, name }: { readonly driver: string; readonly name: string },
+     provider: (typeof providers)[number] | undefined,
+@@ -188,7 +190,7 @@ export function liveProviderRows(
+     own: isOwn,
+   });
+   const listed = COMBINED_PROVIDERS.flatMap((entry): ReadonlyArray<ProviderRow> => {
+-    if (entry.driver === own.driver) return [row(entry, ownProvider, own.model, true)];
++    if (own && entry.driver === own.driver) return [row(entry, ownProvider, own.model, true)];
+     const provider = providers.find(
+       ({ driver, enabled, usageLimits }) =>
+         driver === entry.driver && enabled && usageLimits?.windows.length,
+@@ -196,7 +198,7 @@ export function liveProviderRows(
+     const other = row(entry, provider, entry.driver === "antigravity" ? "gemini-" : "", false);
+     return other.session === undefined && other.weekly === undefined ? [] : [other];
+   });
+-  return listed.some((entry) => entry.own)
++  return own === null || listed.some((entry) => entry.own)
+     ? listed
+     : [...listed, row(own, ownProvider, own.model, true)];
+ }
 diff --git a/apps/web/src/components/chat/switchProvider.logic.test.ts b/apps/web/src/components/chat/switchProvider.logic.test.ts
 new file mode 100644
 index 0000000000..148090272d
@@ -594,7 +884,7 @@ index 0000000000..148090272d
 +});
 diff --git a/apps/web/src/components/chat/switchProvider.logic.ts b/apps/web/src/components/chat/switchProvider.logic.ts
 new file mode 100644
-index 0000000000..7b77db8dc6
+index 0000000000..96622ab29a
 --- /dev/null
 +++ b/apps/web/src/components/chat/switchProvider.logic.ts
 @@ -0,0 +1,62 @@
@@ -619,7 +909,7 @@ index 0000000000..7b77db8dc6
 + */
 +export function activeThreads<Thread extends SwitchableThread>(
 +  threads: ReadonlyArray<Thread>,
-+  openThreadId: ThreadId,
++  openThreadId: ThreadId | null,
 +  now: string,
 +): ReadonlyArray<Thread> {
 +  return threads.filter(
@@ -627,7 +917,7 @@ index 0000000000..7b77db8dc6
 +      thread.lineage.relationshipToParent !== "subagent" &&
 +      thread.handoff === null &&
 +      thread.archivedAt === null &&
-+      (thread.id === openThreadId ||
++      ((openThreadId !== null && thread.id === openThreadId) ||
 +        (thread.settledOverride !== "settled" && !effectiveSnoozed(thread, { now }))),
 +  );
 +}
@@ -662,10 +952,10 @@ index 0000000000..7b77db8dc6
 +}
 diff --git a/apps/web/src/components/chat/useSwitchProvider.ts b/apps/web/src/components/chat/useSwitchProvider.ts
 new file mode 100644
-index 0000000000..cb022243d1
+index 0000000000..4c2efcd9ad
 --- /dev/null
 +++ b/apps/web/src/components/chat/useSwitchProvider.ts
-@@ -0,0 +1,242 @@
+@@ -0,0 +1,250 @@
 +import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 +import {
 +  PROVIDER_DISPLAY_NAMES,
@@ -758,7 +1048,10 @@ index 0000000000..cb022243d1
 + * Selects a provider in the composer of every unlocked active thread and new chat. Like a pick in
 + * the model picker, it applies from each thread's next message, so running work is not interrupted.
 + */
-+export function useSwitchProvider(openThreadId: ThreadId) {
++export function useSwitchProvider(
++  openThreadId: ThreadId | null,
++  fallbackEnvironmentId?: EnvironmentId | null,
++) {
 +  const gt = useGT();
 +  return (driver: ProviderDriverKind) => {
 +    const store = useComposerDraftStore.getState();
@@ -837,9 +1130,14 @@ index 0000000000..cb022243d1
 +    }
 +    // Later new chats start on it too, as after a pick in the model picker.
 +    const openEnvironmentId =
-+      threads.find(({ id }) => id === openThreadId)?.environmentId ??
-+      Object.values(store.draftThreadsByThreadKey).find(({ threadId }) => threadId === openThreadId)
-+        ?.environmentId;
++      (openThreadId === null
++        ? undefined
++        : (threads.find(({ id }) => id === openThreadId)?.environmentId ??
++          Object.values(store.draftThreadsByThreadKey).find(
++            ({ threadId }) => threadId === openThreadId,
++          )?.environmentId)) ??
++      fallbackEnvironmentId ??
++      undefined;
 +    if (openEnvironmentId !== undefined) {
 +      const providers = readProviders(openEnvironmentId);
 +      const provider = switchTarget(providers, driver);
@@ -908,3 +1206,155 @@ index 0000000000..cb022243d1
 +    );
 +  };
 +}
+diff --git a/apps/web/src/components/sidebar/SidebarThreadHeader.tsx b/apps/web/src/components/sidebar/SidebarThreadHeader.tsx
+index 675cef461b..03c94b72ae 100644
+--- a/apps/web/src/components/sidebar/SidebarThreadHeader.tsx
++++ b/apps/web/src/components/sidebar/SidebarThreadHeader.tsx
+@@ -9,6 +9,7 @@ import {
+ } from "react";
+ 
+ import { cn } from "~/lib/utils";
++import { SidebarUsage } from "../chat/RunUsageLine";
+ import { Button } from "../ui/button";
+ import { SidebarInput, SidebarMenuButton } from "../ui/sidebar";
+ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+@@ -61,72 +62,75 @@ export function SidebarThreadHeader({
+     : gt`New thread`;
+ 
+   return (
+-    <div className="isolate flex items-center gap-1">
+-      <div className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-sm font-medium text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-within:bg-sidebar-row-hover focus-within:text-sidebar-foreground focus-within:ring-1 focus-within:ring-inset focus-within:ring-ring/70">
+-        <SearchIcon className="size-4 shrink-0 text-(--sidebar-icon-color)" />
+-        <SidebarInput
+-          ref={searchInputRef}
+-          nativeInput
+-          type="search"
+-          dir={textDirection(searchQuery) ?? "auto"}
+-          value={searchQuery}
+-          onChange={(event) => onSearchQueryChange(event.currentTarget.value)}
+-          onFocus={onSearchFocus}
+-          onKeyDown={onSearchKeyDown}
+-          placeholder={gt({ context: "search field placeholder" })`Search`}
+-          aria-label={gt`Search threads`}
+-          role="combobox"
+-          aria-autocomplete="list"
+-          aria-expanded={resultsVisible}
+-          aria-controls={resultsVisible ? "sidebar-thread-search-results" : undefined}
+-          aria-activedescendant={
+-            activeResultExists
+-              ? `sidebar-thread-search-result-${activeSearchResultIndex}`
+-              : undefined
+-          }
+-          className="min-w-0 flex-1"
+-        />
+-        {isSearching ? (
+-          <Button
+-            type="button"
+-            size="icon-micro"
+-            variant="ghost-muted"
+-            className="shrink-0"
+-            aria-label={gt`Clear thread search`}
+-            onClick={() => {
+-              onClearSearch();
+-              searchInputRef.current?.focus();
+-            }}
+-          >
+-            <XIcon className="size-3" />
+-          </Button>
+-        ) : null}
+-      </div>
+-      <div className="flex shrink-0 items-center">
+-        {hasProjects ? projectScope : null}
+-        <SidebarHeaderIconButton
+-          label={gt`New thread`}
+-          tooltip={
+-            showNewThreadInProjectHint ? (
+-              <span className="flex flex-col gap-0.5">
+-                <span>{newThreadLabel}</span>
+-                <span className="text-muted-foreground">
+-                  {newThreadInProjectShortcutLabel
+-                    ? gt`New thread in current project: Shift+click (${{ shortcut: newThreadInProjectShortcutLabel }})`
+-                    : gt`New thread in current project: Shift+click`}
++    <>
++      <div className="isolate flex items-center gap-1">
++        <div className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-sm font-medium text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-within:bg-sidebar-row-hover focus-within:text-sidebar-foreground focus-within:ring-1 focus-within:ring-inset focus-within:ring-ring/70">
++          <SearchIcon className="size-4 shrink-0 text-(--sidebar-icon-color)" />
++          <SidebarInput
++            ref={searchInputRef}
++            nativeInput
++            type="search"
++            dir={textDirection(searchQuery) ?? "auto"}
++            value={searchQuery}
++            onChange={(event) => onSearchQueryChange(event.currentTarget.value)}
++            onFocus={onSearchFocus}
++            onKeyDown={onSearchKeyDown}
++            placeholder={gt({ context: "search field placeholder" })`Search`}
++            aria-label={gt`Search threads`}
++            role="combobox"
++            aria-autocomplete="list"
++            aria-expanded={resultsVisible}
++            aria-controls={resultsVisible ? "sidebar-thread-search-results" : undefined}
++            aria-activedescendant={
++              activeResultExists
++                ? `sidebar-thread-search-result-${activeSearchResultIndex}`
++                : undefined
++            }
++            className="min-w-0 flex-1"
++          />
++          {isSearching ? (
++            <Button
++              type="button"
++              size="icon-micro"
++              variant="ghost-muted"
++              className="shrink-0"
++              aria-label={gt`Clear thread search`}
++              onClick={() => {
++                onClearSearch();
++                searchInputRef.current?.focus();
++              }}
++            >
++              <XIcon className="size-3" />
++            </Button>
++          ) : null}
++        </div>
++        <div className="flex shrink-0 items-center">
++          {hasProjects ? projectScope : null}
++          <SidebarHeaderIconButton
++            label={gt`New thread`}
++            tooltip={
++              showNewThreadInProjectHint ? (
++                <span className="flex flex-col gap-0.5">
++                  <span>{newThreadLabel}</span>
++                  <span className="text-muted-foreground">
++                    {newThreadInProjectShortcutLabel
++                      ? gt`New thread in current project: Shift+click (${{ shortcut: newThreadInProjectShortcutLabel }})`
++                      : gt`New thread in current project: Shift+click`}
++                  </span>
+                 </span>
+-              </span>
+-            ) : (
+-              newThreadLabel
+-            )
+-          }
+-          disabled={newThreadDisabled}
+-          onClick={onNewThread}
+-        >
+-          <SquarePenIcon />
+-        </SidebarHeaderIconButton>
++              ) : (
++                newThreadLabel
++              )
++            }
++            disabled={newThreadDisabled}
++            onClick={onNewThread}
++          >
++            <SquarePenIcon />
++          </SidebarHeaderIconButton>
++        </div>
+       </div>
+-    </div>
++      <SidebarUsage />
++    </>
+   );
+ }
+ 
