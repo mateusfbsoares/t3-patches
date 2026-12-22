@@ -1,0 +1,15 @@
+{
+  "title": "Selection Actions in Header",
+  "ends": "An official nightly has a setting that keeps the selection toolbar from opening over the text. Then remove the patch, its catalog rows and the fork branch.",
+  "link": "https://github.com/pingdotgg/t3code/discussions/48322",
+  "watch": [
+    {
+      "label": "selection toolbar",
+      "file": "apps/web/src/components/chat/AssistantSelectionToolbar.tsx",
+      "from": "  return createPortal(",
+      "to": "\n}\n",
+      "fingerprint": "2e76206f70c6300d"
+    }
+  ],
+  "reviewed": "v0.1.18-nightly.20261221.6574"
+}

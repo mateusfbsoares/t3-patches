@@ -1,0 +1,212 @@
+diff --git a/apps/web/src/components/chat/AssistantSelectionToolbar.tsx b/apps/web/src/components/chat/AssistantSelectionToolbar.tsx
+index c3f197e0e07..429f19159ed 100644
+--- a/apps/web/src/components/chat/AssistantSelectionToolbar.tsx
++++ b/apps/web/src/components/chat/AssistantSelectionToolbar.tsx
+@@ -31,6 +31,7 @@ import {
+   type SelectionPoint,
+ } from "~/lib/selectionActions";
+ import { useOwnerWindow } from "~/lib/ownerWindow";
++import { findSelectionActionsSlot, isInSelectionActionsSlot } from "~/lib/selectionActionsSlot";
+ import { primaryServerKeybindingsAtom } from "~/state/server";
+ import { Button } from "../ui/button";
+ import { usePortalContainer } from "../ui/portal-container";
+@@ -116,7 +117,7 @@ export function AssistantSelectionToolbar({
+   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- measures the toolbar DOM node and places it beside the selection before paint; its size follows the actions shown
+   useLayoutEffect(() => {
+     const toolbar = toolbarRef.current;
+-    if (!toolbar || !selection) return;
++    if (!toolbar || !selection || isInSelectionActionsSlot(toolbar)) return;
+     const viewport = { width: view.innerWidth, height: view.innerHeight };
+     // Set before measuring: a narrow timeline wraps the actions, which changes the height, and
+     // an earlier position near the right edge would wrap them sooner.
+@@ -246,9 +247,11 @@ export function AssistantSelectionToolbar({
+   };
+   const cite = (event: MouseEvent<HTMLButtonElement>) => {
+     let { sourceAnchor } = selection;
+-    // Keyboard activation reports detail 0. Keep the editor clear of a tapping finger.
++    // Keyboard activation reports detail 0. Keep the editor clear of a tapping finger, and beside
++    // the text when Cite was clicked in the header.
+     if (
+       event.detail > 0 &&
++      !isInSelectionActionsSlot(event.currentTarget) &&
+       !("pointerType" in event.nativeEvent && event.nativeEvent.pointerType === "touch")
+     ) {
+       const source = sourceAnchor.source.getBoundingClientRect();
+@@ -276,12 +279,20 @@ export function AssistantSelectionToolbar({
+     dismiss();
+   };
+   if (!onCite && !onAskInSideChat && !readable) return null;
++  const slot = viewport && findSelectionActionsSlot(viewport);
+   return createPortal(
+     <div
+       ref={toolbarRef}
+       role="toolbar"
+       aria-label={gt`Selection actions`}
+-      className="fixed z-50 flex flex-wrap gap-0.5 rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-lg"
++      className={
++        slot
++          ? // Without room for the names, the icons stand alone and screen readers still get the names.
++            slot.dataset.selectionActionsSlot === "icons"
++            ? "flex gap-0.5 [&_button]:w-7 [&_button]:justify-start [&_button]:gap-4 [&_button]:overflow-hidden [&_button]:px-1.5"
++            : "flex gap-0.5 @max-2xl/chat-header:[&_button]:w-7 @max-2xl/chat-header:[&_button]:justify-start @max-2xl/chat-header:[&_button]:gap-4 @max-2xl/chat-header:[&_button]:overflow-hidden @max-2xl/chat-header:[&_button]:px-1.5"
++          : "fixed z-50 flex flex-wrap gap-0.5 rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-lg"
++      }
+       onPointerDown={(event) => event.preventDefault()}
+       onKeyDown={(event) => {
+         event.stopPropagation();
+@@ -321,6 +332,6 @@ export function AssistantSelectionToolbar({
+         </Button>
+       ) : null}
+     </div>,
+-    portalContainer ?? document.body,
++    slot ?? portalContainer ?? document.body,
+   );
+ }
+diff --git a/apps/web/src/components/chat/ChatHeader.tsx b/apps/web/src/components/chat/ChatHeader.tsx
+index 2c5a1977a0d..3af8a42fd16 100644
+--- a/apps/web/src/components/chat/ChatHeader.tsx
++++ b/apps/web/src/components/chat/ChatHeader.tsx
+@@ -296,7 +296,7 @@ export const ChatHeader = memo(function ChatHeader({
+     <div
+       ref={breadcrumbContainerRef}
+       className={cn(
+-        "flex min-w-0 flex-1 items-center gap-2 sm:gap-3",
++        "@container/chat-header flex min-w-0 flex-1 items-center gap-2 sm:gap-3",
+         rightPanelOpen ? "pr-10" : "pr-24",
+       )}
+       onContextMenu={handleHeaderContextMenu}
+@@ -453,6 +453,7 @@ export const ChatHeader = memo(function ChatHeader({
+               </T>
+             </SharedTooltipTrigger>
+           ) : null}
++          <div data-selection-actions-slot className="ml-2 shrink-0 empty:hidden" />
+         </WorkspaceBreadcrumbItem>
+       </WorkspaceBreadcrumb>
+       {isServerThread ? <GuestShareIndicator threadRef={activeThreadRef} /> : null}
+diff --git a/apps/web/src/components/chat/SideThreadPane.tsx b/apps/web/src/components/chat/SideThreadPane.tsx
+index 7fcf6206360..000de3f14ba 100644
+--- a/apps/web/src/components/chat/SideThreadPane.tsx
++++ b/apps/web/src/components/chat/SideThreadPane.tsx
+@@ -100,6 +100,7 @@ export function SubagentPaneHeader(props: {
+       >
+         {props.title}
+       </h2>
++      <div data-selection-actions-slot="icons" className="shrink-0 empty:hidden" />
+       {props.trailing}
+       {props.onOpenInMainView ? (
+         <SharedTooltipTrigger
+@@ -351,6 +352,7 @@ export default function SideThreadPane(props: {
+           <h2 className="min-w-0 flex-1 truncate text-xs font-medium" dir={textDirection(title)}>
+             {title}
+           </h2>
++          <div data-selection-actions-slot="icons" className="shrink-0 empty:hidden" />
+           <SharedTooltipTrigger
+             render={
+               <Button
+diff --git a/apps/web/src/components/chat/selectionActionsInHeader.browser.test.tsx b/apps/web/src/components/chat/selectionActionsInHeader.browser.test.tsx
+new file mode 100644
+index 00000000000..2ede3319842
+--- /dev/null
++++ b/apps/web/src/components/chat/selectionActionsInHeader.browser.test.tsx
+@@ -0,0 +1,79 @@
++import { EnvironmentId, ThreadId } from "@t3tools/contracts";
++import { useState } from "react";
++import { page } from "vite-plus/test/browser";
++import { expect, it, vi } from "vite-plus/test";
++
++import "~/index.css";
++import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
++import { render } from "../../../test/render";
++import { AssistantSelectionToolbar } from "./AssistantSelectionToolbar";
++import { ChatHeader } from "./ChatHeader";
++
++const environmentId = EnvironmentId.make("environment");
++const threadRef = { environmentId, threadId: ThreadId.make("thread") };
++
++function Chat(props: {
++  title: string;
++  width: number;
++  onCite: (citation: unknown, anchor: AssistantCitationSourceAnchor) => boolean;
++}) {
++  const [viewport, setViewport] = useState<HTMLElement | null>(null);
++  return (
++    <div style={{ width: props.width }}>
++      <div className="flex h-12 items-center">
++        <ChatHeader
++          activeThreadEnvironmentId={environmentId}
++          activeThreadId={threadRef.threadId}
++          activeThreadTitle={props.title}
++          isServerThread
++          activeProject={null}
++          parentThreadLink={null}
++          onOpenThread={() => {}}
++          rightPanelOpen={false}
++        />
++      </div>
++      <div ref={setViewport} style={{ height: 300, paddingTop: 100 }}>
++        <p data-assistant-citation-source="message">Highlight this answer.</p>
++      </div>
++      <AssistantSelectionToolbar
++        viewport={viewport}
++        isWorking={false}
++        threadRef={threadRef}
++        onCite={props.onCite}
++        onAskInSideChat={() => true}
++        readFromHere={{ canRead: () => true, read: () => {} }}
++      />
++    </div>
++  );
++}
++
++it.each([
++  [900, "Short title"],
++  [420, "A thread title that is much too long to fit next to three buttons"],
++])("shows the actions beside the title in a %ipx chat", async (width, title) => {
++  const onCite = vi.fn((_citation: unknown, _anchor: AssistantCitationSourceAnchor) => true);
++  await using screen = await render(<Chat title={title} width={width} onCite={onCite} />);
++  const header = screen.container.querySelector("nav")!;
++  const titleBox = () => screen.container.querySelector("h2")!.getBoundingClientRect();
++  const { top } = titleBox();
++  getSelection()!.selectAllChildren(screen.container.querySelector("p")!);
++
++  const cite = page.getByRole("button", { name: "Cite selection in composer" });
++  await expect.element(cite).toBeVisible();
++  const box = cite.element().getBoundingClientRect();
++  const heading = titleBox();
++  expect(header.contains(cite.element())).toBe(true);
++  expect(box.left).toBeGreaterThanOrEqual(heading.right);
++  expect(box.left - heading.right).toBeLessThan(40);
++  expect(heading.width).toBeGreaterThan(20);
++  expect(box.width > 40).toBe(width === 900);
++  const last = page.getByRole("button", { name: "Read from here" }).element();
++  expect(last.getBoundingClientRect().right).toBeLessThanOrEqual(width);
++  expect(heading.top).toBeCloseTo(top, 0);
++
++  await cite.click();
++  expect(onCite).toHaveBeenCalledOnce();
++  // The comment box opens beside the text, not up in the header.
++  expect(onCite.mock.calls[0]![1].clickedAt).toBeUndefined();
++  await expect.element(cite).not.toBeInTheDocument();
++});
+diff --git a/apps/web/src/lib/selectionActionsSlot.ts b/apps/web/src/lib/selectionActionsSlot.ts
+new file mode 100644
+index 00000000000..39be0f6692c
+--- /dev/null
++++ b/apps/web/src/lib/selectionActionsSlot.ts
+@@ -0,0 +1,16 @@
++const SLOT_SELECTOR = "[data-selection-actions-slot]";
++
++/**
++ * The place beside a thread's title where its chat shows the selection actions: in the chat's own
++ * header, or in the header of the side chat pane around it. Null where no header has one.
++ */
++export function findSelectionActionsSlot(viewport: HTMLElement): HTMLElement | null {
++  for (let element = viewport.parentElement; element; element = element.parentElement) {
++    const slot = element.querySelector<HTMLElement>(SLOT_SELECTOR);
++    if (slot) return slot;
++  }
++  return null;
++}
++
++export const isInSelectionActionsSlot = (element: Element) =>
++  element.closest(SLOT_SELECTOR) !== null;
