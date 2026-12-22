@@ -241,30 +241,10 @@ index acad4829799..b6153d67fa6 100644
      const source =
        '<script>globalThis.__t3Xss = 1</script><img src="x" onerror="globalThis.__t3Xss = 2">';
 diff --git a/apps/web/src/components/chat/MessagesTimeline.tsx b/apps/web/src/components/chat/MessagesTimeline.tsx
-index 274de57d7d9..7dfc2df647f 100644
+index 274de57d7d9..428a6f8c59e 100644
 --- a/apps/web/src/components/chat/MessagesTimeline.tsx
 +++ b/apps/web/src/components/chat/MessagesTimeline.tsx
-@@ -94,13 +94,17 @@ import {
-   CHAT_TIMELINE_ANCHOR_OFFSET,
-   readTimelinePosition,
-   type RememberedTimelinePosition,
-+  rememberLandedQuote,
-   rememberTimelinePosition,
- } from "./timelineScrollAnchoring";
- import { AssistantSelectionToolbar } from "./AssistantSelectionToolbar";
- import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
- import type { ShortcutMatchContext } from "~/keybindings";
--import { type AssistantCitationRequest } from "./AssistantCitationSource";
--import { useAssistantCitationTarget } from "./useAssistantCitationTarget";
-+import {
-+  type AssistantCitationRequest,
-+  type AssistantCitationTarget,
-+} from "./AssistantCitationSource";
-+import { returnedQuoteTarget, useAssistantCitationTarget } from "./useAssistantCitationTarget";
- import { worktreeSetupAgentStarted } from "@t3tools/client-runtime/worktree-setup";
- import { resolveCitationPhase, type CitedHistory } from "./citationProcedure";
- import {
-@@ -123,7 +127,7 @@ import { TooltipProvider, TooltipScrollDismissArea } from "../ui/tooltip";
+@@ -123,7 +123,7 @@ import { TooltipProvider, TooltipScrollDismissArea } from "../ui/tooltip";
  import { WorktreeSetupCard } from "./WorktreeSetupCard";
  import { useOpenPrLink } from "~/lib/openPullRequestLink";
  import { useMediaQuery } from "~/hooks/useMediaQuery";
@@ -273,7 +253,7 @@ index 274de57d7d9..7dfc2df647f 100644
  import { type TimestampFormat } from "@t3tools/contracts/settings";
  import { type HandoffTimelineRun } from "./V2LifecycleRow";
  import { TimelineSystemDivider } from "./TimelineSystemDivider";
-@@ -161,6 +165,8 @@ import {
+@@ -161,11 +161,15 @@ import {
  import { V2EventTimelineRow } from "./TimelineV2EventRow";
  import {
    lastUserMessageRowIndex,
@@ -282,11 +262,18 @@ index 274de57d7d9..7dfc2df647f 100644
    resolveTimelineOpeningTarget,
    holdTimelineRowTarget,
    startTimelinePositionRestore,
-@@ -183,11 +189,14 @@ function timelineListStateFor(identity: string): {
+   type TimelineRowTarget,
+ } from "./useTimelinePositionRestore";
++import { rememberLandedQuote } from "./timelineScrollAnchoring";
++import { returnedQuoteTarget } from "./landedCitations";
+ import {
+   attachTimelineViewport,
+   nextListOpening,
+@@ -183,11 +187,14 @@ function timelineListStateFor(identity: string): {
    readonly identity: string;
    readonly rememberedPosition: RememberedTimelinePosition | undefined;
    readonly workGroupViewState: WorkGroupViewState;
-+  readonly returnedQuote: AssistantCitationTarget | null;
++  readonly returnedQuote: ReturnType<typeof returnedQuoteTarget> | null;
  } {
    const rememberedPosition = readTimelinePosition(identity);
 +  const quote = rememberedPosition?.quote;
@@ -297,7 +284,7 @@ index 274de57d7d9..7dfc2df647f 100644
      workGroupViewState: rememberedPosition?.disclosures?.workGroupState ?? {
        scrollPositions: new Map(),
        expandedEntries: new Set(),
-@@ -195,6 +204,10 @@ function timelineListStateFor(identity: string): {
+@@ -195,6 +202,10 @@ function timelineListStateFor(identity: string): {
    };
  }
  
@@ -308,7 +295,7 @@ index 274de57d7d9..7dfc2df647f 100644
  const TIMELINE_LIST_HEADER = <div className="h-3 sm:h-4" />;
  const TIMELINE_LIST_FADE_HEADER = (
    <div className="h-[var(--workspace-titlebar-scroll-fade-height)]" />
-@@ -538,7 +551,10 @@ const ConversationTimeline = memo(function ConversationTimeline({
+@@ -538,7 +549,10 @@ const ConversationTimeline = memo(function ConversationTimeline({
    // A list that opens on a thread with find open takes the opening step below,
    // so the restore runs and releases follow once for find.
    const [positionedThreadKey, setPositionedThreadKey] = useState<string | null>(() =>
@@ -320,7 +307,7 @@ index 274de57d7d9..7dfc2df647f 100644
        ? null
        : listIdentityKey,
    );
-@@ -554,15 +570,18 @@ const ConversationTimeline = memo(function ConversationTimeline({
+@@ -554,15 +568,18 @@ const ConversationTimeline = memo(function ConversationTimeline({
    let paintedExpandedWorkGroupIds = expandedWorkGroupIds;
    let paintedExpandedAttemptIds = expandedAttemptIds;
    const identityChanged = listState.identity !== listIdentityKey;
@@ -342,7 +329,7 @@ index 274de57d7d9..7dfc2df647f 100644
        findOpenAtOpening: findOpen,
      });
      setPositionedThreadKey(null);
-@@ -672,7 +691,9 @@ const ConversationTimeline = memo(function ConversationTimeline({
+@@ -672,7 +689,9 @@ const ConversationTimeline = memo(function ConversationTimeline({
    );
    const toolCallVisibility =
      findActive && preferredToolCallVisibility === "zen" ? "hideAll" : preferredToolCallVisibility;
@@ -353,7 +340,7 @@ index 274de57d7d9..7dfc2df647f 100644
    // Imported turns and post-steer work fold under synthetic keys, not the entries' run ids.
    const findFoldRunIds = findActive
      ? timelineTurnFoldRunIdsByEntryId(
-@@ -800,8 +821,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
+@@ -800,8 +819,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
    const rows = useStableRows(rawRows, listIdentityKey);
    // A long turn can page its user message out; that thread opens at the end like any other.
    const anchorLastUserMessage =
@@ -363,7 +350,7 @@ index 274de57d7d9..7dfc2df647f 100644
      lastUserMessageRowIndex(rows) >= 0;
    const opensAwayFromEnd = rememberedPosition?.atEnd === false || anchorLastUserMessage;
    // A shrinking bottom inset is a layout settle: it can reveal an earlier row whose measured
-@@ -908,7 +928,32 @@ const ConversationTimeline = memo(function ConversationTimeline({
+@@ -908,7 +926,32 @@ const ConversationTimeline = memo(function ConversationTimeline({
    // release follow where nothing listens.
    const [attachedViewport, setAttachedViewport] = useState<TimelineViewport | null>(null);
    const navigateTimeline = () => viewportRef.current?.navigate({ releasesFollow: true });
@@ -397,7 +384,7 @@ index 274de57d7d9..7dfc2df647f 100644
    const reportLeftEnd = useStableCallback(() => onIsAtEndChange(false));
    const [heldOpeningTarget, setHeldOpeningTarget] = useState<{
      readonly identity: string;
-@@ -978,7 +1023,8 @@ const ConversationTimeline = memo(function ConversationTimeline({
+@@ -978,7 +1021,8 @@ const ConversationTimeline = memo(function ConversationTimeline({
    );
    const [timelineScrollNode, setTimelineScrollNode] = useState<HTMLElement | null>(null);
    const {
@@ -407,7 +394,7 @@ index 274de57d7d9..7dfc2df647f 100644
      positioning: citationPositioning,
      onListLoad: onCitationListLoad,
      alwaysRender: citationAlwaysRender,
-@@ -995,6 +1041,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
+@@ -995,6 +1039,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
      viewport: timelineViewportElement,
      onManualNavigation: navigateTimeline,
    });
@@ -415,7 +402,7 @@ index 274de57d7d9..7dfc2df647f 100644
    const [findListReady, setFindListReady] = useState(false);
    const handleListLoad = () => {
      onCitationListLoad();
-@@ -1163,6 +1210,8 @@ const ConversationTimeline = memo(function ConversationTimeline({
+@@ -1163,6 +1208,8 @@ const ConversationTimeline = memo(function ConversationTimeline({
            offsetWithinRow: element.getBoundingClientRect().top - row.getBoundingClientRect().top,
            scrollOffset: element.scrollTop,
            atEnd: isAtEnd,
@@ -424,7 +411,7 @@ index 274de57d7d9..7dfc2df647f 100644
            disclosures: {
              runs: paintedExpandedRunIds,
              workGroups: paintedExpandedWorkGroupIds,
-@@ -1350,6 +1399,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
+@@ -1350,6 +1397,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
        syncHistoryAutoLoadStable,
      ],
    );
@@ -432,7 +419,7 @@ index 274de57d7d9..7dfc2df647f 100644
    const citationPositioningIdentityRef = useRef<string | null>(null);
    // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- citation positioning suppresses onIsAtEndChange during scroll, and settling emits no further scroll event
    useLayoutEffect(() => {
-@@ -1359,8 +1409,10 @@ const ConversationTimeline = memo(function ConversationTimeline({
+@@ -1359,8 +1407,10 @@ const ConversationTimeline = memo(function ConversationTimeline({
      }
      const settledSameThread = citationPositioningIdentityRef.current === listIdentityKey;
      citationPositioningIdentityRef.current = null;
@@ -445,7 +432,7 @@ index 274de57d7d9..7dfc2df647f 100644
  
    const measureTimelineGutter = (viewportElement: HTMLElement) => {
      const lane = viewportElement.querySelector<HTMLElement>("[data-timeline-root]");
-@@ -1969,8 +2021,9 @@ const ConversationTimeline = memo(function ConversationTimeline({
+@@ -1969,8 +2019,9 @@ const ConversationTimeline = memo(function ConversationTimeline({
                  "messages-timeline-scroll scrollbar-gutter-both h-full min-h-0 overflow-x-hidden overscroll-y-contain [overflow-anchor:none]",
                  topFadeEnabled && "topbar-scroll-fade",
                  // Scrolling to an unmeasured row lands a frame late; don't paint the rows it passes.
@@ -458,10 +445,13 @@ index 274de57d7d9..7dfc2df647f 100644
                    "invisible",
 diff --git a/apps/web/src/components/chat/landedCitations.ts b/apps/web/src/components/chat/landedCitations.ts
 new file mode 100644
-index 00000000000..53aed138259
+index 00000000000..bcf3c2b9dad
 --- /dev/null
 +++ b/apps/web/src/components/chat/landedCitations.ts
-@@ -0,0 +1,34 @@
+@@ -0,0 +1,48 @@
++import type { AssistantCitation } from "@t3tools/contracts";
++import type { AssistantCitationTarget } from "./AssistantCitationSource";
++
 +const STORAGE_KEY = "t3code:landed-citations:v1";
 +const MAX_LANDED_CITATIONS = 200;
 +
@@ -495,6 +485,17 @@ index 00000000000..53aed138259
 +  } catch {
 +    // Blocked storage only replays the quote after a restart.
 +  }
++}
++
++/** Highlights a quote that is already in view, without scrolling to it. */
++export function returnedQuoteTarget(citation: AssistantCitation, key: string) {
++  const target: AssistantCitationTarget = {
++    citation,
++    key,
++    activationRef: { current: { scrolled: true, dismissed: false } },
++    onComplete: () => {},
++  };
++  return target;
 +}
 diff --git a/apps/web/src/components/chat/timelineScrollAnchoring.test.tsx b/apps/web/src/components/chat/timelineScrollAnchoring.test.tsx
 index a0d94a7f4f4..2ba33de1f12 100644
@@ -795,12 +796,10 @@ index 70f4e639293..e38018bd195 100644
 +  saveTimer ??= setTimeout(saveTimelinePositions, STORAGE_WRITE_DELAY_MS);
  }
 diff --git a/apps/web/src/components/chat/useAssistantCitationTarget.ts b/apps/web/src/components/chat/useAssistantCitationTarget.ts
-index 4be6e5947a1..62f60876edd 100644
+index 4be6e5947a1..f9920c673fb 100644
 --- a/apps/web/src/components/chat/useAssistantCitationTarget.ts
 +++ b/apps/web/src/components/chat/useAssistantCitationTarget.ts
-@@ -1,7 +1,9 @@
-+import type { AssistantCitation } from "@t3tools/contracts";
- import { useEffect, useRef, useState } from "react";
+@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
  import { isElementOfAnyWindow, useOwnerWindow } from "../../lib/ownerWindow";
  import { isInSideChatPane } from "../../lib/sideChatPane";
  import type { AssistantCitationRequest, AssistantCitationTarget } from "./AssistantCitationSource";
@@ -808,25 +807,7 @@ index 4be6e5947a1..62f60876edd 100644
  import type { CitationPhase } from "./citationProcedure";
  
  const CITATION_SCROLL_KEYS = new Set([
-@@ -32,6 +34,17 @@ interface CitationSettlement {
-   readonly dismissed: boolean;
- }
- 
-+/** Highlights a quote that is already in view, without scrolling to it. */
-+export function returnedQuoteTarget(citation: AssistantCitation, key: string) {
-+  const target: AssistantCitationTarget = {
-+    citation,
-+    key,
-+    activationRef: { current: { scrolled: true, dismissed: false } },
-+    onComplete: () => {},
-+  };
-+  return target;
-+}
-+
- export function useAssistantCitationTarget({
-   request,
-   phase,
-@@ -67,6 +80,7 @@ export function useAssistantCitationTarget({
+@@ -67,6 +68,7 @@ export function useAssistantCitationTarget({
        activationRef,
        onComplete: () => {
          done = true;
@@ -834,7 +815,7 @@ index 4be6e5947a1..62f60876edd 100644
          // The thread-open follow can run after the scroll started.
          onManualNavigation();
          setSettlement({ target, dismissed: false });
-@@ -89,6 +103,7 @@ export function useAssistantCitationTarget({
+@@ -89,6 +91,7 @@ export function useAssistantCitationTarget({
          activation.cancelScroll?.();
          if (!activation.scrolled && !done) onManualNavigation();
          done = true;
@@ -842,7 +823,7 @@ index 4be6e5947a1..62f60876edd 100644
          setSettlement({ target, dismissed: true });
          return true;
        };
-@@ -163,6 +178,7 @@ export function useAssistantCitationTarget({
+@@ -163,6 +166,7 @@ export function useAssistantCitationTarget({
  
    return {
      target,
