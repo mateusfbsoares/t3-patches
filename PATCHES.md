@@ -4,7 +4,7 @@ All current changes target the desktop frontend. The updater reads only [patches
 
 | Feature | Patch | Effect |
 | --- | --- | --- |
-| [Anchor Prompt on Reply](patches/frontend/anchor-prompt-on-reply) | [0001](patches/frontend/anchor-prompt-on-reply/0001-anchor-latest-prompt-without-following-tail.patch) | Anchors your latest prompt near the top on every turn and stops auto-scrolling to the bottom during and after responses. |
+| [Anchor Prompt on Reply](patches/frontend/anchor-prompt-on-reply) | [0001](patches/frontend/anchor-prompt-on-reply/0001-anchor-latest-prompt-without-following-tail.patch), [0002](patches/frontend/anchor-prompt-on-reply/0002-last-turn-button-and-exact-positions.patch) | Anchors your latest prompt near the top on every turn and stops auto-scrolling to the bottom during and after responses. Adds a Last turn button and restores the exact scroll position after a reload or restart. |
 | [Dictation Recovery](patches/frontend/dictation-recovery) | [0001](patches/frontend/dictation-recovery/0001-recover-unfinished-dictations.patch) | Saves a dictation while it records and offers to recover it if it never reached the draft. |
 | [Dictation Recovery](patches/frontend/dictation-recovery) | [0002](patches/frontend/dictation-recovery/0002-continue-dictation-automatically.patch) | Recovers it and resumes recording without a click, with a setting to be asked first instead. |
 | [Enter Finishes Dictation](patches/frontend/enter-finishes-dictation) | [0001](patches/frontend/enter-finishes-dictation/0001-enter-finishes-dictation.patch) | Enter while dictating writes the transcript without sending. From an open upstream PR. |

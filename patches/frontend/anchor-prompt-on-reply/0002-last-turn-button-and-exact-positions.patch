@@ -1,0 +1,658 @@
+diff --git a/apps/web/src/components/ChatView.tsx b/apps/web/src/components/ChatView.tsx
+index bbbf60bb7e..4baece3124 100644
+--- a/apps/web/src/components/ChatView.tsx
++++ b/apps/web/src/components/ChatView.tsx
+@@ -2654,6 +2654,7 @@ export default function ChatView(props: ChatViewProps) {
+     onTimelineFooterGrowStable,
+     onIsAtEndChangeStable,
+     anchorNewTurn,
++    anchorShownTurnStable,
+     attachTimelineViewport,
+     attachComposerOverlay: attachFollowComposerOverlay,
+   } = useTimelineFollow({
+@@ -4270,6 +4271,7 @@ export default function ChatView(props: ChatViewProps) {
+               <WorkspaceMutationIdContext value={workspaceMutationId}>
+                 <ThreadTimeline
+                   turnNavigationRef={turnNavigationRef}
++                  onAnchorTurn={anchorShownTurnStable}
+                   pendingApprovals={pendingApprovals}
+                   heldApprovalRequestIds={heldApprovalRequestIds}
+                   respondingRequestIds={respondingRequestIds}
+diff --git a/apps/web/src/components/chat/MessagesTimeline.browser.test.tsx b/apps/web/src/components/chat/MessagesTimeline.browser.test.tsx
+index 84848cf5ac..8923e23098 100644
+--- a/apps/web/src/components/chat/MessagesTimeline.browser.test.tsx
++++ b/apps/web/src/components/chat/MessagesTimeline.browser.test.tsx
+@@ -1167,6 +1167,67 @@ describe("MessagesTimeline messages", () => {
+     expect(screen.text()).toContain("Latest answer.");
+   });
+ 
++  it("pages history in to reopen at the exact stored position, and stays at the end", async () => {
++    using _settings = openThreadsAtLastUserMessage();
++    const turns = (from: number, to: number) =>
++      Array.from({ length: to - from }, (_, offset) => [
++        message(`Stored question ${from + offset}`, {}, `stored-q-${from + offset}`),
++        message(
++          `Stored answer ${from + offset}\n\n`.repeat(12),
++          { role: "assistant" },
++          `stored-a-${from + offset}`,
++        ),
++      ]).flat();
++    const position = { rowId: "entry-stored-a-3", offsetWithinRow: 45, scrollOffset: 0 };
++    const props = baseProps();
++    rememberTimelinePosition(
++      props.routeThreadKey,
++      { ...position, atEnd: false, fromStorage: true },
++      false,
++    );
++    function Paged() {
++      const [first, setFirst] = useState(20);
++      return (
++        <MessagesTimeline
++          {...props}
++          liveFollowEnabled={false}
++          timelineEntries={turns(first, 30)}
++          historyControls={{
++            hasMoreHistory: first > 0,
++            loading: false,
++            error: null,
++            onLoadEarlier: () => setTimeout(() => setFirst((value) => Math.max(0, value - 10)), 50),
++          }}
++        />
++      );
++    }
++    await using screen = await renderElement(<Paged />);
++    const viewport = props.listRef.current!.getScrollableNode()!;
++    await vi.waitFor(() => {
++      const row = screen.container.querySelector('[data-timeline-row-id="entry-stored-a-3"]');
++      expect(row).not.toBeNull();
++      expect(
++        Math.abs(viewport.getBoundingClientRect().top - row!.getBoundingClientRect().top - 45),
++      ).toBeLessThanOrEqual(2);
++      expect(getComputedStyle(viewport).visibility).toBe("visible");
++    });
++
++    const atEnd = baseProps();
++    rememberTimelinePosition(
++      atEnd.routeThreadKey,
++      { ...position, atEnd: true, lastPromptRowId: "entry-stored-q-29", fromStorage: true },
++      false,
++    );
++    await using _second = await renderElement(
++      <MessagesTimeline {...atEnd} timelineEntries={[...turns(20, 30)]} />,
++    );
++    await vi.waitFor(() => {
++      const end = atEnd.listRef.current!.getScrollableNode()!;
++      expect(end.scrollTop).toBeGreaterThan(0);
++      expect(end.scrollHeight - end.clientHeight - end.scrollTop).toBeLessThanOrEqual(2);
++    });
++  });
++
+   it("renders unsafe user HTML as inert source text", async () => {
+     const source =
+       '<script>globalThis.__t3Xss = 1</script><img src="x" onerror="globalThis.__t3Xss = 2">';
+@@ -1541,6 +1602,7 @@ describe("MessagesTimeline citations", () => {
+           liveFollowEnabled={follow.timelineLiveFollowEnabled}
+           onIsAtEndChange={follow.onIsAtEndChangeStable}
+           onViewportAttach={follow.attachTimelineViewport}
++          onAnchorTurn={follow.anchorShownTurnStable}
+         />
+       </div>
+     );
+@@ -1596,6 +1658,23 @@ describe("MessagesTimeline citations", () => {
+     expect(readerTop).toBeGreaterThan(anchoredTop!);
+     expect(await show(reply(40))).toBe(readerTop);
+ 
++    // Last turn pins the prompt again, from above, from below and from the followed end.
++    const lastTurn = async () => {
++      await act(async () => screen.button("Last turn").click());
++      await settle();
++      return promptTop();
++    };
++    expect(await lastTurn()).toBe(anchoredTop);
++    await userEvent.wheel(viewport, { delta: { y: 400 } });
++    await settle();
++    expect(promptTop()).not.toBe(anchoredTop);
++    expect(await lastTurn()).toBe(anchoredTop);
++    await act(async () => follow.scrollToEnd());
++    await settle();
++    expect(await lastTurn()).toBe(anchoredTop);
++    expect(await show(reply(1))).toBe(anchoredTop);
++    expect(await show(reply(40))).toBe(anchoredTop);
++
+     await act(async () => follow.scrollToEnd());
+     await settle();
+     expect(viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop).toBeLessThanOrEqual(
+@@ -2957,6 +3036,7 @@ it("keeps the selected minimap turn on assistive activation without pointer coor
+         stripMap={new Map()}
+         scrollNode={document.body}
+         onSelect={onSelect}
++        onSelectLast={vi.fn()}
+       />
+     </div>,
+     { router: false },
+@@ -3002,6 +3082,7 @@ it("restores timeline minimap interactivity after mouse release in a thread pop-
+               stripMap={new Map()}
+               scrollNode={popoutWindow.document.body}
+               onSelect={vi.fn()}
++              onSelectLast={vi.fn()}
+             />
+           </div>
+         </PortalContainerContext>
+diff --git a/apps/web/src/components/chat/MessagesTimeline.tsx b/apps/web/src/components/chat/MessagesTimeline.tsx
+index 274de57d7d..ce1364d05f 100644
+--- a/apps/web/src/components/chat/MessagesTimeline.tsx
++++ b/apps/web/src/components/chat/MessagesTimeline.tsx
+@@ -27,7 +27,7 @@ import { ChatCanvasTimelineContext } from "./ChatCanvasContext";
+ import { WorkLogBlock, WorkLogRow } from "./WorkLog";
+ import { TimelinePendingApprovalRow } from "./TimelinePendingApprovalRow";
+ import type { WorktreeSetupSnapshot } from "@t3tools/contracts";
+-import { deriveTimelineMinimapItems } from "./timelineMinimapItems";
++import { deriveTimelineMinimapItems, type TimelineMinimapItem } from "./timelineMinimapItems";
+ import {
+   type AssistantCitation,
+   type EnvironmentId,
+@@ -161,6 +161,8 @@ import {
+ import { V2EventTimelineRow } from "./TimelineV2EventRow";
+ import {
+   lastUserMessageRowIndex,
++  opensAtLastPrompt,
++  storedRowMissing,
+   resolveTimelineOpeningTarget,
+   holdTimelineRowTarget,
+   startTimelinePositionRestore,
+@@ -195,6 +197,7 @@ function timelineListStateFor(identity: string): {
+   };
+ }
+ 
++const STORED_ROW_LOAD_TIMEOUT_MS = 3_000;
+ const TIMELINE_LIST_HEADER = <div className="h-3 sm:h-4" />;
+ const TIMELINE_LIST_FADE_HEADER = (
+   <div className="h-[var(--workspace-titlebar-scroll-fade-height)]" />
+@@ -384,6 +387,8 @@ interface MessagesTimelineProps {
+   activeFindMatch?: ThreadFindMatch | null;
+   findNavigationId?: number;
+   turnNavigationRef?: Ref<TimelineTurnNavigation>;
++  /** Anchors an already shown prompt near the top, like a newly sent one. */
++  onAnchorTurn?: (messageId: MessageId, rowIndex: number) => void;
+ }
+ 
+ export interface TimelineTurnNavigation {
+@@ -451,6 +456,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
+   activeFindMatch = null,
+   findNavigationId = 0,
+   turnNavigationRef,
++  onAnchorTurn,
+   latestRun,
+   announcedRun = null,
+   detailBehindShell = false,
+@@ -538,7 +544,10 @@ const ConversationTimeline = memo(function ConversationTimeline({
+   // A list that opens on a thread with find open takes the opening step below,
+   // so the restore runs and releases follow once for find.
+   const [positionedThreadKey, setPositionedThreadKey] = useState<string | null>(() =>
+-    listState.rememberedPosition?.atEnd === false || openAtLastUserMessage || findOpen
++    listState.rememberedPosition?.atEnd === false ||
++    listState.rememberedPosition?.anchored ||
++    openAtLastUserMessage ||
++    findOpen
+       ? null
+       : listIdentityKey,
+   );
+@@ -800,8 +809,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
+   const rows = useStableRows(rawRows, listIdentityKey);
+   // A long turn can page its user message out; that thread opens at the end like any other.
+   const anchorLastUserMessage =
+-    openAtLastUserMessage &&
+-    rememberedPosition?.atEnd !== false &&
++    opensAtLastPrompt(rows, rememberedPosition, openAtLastUserMessage) &&
+     lastUserMessageRowIndex(rows) >= 0;
+   const opensAwayFromEnd = rememberedPosition?.atEnd === false || anchorLastUserMessage;
+   // A shrinking bottom inset is a layout settle: it can reveal an earlier row whose measured
+@@ -908,7 +916,40 @@ const ConversationTimeline = memo(function ConversationTimeline({
+   // release follow where nothing listens.
+   const [attachedViewport, setAttachedViewport] = useState<TimelineViewport | null>(null);
+   const navigateTimeline = () => viewportRef.current?.navigate({ releasesFollow: true });
+-  const restoreReady = restoringThreadPosition && rows.length > 0;
++  const selectMinimapItem = (item: TimelineMinimapItem) => {
++    navigateTimeline();
++    void listRef.current?.scrollToIndex({
++      index: item.rowIndex,
++      animated: !window.matchMedia("(prefers-reduced-motion: reduce)").matches,
++      viewOffset: TIMELINE_MINIMAP_TARGET_OFFSET,
++    });
++  };
++  // After a restart only the newest turns are loaded, so a position further back pages in first.
++  const [stopAwaitingRowIn, setStopAwaitingRowIn] = useState<string | null>(null);
++  const awaitingStoredRow =
++    restoringThreadPosition &&
++    rows.length > 0 &&
++    citationRequest === null &&
++    stopAwaitingRowIn !== listIdentityKey &&
++    (syncing || historyControls?.hasMoreHistory === true) &&
++    storedRowMissing(rows, rememberedPosition);
++  const loadTowardStoredRow = useStableCallback(() => historyControls?.onLoadEarlier());
++  const storedRowPageIdle = awaitingStoredRow && !syncing && historyControls?.loading === false;
++  const storedRowFirstId = rows[0]?.id;
++  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- pages server history in until the stored row loads
++  useEffect(() => {
++    if (storedRowPageIdle) loadTowardStoredRow();
++  }, [loadTowardStoredRow, storedRowFirstId, storedRowPageIdle]);
++  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- bounds the wait on the server
++  useEffect(() => {
++    if (!awaitingStoredRow) return;
++    const timer = setTimeout(
++      () => setStopAwaitingRowIn(listIdentityKey),
++      STORED_ROW_LOAD_TIMEOUT_MS,
++    );
++    return () => clearTimeout(timer);
++  }, [awaitingStoredRow, listIdentityKey]);
++  const restoreReady = restoringThreadPosition && rows.length > 0 && !awaitingStoredRow;
+   const reportLeftEnd = useStableCallback(() => onIsAtEndChange(false));
+   const [heldOpeningTarget, setHeldOpeningTarget] = useState<{
+     readonly identity: string;
+@@ -1163,6 +1204,8 @@ const ConversationTimeline = memo(function ConversationTimeline({
+           offsetWithinRow: element.getBoundingClientRect().top - row.getBoundingClientRect().top,
+           scrollOffset: element.scrollTop,
+           atEnd: isAtEnd,
++          anchored: anchorMessageId !== null,
++          lastPromptRowId: minimapItems.at(-1)?.id,
+           disclosures: {
+             runs: paintedExpandedRunIds,
+             workGroups: paintedExpandedWorkGroupIds,
+@@ -1969,6 +2012,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
+                 "messages-timeline-scroll scrollbar-gutter-both h-full min-h-0 overflow-x-hidden overscroll-y-contain [overflow-anchor:none]",
+                 topFadeEnabled && "topbar-scroll-fade",
+                 // Scrolling to an unmeasured row lands a frame late; don't paint the rows it passes.
++                awaitingStoredRow && "invisible",
+                 restoringThreadPosition &&
+                   anchorLastUserMessage &&
+                   restoreRowIndex >= 0 &&
+@@ -1986,13 +2030,12 @@ const ConversationTimeline = memo(function ConversationTimeline({
+                 hasPersistentGutter={minimapHasPersistentGutter}
+                 hitStrip={minimapHitStrip}
+                 stripMap={minimapStripMap}
+-                onSelect={(item) => {
++                onSelect={selectMinimapItem}
++                onSelectLast={(item) => {
++                  const row = rows[item.rowIndex];
++                  if (!onAnchorTurn || row?.kind !== "message") return selectMinimapItem(item);
+                   navigateTimeline();
+-                  void listRef.current?.scrollToIndex({
+-                    index: item.rowIndex,
+-                    animated: !window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+-                    viewOffset: TIMELINE_MINIMAP_TARGET_OFFSET,
+-                  });
++                  onAnchorTurn(row.message.id, item.rowIndex);
+                 }}
+               />
+             ) : null}
+diff --git a/apps/web/src/components/chat/TimelineMinimap.tsx b/apps/web/src/components/chat/TimelineMinimap.tsx
+index 639f8ace3e..c64749380a 100644
+--- a/apps/web/src/components/chat/TimelineMinimap.tsx
++++ b/apps/web/src/components/chat/TimelineMinimap.tsx
+@@ -43,6 +43,7 @@ export function TimelineMinimap({
+   items,
+   stripMap,
+   onSelect,
++  onSelectLast,
+ }: {
+   scrollNode: HTMLElement;
+   hasPersistentGutter: boolean;
+@@ -55,6 +56,8 @@ export function TimelineMinimap({
+   items: ReadonlyArray<TimelineMinimapItem>;
+   stripMap: Map<string, HTMLSpanElement>;
+   onSelect: (item: TimelineMinimapItem) => void;
++  /** Pins the latest prompt to the top, as if it had just been sent. */
++  onSelectLast: (item: TimelineMinimapItem) => void;
+ }) {
+   const gt = useGT();
+   const [activeIndex, setActiveIndex] = useState<number | null>(null);
+@@ -178,11 +181,12 @@ export function TimelineMinimap({
+           }}
+         >
+           <TimelineMinimapNavigationButton
+-            direction="previous"
+-            disabled={previousItem === null}
++            direction="last"
++            disabled={false}
+             interactive={navigationInteractive}
+             onClick={() => {
+-              if (previousItem) onSelect(previousItem);
++              const lastItem = items.at(-1);
++              if (lastItem) onSelectLast(lastItem);
+             }}
+           />
+           <button
+@@ -339,15 +343,15 @@ function TimelineMinimapNavigationButton({
+   interactive,
+   onClick,
+ }: {
+-  direction: "previous" | "next";
++  direction: "last" | "next";
+   disabled: boolean;
+   interactive: boolean;
+   onClick: () => void;
+ }) {
+   const gt = useGT();
+-  const previous = direction === "previous";
+-  const label = previous ? gt`Previous turn` : gt`Next turn`;
+-  const Icon = previous ? ChevronUpIcon : ChevronDownIcon;
++  const last = direction === "last";
++  const label = last ? gt`Last turn` : gt`Next turn`;
++  const Icon = last ? ChevronUpIcon : ChevronDownIcon;
+ 
+   return (
+     <Tooltip>
+@@ -357,7 +361,7 @@ function TimelineMinimapNavigationButton({
+             className={cn(
+               "absolute left-1 z-10 inline-flex -translate-x-1/2 opacity-0 transition-opacity duration-150 hover:opacity-100 focus-within:opacity-100",
+               interactive ? "pointer-events-auto" : "pointer-events-none",
+-              previous ? "bottom-[calc(100%+6px)]" : "top-[calc(100%+6px)]",
++              last ? "bottom-[calc(100%+6px)]" : "top-[calc(100%+6px)]",
+             )}
+           />
+         }
+@@ -373,7 +377,7 @@ function TimelineMinimapNavigationButton({
+           <Icon className="size-4 text-foreground/90" />
+         </Button>
+       </TooltipTrigger>
+-      <TooltipPopup side={previous ? "top" : "bottom"}>{label}</TooltipPopup>
++      <TooltipPopup side={last ? "top" : "bottom"}>{label}</TooltipPopup>
+     </Tooltip>
+   );
+ }
+diff --git a/apps/web/src/components/chat/timelineScrollAnchoring.test.tsx b/apps/web/src/components/chat/timelineScrollAnchoring.test.tsx
+index a0d94a7f4f..df07aad024 100644
+--- a/apps/web/src/components/chat/timelineScrollAnchoring.test.tsx
++++ b/apps/web/src/components/chat/timelineScrollAnchoring.test.tsx
+@@ -1,5 +1,5 @@
+ import { MessageId, RunId } from "@t3tools/contracts";
+-import { describe, expect, it } from "vite-plus/test";
++import { describe, expect, it, vi } from "vite-plus/test";
+ import { observeTimelineRun } from "./timelineScrollAnchoring";
+ 
+ describe("observeTimelineRun", () => {
+@@ -42,3 +42,57 @@ describe("observeTimelineRun", () => {
+     );
+   });
+ });
++
++it("keeps reading positions and open folds across a reload", async () => {
++  const values = new Map<string, string>();
++  vi.stubGlobal("localStorage", {
++    getItem: (key: string) => values.get(key) ?? null,
++    setItem: (key: string, value: string) => void values.set(key, value),
++  });
++  try {
++    vi.resetModules();
++    const before = await import("./timelineScrollAnchoring");
++    before.rememberTimelinePosition(
++      "environment:thread",
++      {
++        rowId: "row-4",
++        offsetWithinRow: 37,
++        scrollOffset: 900,
++        atEnd: false,
++        disclosures: {
++          runs: new Set([RunId.make("run")]),
++          workGroups: new Set(),
++          attempts: new Set(),
++          workGroupState: {
++            scrollPositions: new Map([["group", { entryId: "entry", offset: 5 }]]),
++            expandedEntries: new Set(["entry"]),
++          },
++        },
++      },
++      false,
++    );
++    before.saveTimelinePositions();
++    vi.resetModules();
++    const after = await import("./timelineScrollAnchoring");
++    expect(after.readTimelinePosition("environment:thread")).toMatchObject({
++      rowId: "row-4",
++      offsetWithinRow: 37,
++      atEnd: false,
++      fromStorage: true,
++      disclosures: {
++        runs: new Set(["run"]),
++        workGroupState: {
++          scrollPositions: new Map([["group", { entryId: "entry", offset: 5 }]]),
++          expandedEntries: new Set(["entry"]),
++        },
++      },
++    });
++    values.set("t3code:timeline-positions:v1", "{broken");
++    vi.resetModules();
++    const broken = await import("./timelineScrollAnchoring");
++    expect(broken.readTimelinePosition("environment:thread")).toBeUndefined();
++  } finally {
++    vi.unstubAllGlobals();
++    vi.resetModules();
++  }
++});
+diff --git a/apps/web/src/components/chat/timelineScrollAnchoring.ts b/apps/web/src/components/chat/timelineScrollAnchoring.ts
+index 70f4e63929..c8d0d5170b 100644
+--- a/apps/web/src/components/chat/timelineScrollAnchoring.ts
++++ b/apps/web/src/components/chat/timelineScrollAnchoring.ts
+@@ -96,6 +96,12 @@ export interface RememberedTimelinePosition {
+   readonly offsetWithinRow: number;
+   readonly scrollOffset: number;
+   readonly atEnd: boolean;
++  /** A sent prompt was held near the top, so `atEnd` only means its reply was short. */
++  readonly anchored?: boolean;
++  /** The latest prompt then; a newer one means the end moved on unseen. */
++  readonly lastPromptRowId?: string | undefined;
++  /** Read back after a reload or restart, when the row may not be loaded yet. */
++  readonly fromStorage?: boolean;
+   readonly disclosures?: {
+     readonly runs: ReadonlySet<RunId>;
+     readonly workGroups: ReadonlySet<string>;
+@@ -107,7 +113,104 @@ export interface RememberedTimelinePosition {
+   };
+ }
+ 
+-const rememberedTimelinePositions = new Map<string, RememberedTimelinePosition>();
++const STORAGE_KEY = "t3code:timeline-positions:v1";
++const STORAGE_WRITE_DELAY_MS = 1_000;
++const MAX_REMEMBERED_POSITIONS = 100;
++
++type StoredPosition = readonly [threadKey: string, position: Record<string, unknown>];
++
++function readStoredPositions(): StoredPosition[] {
++  try {
++    const stored: unknown = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "[]");
++    return Array.isArray(stored) ? stored : [];
++  } catch {
++    return [];
++  }
++}
++
++function encodePosition(position: RememberedTimelinePosition): Record<string, unknown> {
++  const { disclosures, fromStorage: _, ...rest } = position;
++  if (!disclosures) return rest;
++  return {
++    ...rest,
++    runs: [...disclosures.runs],
++    workGroups: [...disclosures.workGroups],
++    attempts: [...disclosures.attempts],
++    workGroupScroll: [...disclosures.workGroupState.scrollPositions],
++    workGroupExpanded: [...disclosures.workGroupState.expandedEntries],
++  };
++}
++
++function decodePosition(stored: Record<string, unknown>): RememberedTimelinePosition | null {
++  const { rowId, offsetWithinRow, scrollOffset, atEnd, anchored, lastPromptRowId } = stored;
++  if (
++    typeof rowId !== "string" ||
++    typeof offsetWithinRow !== "number" ||
++    typeof scrollOffset !== "number" ||
++    typeof atEnd !== "boolean"
++  ) {
++    return null;
++  }
++  const list = <T>(value: unknown) => (Array.isArray(value) ? (value as T[]) : []);
++  return {
++    rowId,
++    offsetWithinRow,
++    scrollOffset,
++    atEnd,
++    anchored: anchored === true,
++    lastPromptRowId: typeof lastPromptRowId === "string" ? lastPromptRowId : undefined,
++    fromStorage: true,
++    disclosures: {
++      runs: new Set(list<RunId>(stored.runs)),
++      workGroups: new Set(list<string>(stored.workGroups)),
++      attempts: new Set(list<RunAttemptId>(stored.attempts)),
++      workGroupState: {
++        scrollPositions: new Map(
++          list<[string, { readonly entryId: string; readonly offset: number }]>(
++            stored.workGroupScroll,
++          ),
++        ),
++        expandedEntries: new Set(list<string>(stored.workGroupExpanded)),
++      },
++    },
++  };
++}
++
++function loadStoredPositions() {
++  const positions = new Map<string, RememberedTimelinePosition>();
++  for (const entry of readStoredPositions()) {
++    if (!Array.isArray(entry) || typeof entry[0] !== "string" || !entry[1]) continue;
++    const position = decodePosition(entry[1]);
++    if (position) positions.set(entry[0], position);
++  }
++  return positions;
++}
++
++const rememberedTimelinePositions = loadStoredPositions();
++const unsavedThreadKeys = new Set<string>();
++let saveTimer: ReturnType<typeof setTimeout> | null = null;
++
++/** Writes only the threads this window moved, so another tab's positions survive. */
++export function saveTimelinePositions() {
++  if (saveTimer !== null) clearTimeout(saveTimer);
++  saveTimer = null;
++  if (unsavedThreadKeys.size === 0) return;
++  const stored = new Map(readStoredPositions());
++  for (const threadKey of unsavedThreadKeys) {
++    const position = rememberedTimelinePositions.get(threadKey);
++    if (!position) continue;
++    stored.delete(threadKey);
++    stored.set(threadKey, encodePosition(position));
++  }
++  unsavedThreadKeys.clear();
++  try {
++    localStorage.setItem(STORAGE_KEY, JSON.stringify([...stored].slice(-MAX_REMEMBERED_POSITIONS)));
++  } catch {
++    // Full or blocked storage only costs the position after a restart.
++  }
++}
++
++if (typeof window !== "undefined") window.addEventListener("pagehide", saveTimelinePositions);
+ 
+ export function readTimelinePosition(threadKey: string) {
+   return rememberedTimelinePositions.get(threadKey);
+@@ -123,8 +226,10 @@ export function rememberTimelinePosition(
+     ...position,
+     atEnd: liveFollowEnabled || position.atEnd,
+   });
+-  if (rememberedTimelinePositions.size > 100) {
++  if (rememberedTimelinePositions.size > MAX_REMEMBERED_POSITIONS) {
+     const oldest = rememberedTimelinePositions.keys().next().value;
+     if (oldest !== undefined) rememberedTimelinePositions.delete(oldest);
+   }
++  unsavedThreadKeys.add(threadKey);
++  saveTimer ??= setTimeout(saveTimelinePositions, STORAGE_WRITE_DELAY_MS);
+ }
+diff --git a/apps/web/src/components/chat/useTimelineFollow.ts b/apps/web/src/components/chat/useTimelineFollow.ts
+index 5227c12537..40b430457f 100644
+--- a/apps/web/src/components/chat/useTimelineFollow.ts
++++ b/apps/web/src/components/chat/useTimelineFollow.ts
+@@ -509,7 +509,7 @@ export function useTimelineFollow(input: TimelineFollowInput) {
+             index: anchorIndex,
+             animated: !window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+             viewPosition: 0,
+-            viewOffset: CHAT_LIST_ANCHOR_OFFSET,
++            viewOffset: CHAT_TIMELINE_ANCHOR_OFFSET,
+           })
+           .then(() => {
+             releaseHold();
+@@ -620,6 +620,17 @@ export function useTimelineFollow(input: TimelineFollowInput) {
+     setTimelineAnchor({ threadKey, messageId });
+   };
+ 
++  /** Anchors a prompt the timeline already shows, wherever the reader scrolled to. */
++  const anchorShownTurn = (messageId: MessageId, rowIndex: number) => {
++    if (activeThreadKey === null) return;
++    const alreadyAnchored = timelineAnchorMessageId === messageId;
++    stopAnchorPositioning(visitScroll());
++    anchorNewTurn(activeThreadKey, messageId);
++    // An unchanged anchor keeps its end space, so the list never reports it ready again.
++    if (alreadyAnchored) onTimelineAnchorReady(messageId, rowIndex);
++  };
++  const anchorShownTurnStable = useStableCallback(anchorShownTurn);
++
+   return {
+     showScrollToBottom,
+     timelineLiveFollowEnabled,
+@@ -632,6 +643,7 @@ export function useTimelineFollow(input: TimelineFollowInput) {
+     onTimelineFooterGrowStable,
+     onIsAtEndChangeStable,
+     anchorNewTurn,
++    anchorShownTurnStable,
+     attachTimelineViewport,
+     attachComposerOverlay: followStore.attachComposerOverlay,
+   };
+diff --git a/apps/web/src/components/chat/useTimelinePositionRestore.ts b/apps/web/src/components/chat/useTimelinePositionRestore.ts
+index 2f88841b63..4154f0ee0c 100644
+--- a/apps/web/src/components/chat/useTimelinePositionRestore.ts
++++ b/apps/web/src/components/chat/useTimelinePositionRestore.ts
+@@ -76,6 +76,29 @@ function rowTargetOffset(
+ export const lastUserMessageRowIndex = (rows: ReadonlyArray<MessagesTimelineRow>) =>
+   rows.findLastIndex((row) => row.kind === "message" && row.message.role === "user");
+ 
++/**
++ * Whether a thread opens at its latest prompt: one still held near the top, or
++ * (when enabled) one the reader has not been past. A reader who went to the end stays there.
++ */
++export function opensAtLastPrompt(
++  rows: ReadonlyArray<MessagesTimelineRow>,
++  position: RememberedTimelinePosition | undefined,
++  enabled: boolean,
++): boolean {
++  if (position?.atEnd === false) return false;
++  if (position?.anchored) return true;
++  return enabled && rows[lastUserMessageRowIndex(rows)]?.id !== (position?.lastPromptRowId ?? null);
++}
++
++/** The stored reading position's row is not among the loaded rows. */
++export const storedRowMissing = (
++  rows: ReadonlyArray<MessagesTimelineRow>,
++  position: RememberedTimelinePosition | undefined,
++) =>
++  position?.fromStorage === true &&
++  position.atEnd === false &&
++  !rows.some((row) => row.id === position.rowId);
++
+ /**
+  * Where a thread opens: the remembered reading position, else (when enabled)
+  * the last user message at the top, else the end.
+@@ -85,14 +108,16 @@ export function resolveTimelineOpeningTarget(
+   position: RememberedTimelinePosition | undefined,
+   anchorLastUserMessage: boolean,
+ ): { readonly index: number; readonly rowId: string; readonly offsetWithinRow: number } | null {
+-  if (position?.atEnd === false) {
++  const rowMissing = storedRowMissing(rows, position);
++  if (position?.atEnd === false && !rowMissing) {
+     return {
+       index: rows.findIndex((row) => row.id === position.rowId),
+       rowId: position.rowId,
+       offsetWithinRow: position.offsetWithinRow,
+     };
+   }
+-  const index = anchorLastUserMessage ? lastUserMessageRowIndex(rows) : -1;
++  // A stored offset means nothing against a differently loaded list.
++  const index = anchorLastUserMessage || rowMissing ? lastUserMessageRowIndex(rows) : -1;
+   const row = rows[index];
+   return row ? { index, rowId: row.id, offsetWithinRow: -CHAT_LIST_ANCHOR_OFFSET } : null;
+ }

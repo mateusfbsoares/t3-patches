@@ -7,8 +7,10 @@ Keeps your latest prompt anchored near the top of the viewport with the assistan
 - **Stays put when the reply finishes** so long responses start at the top rather than scrolling to the bottom.
 - **Stays put when tool calls fold away.** That can bring the end into view by itself, which used to turn following back on.
 - **Jump to latest** appears as soon as the reply overflows below the viewport, and manual scrolling always takes over immediately.
+- **Last turn button:** the up arrow above the minimap pins your latest prompt to the top again, as if you had just sent it. It replaces *Previous turn*. To step back one turn at a time, click a minimap strip or bind `thread.previousTurn`.
+- **Exact position after a reload or restart:** a thread reopens where you left it, folds included, loading older turns if needed. If you were at the end, it stays at the end. Positions of the last 100 threads are kept in the app's local storage (row ids and offsets, no message text). If the row can't be loaded within 3 seconds, the thread opens at your last prompt.
 
-Pair with **Settings → Opening threads → Open threads at your last message**. The anchor does not survive a window reload (each frontend rebuild causes one) or a thread switch, and without that setting the thread can then open at the bottom.
+**Settings → Opening threads → Open threads at your last message** still decides where a thread opens when there is no saved position, or when a new prompt arrived while you were away.
 
 Run `./install.sh anchor-prompt-on-reply` from the repository root, then [activate the frontend](../../../README.md#activate-once).
 
