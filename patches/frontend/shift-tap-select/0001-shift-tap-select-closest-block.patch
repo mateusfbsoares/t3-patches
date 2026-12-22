@@ -18,7 +18,7 @@ index 274de57d7d9..2bd059ea1ac 100644
                  ref={minimapRef}
 diff --git a/apps/web/src/components/chat/ShiftTapSelect.browser.test.tsx b/apps/web/src/components/chat/ShiftTapSelect.browser.test.tsx
 new file mode 100644
-index 00000000000..0fc2d45b276
+index 00000000000..610e31a91d7
 --- /dev/null
 +++ b/apps/web/src/components/chat/ShiftTapSelect.browser.test.tsx
 @@ -0,0 +1,64 @@
@@ -63,7 +63,7 @@ index 00000000000..0fc2d45b276
 +  );
 +}
 +
-+it("toggles selection of the closest block on Shift tap and ignores Shift chords", async () => {
++it("selects the closest block on Shift tap, clears on Alt tap, and ignores chords", async () => {
 +  await using _rendered = await render(<Harness />);
 +  const para = document.getElementById("para-1")!;
 +  const bullet2 = document.getElementById("bullet-2")!;
@@ -73,25 +73,25 @@ index 00000000000..0fc2d45b276
 +  await userEvent.keyboard("{Shift}");
 +  expect(window.getSelection()?.toString().trim()).toBe("Second bullet point");
 +
-+  // Tap Shift again -> unselects.
++  // Tap Shift over another block while something is selected -> switches selection to the new block.
++  movePointerTo(para);
 +  await userEvent.keyboard("{Shift}");
++  expect(window.getSelection()?.toString().trim()).toBe("First paragraph of the reply.");
++
++  // Tap Alt -> unselects.
++  await userEvent.keyboard("{Alt}");
 +  expect(window.getSelection()?.isCollapsed ?? true).toBe(true);
 +
 +  // Shift + A chord must not select.
-+  movePointerTo(para);
 +  await userEvent.keyboard("{Shift>}a{/Shift}");
 +  expect(window.getSelection()?.isCollapsed ?? true).toBe(true);
-+
-+  // Clean Shift tap over the paragraph -> selects the paragraph.
-+  await userEvent.keyboard("{Shift}");
-+  expect(window.getSelection()?.toString().trim()).toBe("First paragraph of the reply.");
 +});
 diff --git a/apps/web/src/components/chat/ShiftTapSelect.tsx b/apps/web/src/components/chat/ShiftTapSelect.tsx
 new file mode 100644
-index 00000000000..4e4e22c95a1
+index 00000000000..86a945bc48e
 --- /dev/null
 +++ b/apps/web/src/components/chat/ShiftTapSelect.tsx
-@@ -0,0 +1,118 @@
+@@ -0,0 +1,120 @@
 +import { use, useEffect } from "react";
 +
 +import { useOwnerWindow } from "~/lib/ownerWindow";
@@ -102,89 +102,91 @@ index 00000000000..4e4e22c95a1
 +  type Point,
 +} from "./shiftTapSelect.logic";
 +
-+const MAX_SHIFT_TAP_MS = 450;
++const MAX_TAP_MS = 450;
 +
 +/**
-+ * Tapping Shift alone toggles thread text selection: if text in this thread is selected, unselect
-+ * it; otherwise select the line, paragraph, or bullet point closest to the mouse pointer.
++ * Tapping Shift alone selects the line, paragraph, or bullet point closest to the mouse pointer in
++ * this thread. Tapping Alt alone clears the current thread selection.
 + */
 +export function ShiftTapSelect({ viewport }: { readonly viewport: HTMLElement | null }) {
 +  const backgroundThread = use(BackgroundThreadContext);
 +  const hiddenThread = use(HiddenThreadContext);
 +  const ownerWindow = useOwnerWindow();
 +
-+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to window pointer and keyboard events for Shift-tap selection
++  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to window pointer and keyboard events for Shift/Alt tap selection
 +  useEffect(() => {
 +    if (!viewport || backgroundThread || hiddenThread) return;
 +    const doc = viewport.ownerDocument;
 +    let pointer: Point | null = null;
-+    let shiftDownAt: number | null = null;
-+    let shiftDirty = false;
++    let tapKey: "Shift" | "Alt" | null = null;
++    let tapDownAt: number | null = null;
++    let tapDirty = false;
 +
 +    const onPointerMove = (event: PointerEvent) => {
 +      pointer = { x: event.clientX, y: event.clientY };
 +    };
 +
 +    const onPointerDown = () => {
-+      if (shiftDownAt !== null) shiftDirty = true;
++      if (tapDownAt !== null) tapDirty = true;
 +    };
 +
 +    const onWheel = () => {
-+      if (shiftDownAt !== null) shiftDirty = true;
++      if (tapDownAt !== null) tapDirty = true;
 +    };
 +
 +    const onBlur = () => {
-+      shiftDownAt = null;
-+      shiftDirty = false;
++      tapKey = null;
++      tapDownAt = null;
++      tapDirty = false;
 +    };
 +
 +    const onKeyDown = (event: KeyboardEvent) => {
-+      if (event.key === "Shift") {
-+        if (
-+          !event.repeat &&
-+          !event.ctrlKey &&
-+          !event.metaKey &&
-+          !event.altKey &&
-+          !event.isComposing
-+        ) {
-+          shiftDownAt = performance.now();
-+          shiftDirty = false;
++      if (event.key === "Shift" || event.key === "Alt") {
++        const otherModifiers =
++          event.ctrlKey || event.metaKey || (event.key === "Shift" ? event.altKey : event.shiftKey);
++        if (!event.repeat && !otherModifiers && !event.isComposing && tapKey === null) {
++          tapKey = event.key;
++          tapDownAt = performance.now();
++          tapDirty = false;
 +        } else {
-+          shiftDirty = true;
++          tapDirty = true;
 +        }
 +        return;
 +      }
-+      if (shiftDownAt !== null) shiftDirty = true;
++      if (tapDownAt !== null) tapDirty = true;
 +    };
 +
 +    const onKeyUp = (event: KeyboardEvent) => {
-+      if (event.key !== "Shift" || shiftDownAt === null) return;
-+      const elapsed = performance.now() - shiftDownAt;
-+      const clean =
-+        !shiftDirty &&
-+        elapsed <= MAX_SHIFT_TAP_MS &&
-+        !event.ctrlKey &&
-+        !event.metaKey &&
-+        !event.altKey &&
-+        !event.isComposing;
-+      shiftDownAt = null;
-+      shiftDirty = false;
++      if (tapKey === null || event.key !== tapKey || tapDownAt === null) return;
++      const key = tapKey;
++      const elapsed = performance.now() - tapDownAt;
++      const otherModifiers =
++        event.ctrlKey || event.metaKey || (key === "Shift" ? event.altKey : event.shiftKey);
++      const clean = !tapDirty && elapsed <= MAX_TAP_MS && !otherModifiers && !event.isComposing;
++      tapKey = null;
++      tapDownAt = null;
++      tapDirty = false;
 +      if (!clean) return;
 +      if (hasEditableInputSelection(doc)) return;
 +
 +      const selection = doc.getSelection();
-+      if (selection && !selection.isCollapsed && selection.toString().trim().length > 0) {
-+        const anchorInViewport =
-+          selection.anchorNode !== null && viewport.contains(selection.anchorNode);
-+        const focusInViewport =
-+          selection.focusNode !== null && viewport.contains(selection.focusNode);
-+        if (anchorInViewport || focusInViewport) {
-+          selection.removeAllRanges();
++      if (!selection) return;
++
++      if (key === "Alt") {
++        if (!selection.isCollapsed && selection.toString().trim().length > 0) {
++          const anchorInViewport =
++            selection.anchorNode !== null && viewport.contains(selection.anchorNode);
++          const focusInViewport =
++            selection.focusNode !== null && viewport.contains(selection.focusNode);
++          if (anchorInViewport || focusInViewport) {
++            event.preventDefault();
++            selection.removeAllRanges();
++          }
 +        }
 +        return;
 +      }
 +
-+      if (!pointer || !selection) return;
++      if (!pointer) return;
 +      const range = findClosestBlockRange(viewport, pointer);
 +      if (!range) return;
 +      selection.removeAllRanges();
