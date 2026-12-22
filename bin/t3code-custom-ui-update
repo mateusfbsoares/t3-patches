@@ -137,7 +137,8 @@ cd "$SRC"
 
 # The app watches $OUT and reloads on change. Write index.html last so a reload
 # never sees an index pointing at assets that are not there yet.
-rsync -a --delete --exclude /index.html apps/web/dist/ "$OUT/"
+# thread-summaries.json belongs to services/thread-summaries.
+rsync -a --delete --exclude /index.html --exclude /thread-summaries.json apps/web/dist/ "$OUT/"
 cp apps/web/dist/index.html "$OUT/index.html.tmp"
 mv -f "$OUT/index.html.tmp" "$OUT/index.html"
 

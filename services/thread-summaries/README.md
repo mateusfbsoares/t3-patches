@@ -1,0 +1,44 @@
+# Thread Summaries
+
+A small local service that writes the two generated lines [Thread Snippet](../../patches/frontend/thread-snippet) shows under each thread title:
+
+- **Subtitle:** the current step or latest topic, in a few words.
+- **Description:** one sentence on what is being done, was just done, or how the thread ended.
+
+It never touches the title. Without this service, rows show the start of the latest message instead.
+
+**This one uses AI.** Each time you send a prompt, an answer ends or a thread is settled, it sends the thread's title, its last four prompts and the latest answer, all shortened, to the provider you choose, through that provider's own command-line tool and your existing login. That applies to every thread, including ones that ran on another provider. Nothing else in this repository calls a model.
+
+## Use
+
+Needs Linux with systemd, Python 3 and a signed-in `claude` or `codex` command.
+
+```bash
+./thread-summaries --dry-run   # list the threads it would write, without calling a model
+./install.sh                   # start it, now and at every login
+./uninstall.sh                 # stop it and delete what it wrote
+```
+
+The first run fills in existing threads, open ones first. To see it working, run `journalctl --user -fu t3code-thread-summaries.service`. The log has thread ids and costs, never their text.
+
+## Choose the model
+
+The default is Claude Haiku 5.5 at low effort. In a first run of 24 threads it averaged about $0.0008 per update at API prices; on a subscription it counts toward your plan's limits instead. To change it, create `~/.config/t3code-thread-summaries/config.json`:
+
+```json
+{ "provider": "claude", "model": "claude-opus-5-5", "effort": "low" }
+```
+
+```json
+{ "provider": "codex", "model": "gpt-6.2-sol", "effort": "low" }
+```
+
+The change applies from the next update. In one small test, Opus 5.5 cost about 30 times as much as Haiku 5.5, and Codex read about 22,000 tokens per update, most of it its own and your global instructions. `settledBackfill` (default 300) is how many of the latest settled threads get their first summary.
+
+## How it works
+
+1. Every two seconds it reads T3 Code's local database, read-only.
+2. When a thread's last prompt, last finished answer or settled state changed, it asks the model for both lines. The model gets no tools, and its session is not saved.
+3. It writes `thread-summaries.json` into the custom frontend folder, readable only by you. The sidebar reads that file every three seconds while visible. No port is opened.
+
+If a call fails, for example at a usage limit, the old lines stay and it tries again after 1, 5, 15 and then 60 minutes. Only threads of this computer's T3 Code get summaries, and only in the desktop app; other connected machines and the phone do not show them. A T3 Code update that changes its database can stop the service from working until it is adapted.

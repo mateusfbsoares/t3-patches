@@ -1,12 +1,12 @@
 diff --git a/apps/web/src/components/sidebar/SidebarThreadRow.tsx b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
-index d00f9ef567..a35fefed12 100644
+index d00f9ef567..d3773418ac 100644
 --- a/apps/web/src/components/sidebar/SidebarThreadRow.tsx
 +++ b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
 @@ -173,6 +173,7 @@ import { ActivityShimmerOverlay } from "../chat/TimelineRowParts";
  import { observeVisibleAnimation } from "~/lib/visibleAnimation";
  import { useThreadHasUnsentDraft } from "../../composerDraftStore";
  import { useThreadIntentPrefetch } from "./useThreadIntentPrefetch";
-+import { useThreadSnippet } from "./threadSnippetStore";
++import { useThreadLines } from "./threadSummaryStore";
  
  // The fields thread rows show. Provider status pushes refresh `checkedAt`,
  // status and auth on every provider; leaving those out keeps each
@@ -14,7 +14,7 @@ index d00f9ef567..a35fefed12 100644
    branchMismatch,
    terminalStatus,
    terminalProcessCount,
-+  snippetText,
++  lines,
  }: {
    thread: SidebarThreadSummary;
    project: ProjectFaviconProject | null;
@@ -22,68 +22,149 @@ index d00f9ef567..a35fefed12 100644
    } | null;
    terminalStatus: TerminalStatusIndicator | null;
    terminalProcessCount: number;
-+  snippetText: string | null;
++  lines: ReturnType<typeof useThreadLines>;
  }) {
    const driverKind = providerEntry?.driverKind ?? null;
    const worktreePath = thread.worktreePath?.trim();
-@@ -376,6 +379,15 @@ function SidebarThreadTooltip({
+@@ -376,6 +379,25 @@ function SidebarThreadTooltip({
            ) : null
          }
        >
-+        {snippetText ? (
++        {lines.subtitle ? (
 +          <div
-+            data-testid="sidebar-hover-snippet"
-+            className="line-clamp-2 text-xs text-muted-foreground"
-+            dir={textDirection(snippetText) ?? "auto"}
++            data-testid="sidebar-hover-subtitle"
++            className="text-xs font-medium"
++            dir={textDirection(lines.subtitle) ?? "auto"}
 +          >
-+            {snippetText}
++            {lines.subtitle}
 +          </div>
 +        ) : null}
++        {lines.description ? (
++          <div
++            data-testid="sidebar-hover-description"
++            className="line-clamp-4 text-xs text-muted-foreground"
++            dir={textDirection(lines.description) ?? "auto"}
++          >
++            {lines.description}
++          </div>
++        ) : null}
++        <ThreadStateTime thread={thread} />
          {projectDisplayName ? (
            <div className="flex min-w-0 items-center gap-2">
              {project ? (
-@@ -1153,6 +1165,19 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -844,6 +866,68 @@ export function resolveSidebarThreadStatus(
+   return { status, topStatus, isWoke, isUnread };
+ }
+ 
++/** How long a thread has been working, waiting, snoozed or settled. Nothing for an idle one. */
++export function ThreadStateTime({ thread }: { thread: SidebarThreadSummary }) {
++  const nowMinute = useNowMinute();
++  if (thread.settledOverride === "settled") {
++    return (
++      <span className="inline-flex shrink-0 items-center gap-1 text-muted-foreground tabular-nums">
++        <CheckIcon aria-hidden className="size-3 shrink-0" />
++        <T>
++          Settled for{" "}
++          <Var>
++            <RelativeTimeLabel timestamp={resolveSettledThreadTimestamp(thread)} />
++          </Var>
++        </T>
++      </span>
++    );
++  }
++  if (
++    thread.snoozedUntil != null &&
++    Date.parse(thread.snoozedUntil) > Date.parse(`${nowMinute}:00.000Z`)
++  ) {
++    return (
++      <span className="inline-flex shrink-0 items-center gap-1 text-info-foreground tabular-nums">
++        <AlarmClockIcon aria-hidden className="size-3 shrink-0" />
++        <T>
++          Snoozed for{" "}
++          <Var>
++            <RelativeTimeLabel timestamp={thread.snoozedAt ?? null} />
++          </Var>
++          ,{" "}
++          <Var>
++            <SnoozeWakeLabel snoozedUntil={thread.snoozedUntil} />
++          </Var>{" "}
++          left
++        </T>
++      </span>
++    );
++  }
++  const status = resolveThreadListRowStatus(thread);
++  const waiting = status === "waiting";
++  const startedAt = waiting
++    ? (thread.latestRun?.completedAt ?? null)
++    : status === "preparing" || status === "working"
++      ? resolveWorkingStartedAt(thread)
++      : null;
++  if (startedAt === null) return null;
++  const duration = <WorkingDuration environmentId={thread.environmentId} startedAt={startedAt} />;
++  return (
++    <span className="inline-flex shrink-0 items-center gap-1 text-info-foreground">
++      <ClockIcon aria-hidden className="size-3 shrink-0" />
++      {waiting ? (
++        <T>
++          Waiting for <Var>{duration}</Var>
++        </T>
++      ) : (
++        <T>
++          Working for <Var>{duration}</Var>
++        </T>
++      )}
++    </span>
++  );
++}
++
+ export function ThreadTopStatusLabel(props: {
+   topStatus: NonNullable<ReturnType<typeof resolveSidebarThreadStatus>["topStatus"]>;
+   status: ThreadListStatus;
+@@ -1153,6 +1237,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
      ? getTriggerDisplayModelName(selectedModel, providerEntry?.driverKind)
      : formatModelSlugName(thread.modelSelection.model);
  
-+  const threadSnippet = useThreadSnippet({
-+    environmentId: thread.environmentId,
-+    threadId: thread.id,
-+    updatedAt: thread.updatedAt,
-+    enabled: !props.preview && (thread.itemCount > 0 || thread.visibleItemCount > 0),
-+  });
-+  const threadSnippetText =
-+    threadSnippet === null
-+      ? null
-+      : threadSnippet.role === "user"
-+        ? gt`You: ${{ text: threadSnippet.text }}`
-+        : threadSnippet.text;
++  const lines = useThreadLines(thread, props.preview);
 +
    const projectIconFallbacks = props.projectIconFallbacks ?? [];
    const detailsTooltip = (
      <SidebarThreadTooltip
-@@ -1170,6 +1195,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -1170,6 +1256,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
        branchMismatch={branchMismatch}
        terminalStatus={terminalStatus}
        terminalProcessCount={terminalProcessCount}
-+      snippetText={threadSnippetText}
++      lines={lines}
      />
    );
  
-@@ -1855,17 +1881,29 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -1855,36 +1942,58 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
        {renderLine("bottom", tokensFor("bottom"))}
      </div>
    );
-+  const threadSnippetLine =
-+    threadSnippetText !== null ? (
-+      <p
-+        data-testid="sidebar-thread-snippet"
-+        className="mt-0.5 h-4 truncate text-xs leading-4 text-sidebar-muted-foreground/75"
-+        dir={textDirection(threadSnippetText) ?? "auto"}
-+      >
-+        {threadSnippetText}
-+      </p>
-+    ) : null;
++  const threadLines = (
++    <>
++      {lines.subtitle ? (
++        <p
++          data-testid="sidebar-thread-subtitle"
++          className="mt-0.5 h-4 truncate text-xs leading-4 text-secondary-label"
++          dir={textDirection(lines.subtitle) ?? "auto"}
++        >
++          {lines.subtitle}
++        </p>
++      ) : null}
++      {lines.description ? (
++        <p
++          data-testid="sidebar-thread-description"
++          className="mt-0.5 h-4 truncate text-xs leading-4 text-sidebar-muted-foreground/75"
++          dir={textDirection(lines.description) ?? "auto"}
++        >
++          {lines.description}
++        </p>
++      ) : null}
++    </>
++  );
++  const threadLinesHeight = (lines.subtitle ? 1.125 : 0) + (lines.description ? 1.125 : 0);
    const titleLineItems = renderLine("middle", tokensFor("middle"));
    // Matches the rendered height so content-visibility reserves the right space before a row paints.
    // A growing title is hinted at one line: a card that has not painted yet can be one line short.
@@ -101,52 +182,100 @@ index d00f9ef567..a35fefed12 100644
 +      bottomFolds,
 +      titleLine,
 +      reservesWrappedTitle: titleWraps && !titleGrows,
-+    }) + (threadSnippetLine !== null ? 1.125 : 0)
++    }) + threadLinesHeight
 +  }rem`;
    const shows = (id: SidebarRowItemId) => !props.layout.hidden.some((token) => token.id === id);
  
    if (variant !== "card") {
-@@ -2156,6 +2194,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+     const outline = variant === "outline";
+     const multiline = variant === "folder-multiline" || outline;
+     const inFolder = variant === "folder" || multiline;
++    const stacked = multiline || threadLinesHeight > 0;
+     // content-visibility clips a box's contents to that box, and an outline row's connector crosses
+     // the 1px gap above the row. So an outline row skips its surface, not the whole item. The hint
+     // sizes the content box, so the surface's hint leaves out its own block padding.
+-    const skipOffscreenClassName = cn(
+-      "[content-visibility:auto]",
+-      metaLine !== null && multiline
+-        ? outline
+-          ? "[contain-intrinsic-size:auto_--spacing(10.5)]"
+-          : "[contain-intrinsic-size:auto_--spacing(13.5)]"
+-        : outline
+-          ? "[contain-intrinsic-size:auto_--spacing(6)]"
+-          : "[contain-intrinsic-size:auto_--spacing(9)]",
+-    );
++    const baseHeight =
++      metaLine !== null && multiline ? (outline ? 2.625 : 3.375) : outline ? 1.5 : 2.25;
++    const skipOffscreenClassName = "[content-visibility:auto]";
++    const skipOffscreenStyle = {
++      containIntrinsicSize: `auto ${baseHeight + threadLinesHeight}rem`,
++    };
+     // Outline rows show no time, so the hover controls take their own room instead of covering
+     // the traits at the end of the line.
+     const controlsTakeRoom = outline && "group-any-hover/sidebar-row:static";
+@@ -1899,6 +2008,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+         data-sidebar-section={props.section}
+         {...sortableRootProps}
+         {...(fileDropHandlers ?? {})}
++        style={
++          outline ? sortableRootProps.style : { ...sortableRootProps.style, ...skipOffscreenStyle }
++        }
+         className={cn(
+           "list-none",
+           !outline && skipOffscreenClassName,
+@@ -1959,12 +2071,13 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+               className={cn(
+                 rowSurfaceClassName,
+                 outline && skipOffscreenClassName,
+-                multiline
++                stacked
+                   ? "flex flex-col justify-center px-2.5 py-1.5"
+                   : "flex h-9 items-center gap-2.5 px-2.5",
+                 // Lines titles up with the folder name, past its chevron and icon.
+                 outline ? "ps-3" : inFolder && "ps-9",
+               )}
++              style={outline ? skipOffscreenStyle : undefined}
+               onClick={handleClick}
+               onPointerEnter={intentPrefetch.onPointerEnter}
+               onPointerLeave={intentPrefetch.onPointerLeave}
+@@ -1976,7 +2089,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+           }
+         >
+           {/* `contents` keeps one-line rows a single flex row. */}
+-          <div className={multiline ? "flex h-6 min-w-0 items-center gap-2.5" : "contents"}>
++          <div className={stacked ? "flex h-6 min-w-0 items-center gap-2.5" : "contents"}>
+             {inFolder || !shows("projectIcon") ? null : (
+               <span
+                 className={cn(
+@@ -2156,6 +2269,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
              )}
              {props.sweepAction !== null ? dragDestination : null}
            </div>
-+          {multiline ? threadSnippetLine : null}
++          {threadLines}
            {multiline ? metaLine : null}
          </ThreadHoverCardTrigger>
        </li>
-@@ -2345,6 +2384,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -2345,6 +2459,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                {titleLineItems}
              </div>
            )}
-+          {threadSnippetLine}
++          {threadLines}
            {metaLine}
          </div>
        </ThreadHoverCardTrigger>
-@@ -2457,6 +2497,19 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
+@@ -2457,6 +2572,7 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
      },
      addFolders: () => {},
    });
-+  const gt = useGT();
-+  const searchSnippet = useThreadSnippet({
-+    environmentId: thread.environmentId,
-+    threadId: thread.id,
-+    updatedAt: thread.updatedAt,
-+    enabled: thread.itemCount > 0 || thread.visibleItemCount > 0,
-+  });
-+  const searchSnippetText =
-+    searchSnippet === null
-+      ? null
-+      : searchSnippet.role === "user"
-+        ? gt`You: ${{ text: searchSnippet.text }}`
-+        : searchSnippet.text;
++  const lines = useThreadLines(thread);
    return (
      <li
        ref={props.scrollIntoView ? scrollHighlightedResultIntoView : undefined}
-@@ -2481,6 +2534,7 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
+@@ -2481,6 +2597,7 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
              branchMismatch={branchMismatch}
              terminalStatus={terminalStatus}
              terminalProcessCount={runningTerminalIds.length}
-+            snippetText={searchSnippetText}
++            lines={lines}
            />
          }
          render={
@@ -486,4 +615,186 @@ index 0000000000..aae78959e0
 +  }, [key, input.environmentId, input.threadId, input.updatedAt, input.enabled]);
 +
 +  return cached;
++}
+diff --git a/apps/web/src/components/sidebar/threadSummaryStore.test.ts b/apps/web/src/components/sidebar/threadSummaryStore.test.ts
+new file mode 100644
+index 0000000000..eae6e75f00
+--- /dev/null
++++ b/apps/web/src/components/sidebar/threadSummaryStore.test.ts
+@@ -0,0 +1,25 @@
++import { describe, expect, it } from "vite-plus/test";
++
++import { parseThreadSummaries } from "./threadSummaryStore";
++
++const file = (threads: unknown) => JSON.stringify({ version: 1, environmentId: "env", threads });
++
++describe("parseThreadSummaries", () => {
++  it("keys summaries by environment and keeps unchanged ones identical", () => {
++    const first = parseThreadSummaries(
++      file({ a: { subtitle: "A", description: "One" }, b: { subtitle: "B", description: "Two" } }),
++      new Map(),
++    );
++    const second = parseThreadSummaries(
++      file({ a: { subtitle: "A", description: "One" }, b: { subtitle: "B2", description: "Two" } }),
++      first ?? new Map(),
++    );
++    expect(second?.get("env:a")).toBe(first?.get("env:a"));
++    expect(second?.get("env:b")).toEqual({ subtitle: "B2", description: "Two" });
++  });
++
++  it("rejects a page served instead of the file and skips malformed entries", () => {
++    expect(parseThreadSummaries("<!doctype html>", new Map())).toBeNull();
++    expect(parseThreadSummaries(file({ a: { subtitle: 1 } }), new Map())?.size).toBe(0);
++  });
++});
+diff --git a/apps/web/src/components/sidebar/threadSummaryStore.ts b/apps/web/src/components/sidebar/threadSummaryStore.ts
+new file mode 100644
+index 0000000000..7bd880f154
+--- /dev/null
++++ b/apps/web/src/components/sidebar/threadSummaryStore.ts
+@@ -0,0 +1,145 @@
++import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
++import { useGT } from "gt-react";
++import { useSyncExternalStore } from "react";
++
++import { useThreadSnippet } from "./threadSnippetStore";
++
++const POLL_MS = 3_000;
++const MISSING_POLL_MS = 60_000;
++
++export interface ThreadSummary {
++  readonly subtitle: string;
++  readonly description: string;
++}
++
++function isSummary(value: unknown): value is ThreadSummary {
++  return (
++    typeof value === "object" &&
++    value !== null &&
++    "subtitle" in value &&
++    typeof value.subtitle === "string" &&
++    "description" in value &&
++    typeof value.description === "string"
++  );
++}
++
++/** Reads the file the thread-summaries service writes, keeping unchanged entries identical. */
++export function parseThreadSummaries(
++  text: string,
++  previous: ReadonlyMap<string, ThreadSummary>,
++): ReadonlyMap<string, ThreadSummary> | null {
++  let file: unknown;
++  try {
++    file = JSON.parse(text);
++  } catch {
++    return null;
++  }
++  if (
++    typeof file !== "object" ||
++    file === null ||
++    !("environmentId" in file) ||
++    !("threads" in file) ||
++    typeof file.threads !== "object" ||
++    file.threads === null
++  ) {
++    return null;
++  }
++  const next = new Map<string, ThreadSummary>();
++  for (const [threadId, value] of Object.entries(file.threads)) {
++    if (!isSummary(value)) continue;
++    const key = `${String(file.environmentId)}:${threadId}`;
++    const old = previous.get(key);
++    next.set(
++      key,
++      old?.subtitle === value.subtitle && old.description === value.description
++        ? old
++        : { subtitle: value.subtitle, description: value.description },
++    );
++  }
++  return next;
++}
++
++let summaries: ReadonlyMap<string, ThreadSummary> = new Map();
++let loadedText = "";
++let timer: ReturnType<typeof setTimeout> | undefined;
++let loading = false;
++const listeners = new Set<() => void>();
++
++async function load() {
++  clearTimeout(timer);
++  timer = undefined;
++  if (loading || document.hidden) return;
++  loading = true;
++  let delay = MISSING_POLL_MS;
++  try {
++    const response = await fetch("/thread-summaries.json", { cache: "no-store" });
++    const text = response.ok ? await response.text() : "";
++    if (text !== "" && text === loadedText) {
++      delay = POLL_MS;
++    } else {
++      const next = parseThreadSummaries(text, summaries);
++      if (next !== null) {
++        delay = POLL_MS;
++        loadedText = text;
++        summaries = next;
++        for (const listener of listeners) listener();
++      }
++    }
++  } catch {
++    // The service is optional: rows fall back to the latest message.
++  }
++  loading = false;
++  if (listeners.size > 0) timer = setTimeout(() => void load(), delay);
++}
++
++const loadWhenVisible = () => void load();
++
++function subscribe(listener: () => void) {
++  if (listeners.size === 0) {
++    document.addEventListener("visibilitychange", loadWhenVisible);
++    void load();
++  }
++  listeners.add(listener);
++  return () => {
++    listeners.delete(listener);
++    if (listeners.size > 0) return;
++    document.removeEventListener("visibilitychange", loadWhenVisible);
++    clearTimeout(timer);
++    timer = undefined;
++  };
++}
++
++/**
++ * The lines under a thread's title: a generated subtitle and description, or without them the
++ * latest message as the description.
++ */
++export function useThreadLines(
++  thread: {
++    readonly environmentId: EnvironmentId;
++    readonly id: ThreadId;
++    readonly updatedAt: string;
++    readonly itemCount: number;
++    readonly visibleItemCount: number;
++  },
++  preview = false,
++): { readonly subtitle: string | null; readonly description: string | null } {
++  const gt = useGT();
++  const key = `${thread.environmentId}:${thread.id}`;
++  const summary = useSyncExternalStore(
++    subscribe,
++    () => summaries.get(key) ?? null,
++    () => null,
++  );
++  const snippet = useThreadSnippet({
++    environmentId: thread.environmentId,
++    threadId: thread.id,
++    updatedAt: thread.updatedAt,
++    enabled: !preview && summary === null && (thread.itemCount > 0 || thread.visibleItemCount > 0),
++  });
++  if (summary !== null && !preview) return summary;
++  if (snippet === null) return { subtitle: null, description: null };
++  return {
++    subtitle: null,
++    description: snippet.role === "user" ? gt`You: ${{ text: snippet.text }}` : snippet.text,
++  };
 +}

@@ -1,31 +1,107 @@
+diff --git a/apps/web/src/components/Sidebar.tabs.browser.test.tsx b/apps/web/src/components/Sidebar.tabs.browser.test.tsx
+index 814f79b802..607d7c38fa 100644
+--- a/apps/web/src/components/Sidebar.tabs.browser.test.tsx
++++ b/apps/web/src/components/Sidebar.tabs.browser.test.tsx
+@@ -1,6 +1,6 @@
+ // oxlint-disable t3code/no-mock-soup-in-tests -- Drives the whole sidebar, like Sidebar.browser.test.tsx.
+ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
+-import { EnvironmentId, ProjectId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
++import { EnvironmentId, ProjectId, ProviderInstanceId, RunId, ThreadId } from "@t3tools/contracts";
+ import { expect, it, vi } from "vite-plus/test";
+ import { page } from "vite-plus/test/browser";
+ 
+@@ -25,6 +25,7 @@ vi.mock("./sidebar/SidebarChrome", () => ({
+   SidebarChromeFooter: () => null,
+ }));
+ 
++const NOW = Date.parse("2026-01-10T12:00:00.000Z");
+ const environmentId = EnvironmentId.make("local");
+ const projectId = ProjectId.make("web");
+ const running = {
+@@ -139,6 +140,60 @@ it("lists a tab's threads on hover and opens the one clicked", async () => {
+     .toHaveAttribute("aria-selected", "true");
+ });
+ 
++it("shows the generated lines in every tab and hover, with the time in that state", async () => {
++  setup();
++  vi.setSystemTime(NOW);
++  const ago = (hours: number) => new Date(NOW - hours * 3_600_000).toISOString();
++  const lines = (id: string) => ({ subtitle: `${id} subtitle`, description: `${id} description` });
++  const realFetch = window.fetch.bind(window);
++  const fetchSpy = vi.spyOn(window, "fetch").mockImplementation(async (input, init) =>
++    input === "/thread-summaries.json"
++      ? Response.json({
++          environmentId,
++          threads: Object.fromEntries(
++            ["Idle", "Running", "Later", "Old"].map((id) => [id, lines(id)]),
++          ),
++        })
++      : realFetch(input, init),
++  );
++  vi.mocked(useQuietThreadShells).mockReturnValue([
++    threads[0]!,
++    thread("Running", {
++      runtime: { ...running.runtime, activeRunId: RunId.make("run") },
++      latestRun: {
++        runId: RunId.make("run"),
++        status: "running",
++        requestedAt: ago(2),
++        startedAt: ago(2),
++        completedAt: null,
++      } as NonNullable<EnvironmentThreadShell["latestRun"]>,
++    }),
++    { ...threads[3]!, snoozedAt: ago(5), snoozedUntil: ago(-48) },
++    { ...settled, settledAt: ago(72) },
++  ]);
++  await using screen = await render(ui(365));
++  const preview = page.getByTestId("sidebar-tab-preview");
++  for (const [tab, id, time] of [
++    ["Working 1", "Running", /Working for 2h\s0m/],
++    ["Snoozed 1", "Later", /Snoozed for 5h, 2d left/],
++    ["Settled 1", "Old", /Settled for 3d/],
++  ] as const) {
++    await screen.getByRole("tab", { name: "Inbox 1" }).click();
++    await expect.element(screen.getByText("Idle subtitle")).toBeVisible();
++    await screen.getByRole("tab", { name: tab }).hover();
++    await expect.element(preview.getByText(`${id} subtitle`)).toBeVisible();
++    await expect.element(preview.getByText(`${id} description`)).toBeVisible();
++    await expect.poll(() => preview.element().textContent).toMatch(time);
++    await screen.getByRole("tab", { name: tab }).click();
++    const row = screen.getByTestId("sidebar-thread-description");
++    await expect.element(row.getByText(`${id} description`)).toBeVisible();
++    const surface = row.element().closest("[data-sidebar-row]")!;
++    expect(surface.scrollHeight).toBeLessThanOrEqual(surface.clientHeight);
++  }
++  fetchSpy.mockRestore();
++  vi.useRealTimers();
++});
++
+ it("says when only the inbox is empty", async () => {
+   setup();
+   vi.mocked(useQuietThreadShells).mockReturnValue([threads[3]!]);
 diff --git a/apps/web/src/components/sidebar/SidebarThreadTabs.tsx b/apps/web/src/components/sidebar/SidebarThreadTabs.tsx
-index 51a1bd7..372103f 100644
+index 51a1bd7a5b..ed95134dde 100644
 --- a/apps/web/src/components/sidebar/SidebarThreadTabs.tsx
 +++ b/apps/web/src/components/sidebar/SidebarThreadTabs.tsx
-@@ -10,6 +10,7 @@ import { cn } from "~/lib/utils";
+@@ -9,7 +9,12 @@ import { useState } from "react";
+ import { cn } from "~/lib/utils";
  import { textDirection } from "~/textDirection";
  import { PreviewCard, PreviewCardPopup, PreviewCardTrigger } from "../ui/preview-card";
- import { resolveThreadStatusPresentation, TopStatusIcon } from "./SidebarThreadRow";
-+import { useThreadSnippet } from "./threadSnippetStore";
+-import { resolveThreadStatusPresentation, TopStatusIcon } from "./SidebarThreadRow";
++import {
++  resolveThreadStatusPresentation,
++  ThreadStateTime,
++  TopStatusIcon,
++} from "./SidebarThreadRow";
++import { useThreadLines } from "./threadSummaryStore";
  
  export const SidebarTabSchema = Schema.Literals(["inbox", "working", "snoozed", "settled"]);
  export type SidebarTab = typeof SidebarTabSchema.Type;
-@@ -178,32 +179,55 @@ function PreviewThread({
+@@ -178,32 +183,50 @@ function PreviewThread({
      woke: false,
      unread: false,
    });
-+  const snippet = useThreadSnippet({
-+    environmentId: thread.environmentId,
-+    threadId: thread.id,
-+    updatedAt: thread.updatedAt,
-+    enabled: thread.itemCount > 0 || thread.visibleItemCount > 0,
-+  });
-+  const snippetText =
-+    snippet === null
-+      ? null
-+      : snippet.role === "user"
-+        ? gt`You: ${{ text: snippet.text }}`
-+        : snippet.text;
++  const lines = useThreadLines(thread);
    return (
      <button
        type="button"
@@ -52,12 +128,12 @@ index 51a1bd7..372103f 100644
 +        {status ? (
 +          <span role="img" aria-label={status.label} className={status.className}>
 +            <TopStatusIcon icon={status.icon} />
-           </span>
-         ) : null}
++          </span>
++        ) : null}
 +        <span className="flex min-w-0 flex-1 items-center gap-1.5">
 +          <span className="min-w-0 truncate" dir={textDirection(thread.title) ?? "auto"}>
 +            {thread.title}
-+          </span>
+           </span>
 +          {environmentLabel ? (
 +            <span
 +              className="max-w-36 shrink-0 truncate text-muted-foreground/60"
@@ -69,17 +145,23 @@ index 51a1bd7..372103f 100644
 +        </span>
 +        {projectName ? (
 +          <span className="max-w-48 shrink-0 truncate text-muted-foreground">{projectName}</span>
-+        ) : null}
+         ) : null}
++        <ThreadStateTime thread={thread} />
        </span>
 -      {projectName ? (
 -        <span className="max-w-48 shrink-0 truncate text-muted-foreground">{projectName}</span>
-+      {snippetText ? (
++      {lines.subtitle ? (
++        <span className="w-full truncate" dir={textDirection(lines.subtitle) ?? "auto"}>
++          {lines.subtitle}
++        </span>
++      ) : null}
++      {lines.description ? (
 +        <span
-+          data-testid="sidebar-tab-preview-snippet"
++          data-testid="sidebar-tab-preview-description"
 +          className="w-full truncate text-muted-foreground/75"
-+          dir={textDirection(snippetText) ?? "auto"}
++          dir={textDirection(lines.description) ?? "auto"}
 +        >
-+          {snippetText}
++          {lines.description}
 +        </span>
        ) : null}
      </button>

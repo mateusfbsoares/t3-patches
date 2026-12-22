@@ -1,13 +1,22 @@
 # Thread Snippet
 
-Shows a single-line deterministic snippet of the latest user prompt or assistant reply right below the thread title across **Inbox**, **Working**, **Snoozed**, and **Settled** (including grouped/outline rows), and in thread hover cards and tab hover previews.
+Shows two lines under each thread title, in **Inbox**, **Working**, **Snoozed**, **Settled**, thread groups and every hover:
 
-- **Updates automatically** whenever a thread's activity timestamp changes (when you send a prompt, receive an answer, or settle a thread).
-- **Deterministic only (no AI):** strips Markdown formatting and collapses whitespace into one truncated line. User prompts are prefixed with `You:`.
-- **Lightweight:** caches recent snippets in `localStorage` so they appear immediately on reload, and throttles background reads to two threads at a time.
+```text
+Live active thread count
+Adding time labels to hovers
+Showing how long each thread has been working, snoozed or settled.
+```
 
-New text (`You:`) appears in English in every language. The second patch adds snippets to [Sidebar Tabs](../sidebar-tabs)'s hover previews and is safely skipped if Sidebar Tabs is not installed.
+- **Title:** T3 Code's own. This patch never changes it.
+- **Subtitle and description:** regenerated when you send a prompt, an answer ends or the thread is settled. They come from the optional [Thread Summaries](../../../services/thread-summaries) service, which uses a low-usage AI model.
+- **Without that service**, or before it reaches a thread, there is no subtitle, and the description is the start of the latest message (`You:` marks a prompt). That needs no AI.
+- **Time in the hovers:** how long the thread has been working or waiting, how long it has been snoozed and how much is left, or how long ago it was settled.
 
-Run `./install.sh thread-snippet` from the repository root, then [activate the frontend](../../../README.md#activate-once).
+New text appears in English in every language. The second patch covers [Sidebar Tabs](../sidebar-tabs)'s hover previews and is skipped if Sidebar Tabs is not installed.
 
-**Retire when** an official nightly adds a built-in context refresher or latest-message preview below the thread title (tracked in upstream discussion [#63356](https://github.com/pingdotgg/t3code/discussions/63356)). Every rebuild checks `SidebarThreadRow.tsx` against [upstream.json](upstream.json).
+Run `./install.sh thread-snippet` from the repository root, then [activate the frontend](../../../README.md#activate-once). For the generated lines, also run `services/thread-summaries/install.sh`.
+
+[Upstream idea](https://github.com/pingdotgg/t3code/discussions/63356) · [Fork branch](https://github.com/mateusfbsoares/t3code/tree/thread-snippet)
+
+**Retire when** an official nightly shows a generated subtitle or description below the thread title. Every rebuild checks `SidebarThreadRow.tsx` against [upstream.json](upstream.json).

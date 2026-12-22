@@ -1,0 +1,7 @@
+[Unit]
+Description=Write a subtitle and description for each T3 Code thread
+
+[Service]
+Nice=10
+Restart=on-failure
+RestartSec=30
