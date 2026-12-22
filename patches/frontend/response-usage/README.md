@@ -3,12 +3,12 @@
 Shows what each plan has left right now under the newest response, and marks turns that used a lot of it.
 
 ```text
-  Codex        🕒 100%|88%        ↻ –|4d 2h       2🎟 (9d 4h)
-> Claude       🕒 64% (+12%)|95%  ↻ 3h 12m|5d 6h  🎟 (2d 16h)
-  Antigravity  🕒 98%|100%        ↻ 41m|6d 1h
+  Codex        100% | 88% 4d 2h                2🎟 (9d 4h)
+> Claude       64% (+12%) 3h 12m | 95% 5d 6h   🎟 (2d 16h)
+  Antigravity  98% 41m | 100% 6d 1h
 ```
 
-Each provider has its logo and color. The arrow and bold text mark the one that answered. The clock is the limit left, session | weekly, with this turn's use in red parentheses when it is 10% or more. Smaller amounts are only in the hover. `↻` is the time until each resets by itself, in the same order. `–` marks a value the provider did not report. Older responses show only what their own turn used, and nothing if that was under 10%. On the newest response, the ticket means an unused limit reset, with the time until it expires in parentheses. With several, their number comes first and the time is for the earliest. Hover the rows for exact token counts, cache reads and writes, reasoning tokens and subagent work.
+Each provider has its logo and color. The arrow and bold text mark the one that answered. The session limit is left of the bar and the weekly limit right of it: how much is left, then the time until it resets by itself. This turn's use follows in red parentheses when it is 10% or more. Smaller amounts are only in the hover. `–` marks a limit with nothing to show. Older responses show only what their own turn used, and nothing if that was under 10%. On the newest response, the ticket means an unused limit reset, with the time until it expires in parentheses. With several, their number comes first and the time is for the earliest. Hover the rows for exact token counts, cache reads and writes, reasoning tokens and subagent work.
 
 - **Tokens** are only in the hover. To list input (↑) and output (↓) in the rows too, set `SHOW_TOKENS` to `true` in `runUsage.logic.ts`; `NOTABLE_CHANGE` there is the 10%. They come from the per-turn totals T3 Code already stores, so with the switch on, past responses show them too. Input counts every model call in the turn, and each call resends the conversation. Most of it is usually cached.
 - **Plan limits** are not stored per turn. The patch reads the provider's limits when a run settles, and when one starts if the last reading no longer holds. It keeps both readings in this app's local storage for the latest 1,500 runs. Responses from before the patch, or from while the app was closed, have only tokens.
@@ -17,7 +17,7 @@ Each provider has its logo and color. The arrow and bold text mark the one that 
 - `≤` appears while an overlapping turn is still running, or when one reported no tokens or started before the app opened. The number then includes the other turns.
 - **Resets** are remembered until they expire or the provider reports none. Claude rate limits the request that lists them, and T3 Code drops them when it is refused. After you use one, the ticket can stay until the next successful read.
 - Use on another device or in another app is included without a mark.
-- **What is left** is live. It follows T3 Code's latest reading, whichever thread caused it, and a window past its reset counts as full, without a `↻` time until the next reading. The `↻` times count down each minute. Limits are read when a turn settles, and again once the last reading is five minutes old while the app is on screen. A number older than ten minutes is dimmed, and the hover says when each provider was checked. A provider that reports no limits has no row. Antigravity shows its Gemini pool, or its Claude and GPT pool on a turn that used it. Any other provider gets a row only on its own turns. To change the list or its order, edit `COMBINED_PROVIDERS` in `runUsage.logic.ts`.
+- **What is left** is live. It follows T3 Code's latest reading, whichever thread caused it, and a window past its reset counts as full, without a time until the next reading. The times count down each minute. Limits are read when a turn settles, and again once the last reading is five minutes old while the app is on screen. A number older than ten minutes is dimmed, and the hover says when each provider was checked. A provider that reports no limits has no row. Antigravity shows its Gemini pool, or its Claude and GPT pool on a turn that used it. Any other provider gets a row only on its own turns. To change the list or its order, edit `COMBINED_PROVIDERS` in `runUsage.logic.ts`.
 - **Claude is read at most every three minutes**, so its number can trail a turn by that long. Each read also asks Anthropic for unused resets. Asked about once a minute, it starts refusing with HTTP 429, and T3 Code then hides the reset, here and on its Usage page. After a refusal the patch waits five minutes. Turns with no reading between them split their combined change, like overlapping ones.
 - A window with no change means there was no usable reading from before the turn, or the window reset during it.
 

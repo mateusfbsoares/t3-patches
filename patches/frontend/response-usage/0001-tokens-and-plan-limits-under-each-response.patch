@@ -150,18 +150,16 @@ index 00000000..1de36dcf
 +}
 diff --git a/apps/web/src/components/chat/RunUsageGrid.tsx b/apps/web/src/components/chat/RunUsageGrid.tsx
 new file mode 100644
-index 00000000..04d19dc3
+index 00000000..407e37ce
 --- /dev/null
 +++ b/apps/web/src/components/chat/RunUsageGrid.tsx
-@@ -0,0 +1,185 @@
+@@ -0,0 +1,158 @@
 +import { PROVIDER_DISPLAY_NAMES, ProviderDriverKind } from "@t3tools/contracts";
 +import { useGT } from "gt-react";
 +import {
 +  ArrowDownIcon,
 +  ArrowUpIcon,
 +  ChevronRightIcon,
-+  ClockIcon,
-+  RotateCwIcon,
 +  TicketIcon,
 +  type LucideIcon,
 +} from "lucide-react";
@@ -209,7 +207,7 @@ index 00000000..04d19dc3
 +export function RunUsageGrid({ rows }: { readonly rows: ReadonlyArray<RunUsageGridRow> }) {
 +  const gt = useGT();
 +  return (
-+    <span className="grid w-fit grid-cols-[repeat(7,auto)] items-center gap-x-3 gap-y-0.5 text-xs tabular-nums">
++    <span className="grid w-fit grid-cols-[repeat(6,auto)] items-center gap-x-3 gap-y-0.5 text-xs tabular-nums">
 +      {rows.map(({ driver, name, own, session, weekly, tokens, resets }) => {
 +        const driverKind = ProviderDriverKind.make(driver);
 +        return (
@@ -237,29 +235,18 @@ index 00000000..04d19dc3
 +              <span className="sr-only">{name}</span>
 +            </span>
 +            {session || weekly ? (
-+              <Figure icon={ClockIcon} label={gt`Session`} className="col-start-3">
-+                <Pair
-+                  session={<Limit limit={session} />}
-+                  weeklyLabel={gt`Weekly`}
-+                  weekly={<Limit limit={weekly} />}
-+                />
-+              </Figure>
-+            ) : null}
-+            {session?.resetsIn || weekly?.resetsIn ? (
-+              <Figure
-+                icon={RotateCwIcon}
-+                label={gt`Session resets in`}
-+                className="col-start-4 font-normal"
-+              >
-+                <Pair
-+                  session={session?.resetsIn ?? UNKNOWN}
-+                  weeklyLabel={gt`Weekly resets in`}
-+                  weekly={weekly?.resetsIn ?? UNKNOWN}
-+                />
-+              </Figure>
++              <span className="col-start-3 whitespace-nowrap">
++                <span className="sr-only">{gt`Session`} </span>
++                <Limit limit={session} />
++                <span aria-hidden className="mx-1.5 font-normal opacity-50">
++                  |
++                </span>
++                <span className="sr-only"> {gt`Weekly`} </span>
++                <Limit limit={weekly} />
++              </span>
 +            ) : null}
 +            {resets ? (
-+              <span className="col-start-5 inline-flex items-center whitespace-nowrap">
++              <span className="col-start-4 inline-flex items-center whitespace-nowrap">
 +                <span className="sr-only">{gt`Resets available`} </span>
 +                <span className={cn(resets.count === 1 && "sr-only")}>{resets.count}</span>
 +                <TicketIcon aria-hidden className="size-3 shrink-0" />
@@ -270,10 +257,10 @@ index 00000000..04d19dc3
 +            ) : null}
 +            {tokens ? (
 +              <>
-+                <Figure icon={ArrowUpIcon} label={gt`Input tokens`} className="col-start-6">
++                <Figure icon={ArrowUpIcon} label={gt`Input tokens`} className="col-start-5">
 +                  {tokens.input}
 +                </Figure>
-+                <Figure icon={ArrowDownIcon} label={gt`Output tokens`} className="col-start-7">
++                <Figure icon={ArrowDownIcon} label={gt`Output tokens`} className="col-start-6">
 +                  {tokens.output}
 +                </Figure>
 +              </>
@@ -285,37 +272,23 @@ index 00000000..04d19dc3
 +  );
 +}
 +
++/** What is left, then the time until it refills. */
 +function Limit({ limit }: { readonly limit: LimitCell | undefined }) {
++  const gt = useGT();
 +  if (!limit) return UNKNOWN;
-+  const { change, left, stale } = limit;
++  const { change, left, resetsIn, stale } = limit;
 +  if (left === null) return <span className="text-destructive">{change}</span>;
 +  return (
 +    <>
 +      <span className={cn(stale && "opacity-50")}>{left}</span>
 +      {change === null ? null : <span className="ml-1 text-destructive">({change})</span>}
++      {resetsIn === null ? null : (
++        <span className="ml-1 font-normal opacity-75">
++          <span className="sr-only">{gt`resets in`} </span>
++          {resetsIn}
++        </span>
++      )}
 +    </>
-+  );
-+}
-+
-+/** Session | weekly, close together so they read as one. */
-+function Pair({
-+  session,
-+  weeklyLabel,
-+  weekly,
-+}: {
-+  readonly session: ReactNode;
-+  readonly weeklyLabel: string;
-+  readonly weekly: ReactNode;
-+}) {
-+  return (
-+    <span>
-+      {session}
-+      <span aria-hidden className="mx-0.5 font-normal opacity-50">
-+        |
-+      </span>
-+      <span className="sr-only"> {weeklyLabel} </span>
-+      {weekly}
-+    </span>
 +  );
 +}
 +
