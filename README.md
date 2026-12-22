@@ -53,6 +53,7 @@ The helper waits for exit, backs up `~/.t3/userdata/desktop-settings.json` to a 
 - User units under `$XDG_CONFIG_HOME/systemd/user` (default `~/.config/systemd/user`) watch the desktop runtime file and retry two minutes after startup and hourly. They reuse the local patches. Review and pull patch updates yourself, then run `systemctl --user start t3code-custom-ui.service`.
 - Under `$XDG_DATA_HOME/t3code-custom-ui` (default `~/.local/share/t3code-custom-ui`), see `selection`, `status`, `install.log` and `build.log`. The updater resets the disposable `src` checkout and replaces files in `frontend`. Keep your edits elsewhere.
 - A patch that no longer applies is skipped individually. Check for `patches=partial` and inspect `journalctl --user -u t3code-custom-ui.service`. A failed compile leaves the previous build in place. Restore the bundled frontend if versions diverge. Retry with `bin/t3code-custom-ui-update --force`.
+- `events.jsonl` in that directory keeps what is worth knowing later: a linked upstream pull request merged or closed, official code changed under a patch, a skipped patch or a failed build. Each line is a JSON object with `id`, `at`, `kind`, `title`, `detail` and `url`, so another tool can show them as an inbox. Each event also sends one desktop notification.
 - If version detection fails, open the desktop app or check `t3 --version`. Reinstall after moving the checkout or changing Node locations.
 
 ## Rollback and migration

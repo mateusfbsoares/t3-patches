@@ -2,7 +2,7 @@
 # Rebuilds T3 Code's web frontend at the exact version of the installed desktop app,
 # with the patches in ../patches/frontend/*/ applied, into a fixed folder that the desktop app
 # loads through View -> Use Custom Frontend. Deterministic, no network calls besides
-# git and pnpm. Safe to run any time: it exits at once when nothing changed.
+# git, pnpm and GitHub's public API for the status of linked pull requests. Safe to run any time: it exits at once when nothing changed.
 #
 #   t3code-custom-ui-update [--force]
 set -euo pipefail
@@ -25,12 +25,25 @@ PNPM=(pnpm)
 if ! command -v pnpm >/dev/null; then PNPM=(corepack pnpm); fi
 
 log() { echo "[t3code-custom-ui] $*"; }
-notify() {
-  log "$1"
-  command -v notify-send >/dev/null && notify-send -a "T3 Code custom UI" "T3 Code custom UI" "$1" || true
+# Keeps the event in events.jsonl for an inbox to show, and pops up a notification the first time.
+announce() { # id kind title detail [url]
+  local title
+  log "$3. $4"
+  if title=$("$ROOT/bin/record-event" "$STATE/events.jsonl" "$@"); then
+    [[ -n $title ]] || return 0
+  else
+    log "Could not write $STATE/events.jsonl"
+  fi
+  command -v notify-send >/dev/null && notify-send -a "T3 Code custom UI" "$3" "$4" || true
+}
+announce_all() {
+  local id kind title detail url
+  while IFS=$'\t' read -r id kind title detail url; do
+    [[ -z $id ]] || announce "$id" "$kind" "$title" "$detail" "$url"
+  done
 }
 fail() {
-  notify "$1 Still serving the previous build. If T3 Code misbehaves, use View → restore the built-in frontend."
+  announce "build-failed:${tag:-unknown}:${patch_hash:-}:$1" build-failed "The patched T3 Code build failed" "$1 Still serving the previous build. If T3 Code misbehaves, use View → restore the built-in frontend."
   echo "failed: $1" >"$STATE/status"
   exit 1
 }
@@ -74,6 +87,10 @@ if ! command -v sha256sum >/dev/null; then hash=(shasum -a 256); fi
 patch_hash=$("${hash[@]}" "${PATCHES[@]}" | "${hash[@]}" | cut -c1-16)
 stamp="$tag $patch_hash"
 
+mapfile -t features < <(printf '%s\n' "${PATCHES[@]%%/*}" | sort -u)
+# Runs every hour, also when there is nothing to build.
+announce_all < <("$ROOT/bin/upstream-pr" "$STATE/upstream-prs.json" "${features[@]}" || true)
+
 if [[ ${1:-} != --force && -f $STATE/stamp && $(<"$STATE/stamp") == "$stamp" && -f $OUT/index.html ]]; then
   log "up to date ($stamp)"
   exit 0
@@ -94,11 +111,10 @@ git -C "$SRC" reflog expire --expire=now --all
 git -C "$SRC" gc -q --prune=now
 
 # Say when the official code behind a patch changed, so a patch the app no longer needs is noticed.
-mapfile -t features < <(printf '%s\n' "${PATCHES[@]%%/*}" | sort -u)
 if changes=$("$ROOT/bin/upstream-check" "$SRC" "$tag" "$STATE/upstream.json" "${features[@]}"); then
-  while IFS= read -r line; do [[ -z $line ]] || notify "$line"; done <<<"$changes"
+  announce_all <<<"$changes"
 else
-  notify "Could not check whether the official version changed what the patches replace."
+  announce "check-failed:$tag" check-failed "Could not compare patches with the official version" "Tried with $tag. See: journalctl --user -u t3code-custom-ui.service"
 fi
 
 # Skip incompatible patches individually and report partial builds.
@@ -108,7 +124,7 @@ for p in "${PATCHES[@]}"; do
     git -C "$SRC" apply "$PWD/$p"
   else
     patched=partial
-    notify "Patch $(basename "$(dirname "$p")")/$(basename "$p") no longer applies to $tag; it was skipped. Update the patch."
+    announce "patch-skipped:$tag:$p:$patch_hash" patch-skipped "A patch no longer applies: ${p%%/*}" "$p was skipped for $tag. Update it, or remove it if the official version replaced it."
   fi
 done
 

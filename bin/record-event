@@ -1,0 +1,32 @@
+#!/usr/bin/env node
+// Appends an event to a JSON Lines file, once per id, so an inbox can show it later.
+// Desktop notifications disappear; this file is the lasting record. Prints the title of a new event
+// and nothing for a known one. Each line has: id, at (UTC), kind, title, detail, url.
+//
+//   record-event <events file> <id> <kind> <title> [detail] [url]
+const fs = require("node:fs");
+
+const [file, id, kind, title, detail = "", url = ""] = process.argv.slice(2);
+if (!file || !id || !kind || !title) {
+  console.error("Usage: record-event <events file> <id> <kind> <title> [detail] [url]");
+  process.exit(2);
+}
+let text = "";
+try {
+  text = fs.readFileSync(file, "utf8");
+} catch (error) {
+  if (error.code !== "ENOENT") throw error;
+}
+const known = text.split("\n").some((line) => {
+  try {
+    return JSON.parse(line).id === id;
+  } catch {
+    return false;
+  }
+});
+if (!known) {
+  const event = { id, at: new Date().toISOString(), kind, title, detail, url };
+  // A write cut short leaves no newline; start a new line so only that one is lost.
+  fs.appendFileSync(file, `${text && !text.endsWith("\n") ? "\n" : ""}${JSON.stringify(event)}\n`);
+  console.log(title);
+}

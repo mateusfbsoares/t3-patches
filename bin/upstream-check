@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 // Reports when the official code a patch replaces has changed, whichever pull request did it.
 // Each feature may have patches/frontend/<feature>/upstream.json listing what to compare.
+// Prints one tab-separated line (id, kind, title, detail, url) per changed feature.
 // It reads the official files from git, so applied patches never affect the result. No network, no AI.
 //
-//   upstream-check <t3code clone> <tag> <state file> [feature...]    compare, print new changes
+//   upstream-check <t3code clone> <tag> <state file> [feature...]    compare, print the changes
 //   upstream-check --accept <t3code clone> <tag> <feature>           record the tag as reviewed
 const { execFileSync } = require("node:child_process");
 const { createHash } = require("node:crypto");
@@ -52,12 +53,6 @@ const write = (file, value) => {
   fs.renameSync(`${file}.tmp`, file);
 };
 
-let state = {};
-if (!accept) {
-  try {
-    state = JSON.parse(fs.readFileSync(third, "utf8"));
-  } catch {}
-}
 const next = {};
 for (const feature of features) {
   const file = path.join(root, feature, "upstream.json");
@@ -81,9 +76,11 @@ for (const feature of features) {
     changed: changed.map(([label]) => label),
     key,
   };
-  // Announce each distinct change once. The state file keeps showing it until it is reviewed.
-  if (key && key !== state[feature]?.key) {
-    console.log(`${config.title}: the official version changed (${next[feature].changed.join(", ")}). Check if the patch is still needed.`);
+  // Printed on every run until reviewed. record-event announces each distinct change once.
+  if (key) {
+    const id = `${feature}:official-changed:${createHash("sha256").update(key).digest("hex").slice(0, 16)}`;
+    const detail = `Changed in ${tag}: ${next[feature].changed.join(", ")}. Check if the patch is still needed.`;
+    console.log([id, "official-changed", `${config.title}: the official version changed`, detail, config.link].join("\t"));
   }
 }
 if (!accept) write(third, next);

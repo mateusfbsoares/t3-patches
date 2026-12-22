@@ -1,0 +1,57 @@
+#!/usr/bin/env node
+// Checks the upstream pull request linked in each feature's upstream.json, and prints one
+// tab-separated line (id, kind, title, detail, url) for each one that is merged or closed.
+// Uses GitHub's public API without an account. No AI.
+//
+//   upstream-pr <state file> [feature...]
+const fs = require("node:fs");
+const path = require("node:path");
+
+const [stateFile, ...features] = process.argv.slice(2);
+const api = process.env.GITHUB_API_URL || "https://api.github.com";
+const root = path.join(path.dirname(fs.realpathSync(__filename)), "..", "patches", "frontend");
+
+async function main() {
+  let state = {};
+  try {
+    state = JSON.parse(fs.readFileSync(stateFile, "utf8"));
+  } catch {}
+  const next = {};
+  let failed = false;
+  for (const feature of features) {
+    const file = path.join(root, feature, "upstream.json");
+    if (!fs.existsSync(file)) continue;
+    const { title, link } = JSON.parse(fs.readFileSync(file, "utf8"));
+    const match = /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)$/.exec(link);
+    if (!match) continue;
+    const [, repository, number] = match;
+    try {
+      const response = await fetch(`${api}/repos/${repository}/pulls/${number}`, {
+        headers: { Accept: "application/vnd.github+json", "User-Agent": "t3-patches" },
+        signal: AbortSignal.timeout(15_000),
+      });
+      if (!response.ok) throw new Error(`GitHub answered ${response.status}`);
+      const pr = await response.json();
+      if (pr.state !== "open" && pr.state !== "closed") throw new Error("Unexpected answer from GitHub");
+      const status = pr.merged_at ? "merged" : pr.state;
+      next[feature] = { url: link, state: status, checkedAt: new Date().toISOString() };
+      if (status === "open") continue;
+      const [heading, detail] =
+        status === "merged"
+          ? [`${title}: merged upstream`, "It arrives in a later T3 Code nightly. Then check if the patch can be removed."]
+          : [`${title}: the upstream pull request was closed without merging`, "The patch is still needed. Look for a replacement, or ask for the feature upstream."];
+      const id = `${feature}:pr-${status}:${number}:${pr.merged_at || pr.closed_at}`;
+      console.log([id, `pr-${status}`, heading, detail, link].join("\t"));
+    } catch (error) {
+      // Offline is normal on a laptop. Keep the last known state and try again next hour.
+      failed = true;
+      console.error(`Could not check ${link}: ${error.message}`);
+      if (state[feature]) next[feature] = state[feature];
+    }
+  }
+  fs.writeFileSync(`${stateFile}.tmp`, `${JSON.stringify(next, null, 2)}\n`);
+  fs.renameSync(`${stateFile}.tmp`, stateFile);
+  process.exitCode = failed ? 1 : 0;
+}
+
+main();
