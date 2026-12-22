@@ -1,0 +1,1102 @@
+diff --git a/apps/web/src/components/chat/ChatComposer.tsx b/apps/web/src/components/chat/ChatComposer.tsx
+index 4e2aab80..e752e25e 100644
+--- a/apps/web/src/components/chat/ChatComposer.tsx
++++ b/apps/web/src/components/chat/ChatComposer.tsx
+@@ -4,6 +4,7 @@ import { voiceMessageDuration } from "@t3tools/shared/speech";
+ import { recordingFile } from "../files/voiceWaveform";
+ import { readVoiceRecording, saveVoiceRecording } from "../../lib/voiceRecordingStore";
+ import { VoiceInputSetup } from "./VoiceInputSetup";
++import { useDictationRecoveryBanner } from "./ComposerDictationRecovery";
+ import { useComposerTypingGuard } from "./useComposerTypingGuard";
+ import { insertAttachmentReferencesForDraft } from "./composerAttachmentReferences";
+ import type { ComposerAttachmentInsertion } from "@t3tools/client-runtime/composer-editor/attachment-insertion";
+@@ -2441,6 +2442,13 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+     },
+   });
+   const { blocksSubmission: voiceInputActive, submitAfterDictation } = speechInput;
++  const dictationRecoveryBanner = useDictationRecoveryBanner({
++    ownerKey: questionAttachmentTarget ?? composerDraftTargetKey,
++    isNewThread: routeKind === "draft" || activeThread?.latestUserMessageAt === null,
++    busy: voiceInputActive || speechInput.busyElsewhere,
++    canRecover: speechInput.canRecover && !dictationDisabled,
++    onRecover: (takeId) => void speechInput.recover(takeId),
++  });
+   // Another question in the same card may still be recording or transcribing while on the last question.
+   const otherQuestionVoiceActive =
+     speechInput.busyElsewhere &&
+@@ -3562,14 +3570,17 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+                 }),
+           },
+         ];
+-  const shelfItems = hasBlockingComposerTopDrawer
+-    ? bannerItems.filter(
+-        (item) =>
+-          item.id === HELD_COMPOSER_SEND_BANNER_ID ||
+-          (item.group === "environment" &&
+-            (item.variant === "error" || item.variant === "warning")),
+-      )
+-    : bannerItems;
++  const shelfItems = [
++    ...(hasBlockingComposerTopDrawer
++      ? bannerItems.filter(
++          (item) =>
++            item.id === HELD_COMPOSER_SEND_BANNER_ID ||
++            (item.group === "environment" &&
++              (item.variant === "error" || item.variant === "warning")),
++        )
++      : bannerItems),
++    ...(dictationRecoveryBanner ? [dictationRecoveryBanner] : []),
++  ];
+ 
+   const acceptsComposerText =
+     !activePendingIsResponding &&
+diff --git a/apps/web/src/components/chat/ComposerDictationRecovery.tsx b/apps/web/src/components/chat/ComposerDictationRecovery.tsx
+new file mode 100644
+index 00000000..5e5393a4
+--- /dev/null
++++ b/apps/web/src/components/chat/ComposerDictationRecovery.tsx
+@@ -0,0 +1,95 @@
++import { parseScopedThreadKey } from "@t3tools/client-runtime/environment";
++import { formatDuration } from "@t3tools/shared/orchestrationTimingCopy";
++import { useNavigate } from "@tanstack/react-router";
++import { useGT, useMessages } from "gt-react";
++import { MicIcon } from "lucide-react";
++
++import { DraftId, useComposerDraftStore } from "../../composerDraftStore";
++import {
++  discardDictationTake,
++  useRecoverableDictations,
++  type DictationTake,
++} from "../../speech/dictationTakes";
++import { useAllEnvironmentShellsBootstrapped, useThreadShell } from "../../state/entities";
++import { buildDraftThreadRouteParams, buildThreadRouteParams } from "../../threadRoutes";
++import { Button } from "../ui/button";
++import type { ComposerBannerStackItem } from "./ComposerBannerStack";
++
++/**
++ * Offers back a dictation that ended before its transcript reached the draft. A new thread is where
++ * the app opens, so its composer also points to the dictations of other drafts, and takes over
++ * those whose draft is gone.
++ */
++export function useDictationRecoveryBanner(input: {
++  readonly ownerKey: string;
++  readonly isNewThread: boolean;
++  /** A dictation is already running, or another one holds the microphone. */
++  readonly busy: boolean;
++  readonly canRecover: boolean;
++  readonly onRecover: (takeId: string) => void;
++}): ComposerBannerStackItem | null {
++  const gt = useGT();
++  const m = useMessages();
++  const navigate = useNavigate();
++  const takes = useRecoverableDictations();
++  const own = takes.find((candidate) => candidate.ownerKey === input.ownerKey);
++  const take: DictationTake | undefined = own ?? (input.isNewThread ? takes[0] : undefined);
++
++  const isDraft = useComposerDraftStore(
++    (store) => take !== undefined && store.draftThreadsByThreadKey[take.ownerKey] !== undefined,
++  );
++  const threadRef = take && !own && !isDraft ? parseScopedThreadKey(take.ownerKey) : null;
++  const thread = useThreadShell(threadRef);
++  const threadsLoaded = useAllEnvironmentShellsBootstrapped();
++
++  if (!take || input.busy) return null;
++  // Until every thread is listed, a missing one may still turn up.
++  if (threadRef && !thread && !threadsLoaded) return null;
++
++  const duration = formatDuration(take.durationMs, m);
++  const threadLabel = thread?.title ?? take.label ?? gt`Untitled thread`;
++  const elsewhere = !own && (isDraft || thread !== null);
++  const openDraft = () =>
++    void (thread && threadRef
++      ? navigate({
++          to: "/$environmentId/$threadId",
++          params: buildThreadRouteParams(threadRef),
++        })
++      : navigate({
++          to: "/draft/$draftId",
++          params: buildDraftThreadRouteParams(DraftId.make(take.ownerKey)),
++        }));
++  return {
++    id: "dictation-recovery",
++    variant: "info",
++    icon: <MicIcon />,
++    title: elsewhere
++      ? gt`Unfinished dictation in “${{ thread: threadLabel }}”`
++      : gt`Unfinished dictation`,
++    description:
++      elsewhere || input.canRecover
++        ? gt`${{ duration }} saved on this device`
++        : gt`${{ duration }} saved. Voice input isn’t available right now.`,
++    actions: (
++      <>
++        <Button size="xs" variant="ghost" onClick={() => void discardDictationTake(take.id)}>
++          {gt({ context: "verb, deletes an unfinished dictation" })`Discard`}
++        </Button>
++        {elsewhere ? (
++          <Button size="xs" variant="outline" onClick={openDraft}>
++            {gt({ context: "verb, opens a thread" })`Open`}
++          </Button>
++        ) : (
++          <Button
++            size="xs"
++            variant="outline"
++            disabled={!input.canRecover}
++            onClick={() => input.onRecover(take.id)}
++          >
++            {gt({ context: "verb, transcribes an unfinished dictation" })`Recover`}
++          </Button>
++        )}
++      </>
++    ),
++  };
++}
+diff --git a/apps/web/src/components/settings/VoiceSettingsPanel.browser.test.tsx b/apps/web/src/components/settings/VoiceSettingsPanel.browser.test.tsx
+index 49d9c38d..8285efd1 100644
+--- a/apps/web/src/components/settings/VoiceSettingsPanel.browser.test.tsx
++++ b/apps/web/src/components/settings/VoiceSettingsPanel.browser.test.tsx
+@@ -336,6 +336,8 @@ it("tests the selected model after download and preserves its transcript across
+           bindRecording: () => ({ stop: async () => {}, cancel: () => {} }),
+           cancel: () => {},
+           skipPostProcessing: () => {},
++          canRecover: false,
++          recover: async () => {},
+         }),
+         async () => {
+           await using screen = await render(
+@@ -498,6 +500,8 @@ it("treats a silent model test as a quiet note, not an error to retry", async ()
+             bindRecording: () => ({ stop: async () => {}, cancel: () => {} }),
+             cancel: () => setState(idle),
+             skipPostProcessing: () => {},
++            canRecover: false,
++            recover: async () => {},
+           };
+         },
+         async () => {
+diff --git a/apps/web/src/components/settings/VoiceSettingsPanel.tsx b/apps/web/src/components/settings/VoiceSettingsPanel.tsx
+index 4a69d5b6..f0440bbb 100644
+--- a/apps/web/src/components/settings/VoiceSettingsPanel.tsx
++++ b/apps/web/src/components/settings/VoiceSettingsPanel.tsx
+@@ -79,6 +79,7 @@ import {
+   rememberMicrophones,
+ } from "../../speech/microphoneOrder";
+ import { preferredSpeechLanguages } from "../../speech/preferredSpeechLanguages";
++import { chooseKeepDictationTakes, useKeepsDictationTakes } from "../../speech/dictationTakes";
+ import {
+   chooseAudioDestination,
+   chooseTranscriptCleanup,
+@@ -1430,6 +1431,7 @@ function TranscriptionTest(props: {
+ 
+ export function VoiceSettingsPanel() {
+   const [rawAudio, setRawAudio] = useRawAudioChoice();
++  const keepsTakes = useKeepsDictationTakes();
+   const messages = useMessages();
+   const setting = useSearchableSetting();
+   const gt = useGT();
+@@ -1859,6 +1861,18 @@ export function VoiceSettingsPanel() {
+             />
+           }
+         />
++        <SettingsRow
++          {...setting("voice-keep-dictations")}
++          devicePreference
++          description={gt`Save dictations on this device while you record, so one cut short by a quit or crash can be recovered for 7 days.`}
++          control={
++            <Switch
++              aria-label={gt`Keep unfinished dictations`}
++              checked={keepsTakes}
++              onCheckedChange={chooseKeepDictationTakes}
++            />
++          }
++        />
+         <AdvancedSettings targetIds={advancedTargetIds} keepsState>
+           <AdvancedGroup id="voice-input" title={gt`Microphone`}>
+             <SettingsRow
+diff --git a/apps/web/src/components/settings/settingsSearch.ts b/apps/web/src/components/settings/settingsSearch.ts
+index ea18e935..6265b2db 100644
+--- a/apps/web/src/components/settings/settingsSearch.ts
++++ b/apps/web/src/components/settings/settingsSearch.ts
+@@ -794,6 +794,12 @@ const SETTINGS_SEARCH_ITEMS = [
+       msg("Attach a recording instead of transcribing it when the model supports audio."),
+     ],
+   },
++  {
++    id: "voice-keep-dictations",
++    title: msg("Keep unfinished dictations"),
++    to: "/settings/voice",
++    searchTerms: [msg("recover lost voice recording crash quit restart privacy")],
++  },
+   {
+     id: "speech-models",
+     title: msg("Transcription models"),
+diff --git a/apps/web/src/speech/browserPcmCapture.ts b/apps/web/src/speech/browserPcmCapture.ts
+index 97918f1a..ca972adf 100644
+--- a/apps/web/src/speech/browserPcmCapture.ts
++++ b/apps/web/src/speech/browserPcmCapture.ts
+@@ -29,6 +29,8 @@ export function createBrowserPcmCapture(
+   input: {
+     readonly getMicrophoneId: () => string | Promise<string>;
+     readonly onLevel: (level: number) => void;
++    /** Every recorded chunk, whether it is streamed or buffered. Must not keep the array. */
++    readonly onPcm?: ((pcm: Float32Array) => void) | undefined;
+     readonly onError: (failure: VoiceInputFailure) => void;
+   },
+   prepare: (
+@@ -126,6 +128,7 @@ export function createBrowserPcmCapture(
+             input.onLevel(data);
+             return;
+           }
++          input.onPcm?.(data);
+           if (feed) feed(data);
+           else chunks.push(data);
+         };
+diff --git a/apps/web/src/speech/browserVoiceInput.ts b/apps/web/src/speech/browserVoiceInput.ts
+index 39d5676c..e4d11728 100644
+--- a/apps/web/src/speech/browserVoiceInput.ts
++++ b/apps/web/src/speech/browserVoiceInput.ts
+@@ -45,6 +45,7 @@ export function createBrowserVoiceInputPlatform(input: {
+   readonly getPartialText?: () => boolean;
+   readonly getMicrophoneId: () => string | Promise<string>;
+   readonly onLevel: (level: number) => void;
++  readonly onPcm?: ((pcm: Float32Array) => void) | undefined;
+   readonly onText: (text: SpeechStreamText) => void;
+   readonly onError: (failure: VoiceInputFailure) => void;
+ }) {
+@@ -182,6 +183,7 @@ export function createAppleSpeechVoiceInputPlatform(input: {
+   readonly getTranscriptionOptions: () => SpeechTranscriptionOptions;
+   readonly getMicrophoneId: () => string | Promise<string>;
+   readonly onLevel: (level: number) => void;
++  readonly onPcm?: ((pcm: Float32Array) => void) | undefined;
+   readonly onError: (failure: VoiceInputFailure) => void;
+ }) {
+   return createBrowserPcmCapture(input, async ({ signal }) => {
+diff --git a/apps/web/src/speech/dictationTakes.ts b/apps/web/src/speech/dictationTakes.ts
+new file mode 100644
+index 00000000..49e7d8ba
+--- /dev/null
++++ b/apps/web/src/speech/dictationTakes.ts
+@@ -0,0 +1,287 @@
++import { encodeSpeechPcm16, speechPcm16ToFloat32 } from "@t3tools/shared/speech";
++import * as Schema from "effect/Schema";
++import { useSyncExternalStore } from "react";
++
++import {
++  readLocalStorageValue,
++  useLocalStorage,
++  writeLocalStorageValue,
++} from "../hooks/useLocalStorage";
++import { randomUUID } from "../lib/utils";
++
++// A take is the audio of one dictation, saved here while it records and removed once its
++// transcript reaches the draft. Whatever is left after a quit, reload or crash can be recovered.
++// Its own database: raising the version of the voice recordings one would lock out older clients.
++const DATABASE_NAME = "t3code:dictation-takes";
++const TAKES = "takes";
++const CHUNKS = "chunks";
++const KEEP_TAKES_KEY = "t3code:keep-dictation-takes:v1";
++const SAMPLE_RATE = 16_000;
++/** The most audio a crash can lose. */
++const FLUSH_SAMPLES = SAMPLE_RATE / 2;
++/** Anything shorter is a stray press, not speech worth offering back. */
++const MIN_RECOVERABLE_MS = 1_000;
++const MAX_AGE_MS = 7 * 24 * 60 * 60 * 1_000;
++
++export interface DictationTake {
++  readonly id: string;
++  /** The draft the dictation was recorded into. */
++  readonly ownerKey: string;
++  /** Names that draft where it is not on screen. */
++  readonly label: string | null;
++  readonly startedAt: number;
++  readonly durationMs: number;
++}
++
++/** Exclusive use of a take, across every tab and window, until it is kept or discarded. */
++export interface DictationTakeClaim {
++  readonly ownerKey: string;
++  readonly append: (pcm: Float32Array) => void;
++  /** The take so far, or null when it could not be saved in full. */
++  readonly read: () => Promise<Float32Array<ArrayBuffer> | null>;
++  /** Ends the claim and offers the take for recovery. */
++  readonly keep: () => void;
++  readonly discard: () => void;
++}
++
++let database: Promise<IDBDatabase> | undefined;
++
++function openDatabase() {
++  return (database ??= new Promise<IDBDatabase>((resolve, reject) => {
++    const request = indexedDB.open(DATABASE_NAME, 1);
++    request.addEventListener("upgradeneeded", () => {
++      request.result.createObjectStore(TAKES, { keyPath: "id" });
++      request.result.createObjectStore(CHUNKS);
++    });
++    request.addEventListener("success", () => {
++      const db = request.result;
++      const forget = () => {
++        database = undefined;
++        db.close();
++      };
++      db.addEventListener("close", forget);
++      db.addEventListener("versionchange", forget);
++      resolve(db);
++    });
++    request.addEventListener("error", () => {
++      database = undefined;
++      reject(request.error);
++    });
++  }));
++}
++
++async function transact<A>(
++  mode: IDBTransactionMode,
++  use: (takes: IDBObjectStore, chunks: IDBObjectStore) => IDBRequest<A> | void,
++): Promise<A | undefined> {
++  const transaction = (await openDatabase()).transaction([TAKES, CHUNKS], mode);
++  const request = use(transaction.objectStore(TAKES), transaction.objectStore(CHUNKS));
++  await new Promise<void>((resolve, reject) => {
++    transaction.addEventListener("complete", () => resolve());
++    transaction.addEventListener("abort", () => reject(transaction.error));
++    transaction.addEventListener("error", () => reject(transaction.error));
++  });
++  return request?.result;
++}
++
++const chunkRange = (id: string) => IDBKeyRange.bound([id, 0], [id, Infinity]);
++const lockName = (id: string) => `${DATABASE_NAME}:${id}`;
++
++function deleteTake(id: string) {
++  return transact("readwrite", (takes, chunks) => {
++    takes.delete(id);
++    chunks.delete(chunkRange(id));
++  });
++}
++
++let recoverable: readonly DictationTake[] = [];
++const listeners = new Set<() => void>();
++let refreshes = 0;
++
++async function refresh(): Promise<void> {
++  const current = ++refreshes;
++  try {
++    const now = Date.now();
++    const stored: DictationTake[] =
++      (await transact("readonly", (takes) => takes.getAll() as IDBRequest<DictationTake[]>)) ?? [];
++    // The browser drops a lock with the page that held it, so a held one is still recording.
++    const { held = [] } = await navigator.locks.query();
++    const locked = new Set(held.map((lock) => lock.name));
++    const idle = stored.filter((take) => !locked.has(lockName(take.id)));
++    const stale = idle.filter(
++      (take) => take.durationMs < MIN_RECOVERABLE_MS || now - take.startedAt > MAX_AGE_MS,
++    );
++    for (const take of stale) void deleteTake(take.id).catch(() => undefined);
++    if (current !== refreshes) return;
++    recoverable = idle
++      .filter((take) => !stale.includes(take))
++      .toSorted((a, b) => b.startedAt - a.startedAt);
++    for (const listener of listeners) listener();
++  } catch {
++    // Without storage or locks there is nothing to recover.
++  }
++}
++
++/** Resolves to the lock's release, or null when another tab or window holds it. */
++function acquire(id: string): Promise<(() => void) | null> {
++  return new Promise((resolve, reject) => {
++    navigator.locks
++      .request(lockName(id), { ifAvailable: true }, (lock) => {
++        if (!lock) return resolve(null);
++        const released = Promise.withResolvers<void>();
++        resolve(released.resolve);
++        return released.promise;
++      })
++      .catch(reject);
++  });
++}
++
++function createClaim(
++  identity: Omit<DictationTake, "durationMs">,
++  lock: Promise<(() => void) | null>,
++): DictationTakeClaim {
++  const { id, ownerKey } = identity;
++  let pending: Float32Array[] = [];
++  let pendingSamples = 0;
++  let savedSamples = 0;
++  let sequence = 0;
++  let ended = false;
++  let complete = true;
++  let writes: Promise<unknown> = lock;
++
++  const flush = () => {
++    if (pendingSamples === 0) return;
++    const samples = new Float32Array(pendingSamples);
++    let offset = 0;
++    for (const pcm of pending) {
++      samples.set(pcm, offset);
++      offset += pcm.length;
++    }
++    pending = [];
++    pendingSamples = 0;
++    savedSamples += samples.length;
++    const take: DictationTake = { ...identity, durationMs: (savedSamples / SAMPLE_RATE) * 1_000 };
++    const key = [id, sequence++];
++    writes = writes
++      .then(() =>
++        transact("readwrite", (takes, chunks) => {
++          takes.put(take);
++          chunks.put(encodeSpeechPcm16(samples), key);
++        }),
++      )
++      .catch(() => {
++        complete = false;
++      });
++  };
++  const end = (settle: () => Promise<unknown>) => {
++    if (ended) return;
++    ended = true;
++    void writes
++      .then(settle)
++      .catch(() => undefined)
++      .then(async () => (await lock)?.())
++      .catch(() => undefined)
++      .then(refresh);
++  };
++
++  return {
++    ownerKey,
++    append: (pcm) => {
++      if (ended) return;
++      // The recognizer's stream may take the buffer, so keep a copy.
++      pending.push(pcm.slice());
++      pendingSamples += pcm.length;
++      if (pendingSamples >= FLUSH_SAMPLES) flush();
++    },
++    read: async () => {
++      flush();
++      await writes;
++      if (!complete) return null;
++      const chunks = await transact(
++        "readonly",
++        (_, store) => store.getAll(chunkRange(id)) as IDBRequest<Uint8Array[]>,
++      ).catch(() => undefined);
++      if (!chunks?.length) return null;
++      const pcm = new Uint8Array(chunks.reduce((total, chunk) => total + chunk.byteLength, 0));
++      let offset = 0;
++      for (const chunk of chunks) {
++        pcm.set(chunk, offset);
++        offset += chunk.byteLength;
++      }
++      return new Float32Array(speechPcm16ToFloat32(pcm).buffer);
++    },
++    keep: () => {
++      if (!ended) flush();
++      end(() => Promise.resolve());
++    },
++    discard: () => end(() => deleteTake(id)),
++  };
++}
++
++/** Starts saving a dictation as it records, or returns null when saving is off or unsupported. */
++export function beginDictationTake(input: {
++  readonly ownerKey: string;
++  readonly label: string | null;
++}): DictationTakeClaim | null {
++  if (!readLocalStorageValue(KEEP_TAKES_KEY, true, Schema.Boolean)) return null;
++  if (typeof indexedDB === "undefined" || !navigator.locks) return null;
++  const id = randomUUID();
++  return createClaim({ ...input, id, startedAt: Date.now() }, acquire(id));
++}
++
++/** Takes over a saved dictation, or returns null when another window has it or it is gone. */
++export async function claimDictationTake(id: string): Promise<DictationTakeClaim | null> {
++  const release = await acquire(id).catch(() => null);
++  if (release) {
++    const take = await transact(
++      "readonly",
++      (takes) => takes.get(id) as IDBRequest<DictationTake | undefined>,
++    ).catch(() => undefined);
++    if (take) {
++      const claim = createClaim(take, Promise.resolve(release));
++      void refresh();
++      return claim;
++    }
++    release();
++  }
++  await refresh();
++  return null;
++}
++
++export async function discardDictationTake(id: string): Promise<void> {
++  (await claimDictationTake(id))?.discard();
++}
++
++const refreshWhenVisible = () => {
++  if (document.visibilityState === "visible") void refresh();
++};
++
++function subscribe(listener: () => void) {
++  if (listeners.size === 0) {
++    void refresh();
++    document.addEventListener("visibilitychange", refreshWhenVisible);
++  }
++  listeners.add(listener);
++  return () => {
++    listeners.delete(listener);
++    if (listeners.size === 0) document.removeEventListener("visibilitychange", refreshWhenVisible);
++  };
++}
++
++/** Saved dictations nothing is recording or transcribing, newest first. */
++export function useRecoverableDictations(): readonly DictationTake[] {
++  return useSyncExternalStore(subscribe, () => recoverable);
++}
++
++export function useKeepsDictationTakes(): boolean {
++  return useLocalStorage(KEEP_TAKES_KEY, true, Schema.Boolean)[0];
++}
++
++/** Turning this off also deletes what is already saved. */
++export function chooseKeepDictationTakes(keep: boolean): void {
++  writeLocalStorageValue(KEEP_TAKES_KEY, keep, true, Schema.Boolean);
++  if (keep) return;
++  void refresh().then(() => {
++    for (const take of recoverable) void discardDictationTake(take.id);
++  });
++}
+diff --git a/apps/web/src/speech/useEnvironmentSpeechInput.browser.test.tsx b/apps/web/src/speech/useEnvironmentSpeechInput.browser.test.tsx
+index 1043e88a..b4e9a014 100644
+--- a/apps/web/src/speech/useEnvironmentSpeechInput.browser.test.tsx
++++ b/apps/web/src/speech/useEnvironmentSpeechInput.browser.test.tsx
+@@ -27,6 +27,11 @@ import {
+   pendingCloudAudioChoice,
+ } from "./voiceConsent";
+ import { writeBrowserClientSettings } from "../clientPersistenceStorage";
++import {
++  chooseKeepDictationTakes,
++  useRecoverableDictations,
++  type DictationTake,
++} from "./dictationTakes";
+ 
+ const mocks = vi.hoisted(() => ({
+   voice: undefined as unknown as ReturnType<typeof useEnvironmentSpeechInput>,
+@@ -62,6 +67,9 @@ const mocks = vi.hoisted(() => ({
+   storedDraft: "" as string | null,
+   renders: 0,
+   onLevel: undefined as ((level: number) => void) | undefined,
++  onPcm: undefined as ((pcm: Float32Array) => void) | undefined,
++  transcribedSamples: [] as number[],
++  streamFails: false,
+ }));
+ 
+ vi.mock("../components/sidebar/mainAppLocation", () => ({
+@@ -212,6 +220,7 @@ function mockPlatform(
+ ) {
+   mocks.platforms.push(environmentId);
+   mocks.onLevel = input.onLevel;
++  mocks.onPcm = input.onPcm;
+   return {
+     recorder: {
+       uri: `blob:${environmentId}`,
+@@ -224,9 +233,18 @@ function mockPlatform(
+     transcriber: {
+       prepare: async () => {
+         mocks.recordingOptions.push(input.getTranscriptionOptions());
++        const streamFails = mocks.streamFails;
++        mocks.streamFails = false;
+         return {
+           locale: "en",
+-          transcribe: async () => {
++          ...(streamFails
++            ? { streaming: { finish: () => Promise.reject(new Error("stream closed")) } }
++            : {}),
++          transcribe: async (uri: string) => {
++            if (uri.startsWith("blob:http"))
++              mocks.transcribedSamples.push(
++                (await (await fetch(uri)).arrayBuffer()).byteLength / 4,
++              );
+             mocks.transcribeCalls.push(
+               input.cloudProvider
+                 ? `${[input.cloudProvider, (input as { cloudModel?: string }).cloudModel].filter(Boolean).join(":")} via ${environmentId}`
+@@ -280,6 +298,8 @@ function setup(options: { readonly destination?: string | null } = {}) {
+   mocks.draft = "";
+   mocks.appleSpeech = false;
+   mocks.storedDraft = "";
++  mocks.transcribedSamples = [];
++  mocks.streamFails = false;
+ }
+ 
+ function setDestination(environmentId: string | null) {
+@@ -816,3 +836,81 @@ it("keeps a raw recording in its thread draft while a question prompt takes the
+     localStorage.removeItem(key);
+   }
+ });
++
++function Takes({ onTakes }: { readonly onTakes: (takes: readonly DictationTake[]) => void }) {
++  const takes = useRecoverableDictations();
++  useLayoutEffect(() => onTakes(takes), [onTakes, takes]);
++  return null;
++}
++
++/** Records two seconds into a stored thread draft, in the 100 ms chunks the microphone delivers. */
++async function dictateTwoSeconds() {
++  await act(() => mocks.voice.start());
++  expect(mocks.voice.state.phase).toBe("recording");
++  for (let i = 0; i < 20; i++) mocks.onPcm?.(new Float32Array(1_600).fill(0.25));
++}
++
++it.each([
++  ["its connection drops", false],
++  ["its live stream fails", true],
++])("recovers everything said when %s", async (name, streamFails) => {
++  setup({ destination: "env-a" });
++  mocks.streamFails = streamFails;
++  const ownerKey = name;
++  let takes: readonly DictationTake[] = [];
++  const own = () => takes.filter((take) => take.ownerKey === ownerKey);
++  const view = () => (
++    <>
++      <Probe ownerKey={ownerKey} persistent />
++      <Takes onTakes={(next) => void (takes = next)} />
++    </>
++  );
++  await using screen = await render(view());
++  await dictateTwoSeconds();
++  // Another window must not offer a dictation that is still recording.
++  expect(own()).toEqual([]);
++
++  if (streamFails) {
++    await act(() => mocks.voice.stop());
++    expect(mocks.voice.state.errorCode).toBe("transcription-failed");
++    await act(() => mocks.voice.start());
++  } else {
++    mocks.connected.delete("env-a");
++    await screen.rerender(view());
++    await vi.waitFor(() => expect(own()).toMatchObject([{ durationMs: 2_000 }]));
++    mocks.connected.add("env-a");
++    await screen.rerender(view());
++    await vi.waitFor(() => expect(mocks.voice.canRecover).toBe(true));
++    await act(() => mocks.voice.recover(own()[0]!.id));
++  }
++  expect(mocks.transcribedSamples).toEqual([32_000]);
++  await vi.waitFor(() =>
++    expect(mocks.committed).toHaveBeenCalledExactlyOnceWith("dictated", expect.anything()),
++  );
++  await vi.waitFor(() => expect(own()).toEqual([]));
++});
++
++it.each([
++  ["the transcript lands", () => mocks.voice.stop(), true],
++  ["the user discards the recording", () => mocks.voice.cancel(), true],
++  ["saving is turned off", () => mocks.connected.delete("env-a"), false],
++])("keeps no audio once %s", async (name, finish, keeps) => {
++  setup({ destination: "env-a" });
++  chooseKeepDictationTakes(keeps);
++  const ownerKey = name;
++  await using screen = await render(<Probe ownerKey={ownerKey} persistent />);
++  await dictateTwoSeconds();
++  await act(async () => void (await finish()));
++  await screen.rerender(<Probe ownerKey={ownerKey} persistent />);
++  await vi.waitFor(() => expect(mocks.voice.state.phase).toBe("idle"));
++  chooseKeepDictationTakes(true);
++
++  await vi.waitFor(async () => {
++    const { held = [], pending = [] } = await navigator.locks.query();
++    expect([...held, ...pending]).toEqual([]);
++  });
++  const onTakes = vi.fn<(takes: readonly DictationTake[]) => void>();
++  await screen.rerender(<Takes onTakes={onTakes} />);
++  await vi.waitFor(() => expect(onTakes.mock.calls.length).toBeGreaterThan(1));
++  expect(onTakes.mock.lastCall?.[0].filter((take) => take.ownerKey === ownerKey)).toEqual([]);
++});
+diff --git a/apps/web/src/speech/useEnvironmentSpeechInput.ts b/apps/web/src/speech/useEnvironmentSpeechInput.ts
+index 4f039a2d..53fc52a2 100644
+--- a/apps/web/src/speech/useEnvironmentSpeechInput.ts
++++ b/apps/web/src/speech/useEnvironmentSpeechInput.ts
+@@ -151,10 +151,10 @@ type HookInput = {
+ };
+ 
+ /**
+- * Dictation audio leaves this device only for the environment the person chose, and the
+- * recording is abandoned the moment that choice changes or its connection drops. Apple Speech
+- * ("device") and `localDefaultEnvironmentId`, the environment on this same machine, keep audio
+- * on the device; the latter becomes a grant only on a mic press.
++ * Dictation audio leaves this device only for the environment the person chose; recording stops
++ * the moment that choice changes or its connection drops (`dictationTakes` can recover it). Apple
++ * Speech ("device") and `localDefaultEnvironmentId`, the environment on this same machine, keep
++ * audio on the device; the latter becomes a grant only on a mic press.
+  */
+ export function useVoiceTranscriptionDestination() {
+   const gt = useGT();
+@@ -291,9 +291,11 @@ export function useEnvironmentSpeechInput(input: HookInput) {
+   const busyElsewhere = !owns && voiceInputBlocksSubmission(snapshot.state);
+ 
+   const startRequestRef = useRef(0);
+-  const grantedPressRef = useRef<{ readonly owner: string; readonly settle: () => void } | null>(
+-    null,
+-  );
++  const grantedPressRef = useRef<{
++    readonly owner: string;
++    readonly takeId: string | null;
++    readonly settle: () => void;
++  } | null>(null);
+   // Ends a granted press that will not start, so whoever awaits `start()` stops waiting.
+   const dropGrantedPress = (owner?: string) => {
+     const press = grantedPressRef.current;
+@@ -390,7 +392,7 @@ export function useEnvironmentSpeechInput(input: HookInput) {
+     previousOwnerRef.current = input.ownerKey;
+     startRequestRef.current += 1;
+     if (previous !== input.ownerKey) session?.ownerChanged(previous);
+-    else if (session?.ownerKey === input.ownerKey) session.cancel();
++    else if (session?.ownerKey === input.ownerKey) session.interrupt();
+   }, [input.ownerKey, input.disabled, session]);
+ 
+   const submitAfterDictation = useStableCallback((submit: (text: string) => void) => {
+@@ -598,12 +600,16 @@ export function useEnvironmentSpeechInput(input: HookInput) {
+     },
+   );
+ 
+-  const start = useStableCallback(async () => {
++  const startOrRecover = useStableCallback(async (takeId: string | null) => {
++    const record = (onStatus?: (latestStatus: EnvironmentSpeechStatus) => void) =>
++      takeId === null
++        ? destinationSession?.start(createTarget(), onStatus)
++        : destinationSession?.recover(createTarget(), takeId, onStatus);
+     if (latestRef.current.input.disabled || (session && voiceInputBlocksSubmission(session.state)))
+       return;
+-    if (session !== destinationSession && session?.state.phase === "error") session.cancel();
++    if (session !== destinationSession && session?.state.phase === "error") session.interrupt();
+     if (rawAudio) {
+-      if (destinationSession) await destinationSession.start(createTarget());
++      await record();
+       return;
+     }
+     if (setup.downloading) {
+@@ -619,7 +625,7 @@ export function useEnvironmentSpeechInput(input: HookInput) {
+         const environmentId = destination.localDefaultEnvironmentId;
+         dropGrantedPress();
+         await new Promise<void>((settle) => {
+-          const press = { owner: latestRef.current.input.ownerKey, settle };
++          const press = { owner: latestRef.current.input.ownerKey, takeId, settle };
+           grantedPressRef.current = press;
+           window.setTimeout(() => {
+             if (grantedPressRef.current === press) dropGrantedPress();
+@@ -633,7 +639,7 @@ export function useEnvironmentSpeechInput(input: HookInput) {
+       return;
+     }
+     if (!destinationSession) return;
+-    if (rawAudioChoice === null && input.acceptsAudio) {
++    if (takeId === null && rawAudioChoice === null && input.acceptsAudio) {
+       setRawAudioChoice(false);
+       toastManager.add({
+         type: "info",
+@@ -648,7 +654,7 @@ export function useEnvironmentSpeechInput(input: HookInput) {
+     const request = ++startRequestRef.current;
+     const owner = latestRef.current.input.ownerKey;
+     if (onDevice || cloudProvider) {
+-      await destinationSession.start(createTarget());
++      await record();
+       return;
+     }
+     if (!prepared) return;
+@@ -662,14 +668,14 @@ export function useEnvironmentSpeechInput(input: HookInput) {
+       if (!stillCurrent()) return;
+       setStatus({ prepared, value: latestStatus });
+       if (!latestStatus.supported) {
+-        destinationSession.cancel();
++        destinationSession.interrupt();
+         toastManager.add({
+           type: "error",
+           title: m(msg("Voice input is not available")),
+           description: latestStatus.reason,
+         });
+       } else if (latestStatus.state === "missing-model") {
+-        destinationSession.cancel();
++        destinationSession.interrupt();
+         await loadSetupCatalog(prepared, latestStatus.modelId, latestStatus.benchmarkTier, request);
+       }
+     };
+@@ -695,11 +701,9 @@ export function useEnvironmentSpeechInput(input: HookInput) {
+         return;
+     }
+ 
+-    await destinationSession.start(
+-      createTarget(),
+-      (latestStatus) => void handleStatus(latestStatus),
+-    );
++    await record((latestStatus) => void handleStatus(latestStatus));
+   });
++  const start = useStableCallback(() => startOrRecover(null));
+ 
+   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- continues the mic press that granted this machine as the destination once that grant's session and connection exist
+   useEffect(() => {
+@@ -713,7 +717,7 @@ export function useEnvironmentSpeechInput(input: HookInput) {
+     )
+       return;
+     grantedPressRef.current = null;
+-    if (canResume) void start().finally(press.settle);
++    if (canResume) void startOrRecover(press.takeId).finally(press.settle);
+     else press.settle();
+   }, [
+     grantId,
+@@ -723,7 +727,7 @@ export function useEnvironmentSpeechInput(input: HookInput) {
+     input.ownerKey,
+     input.disabled,
+     rawAudio,
+-    start,
++    startOrRecover,
+   ]);
+ 
+   const destinationReady =
+@@ -786,6 +790,9 @@ export function useEnvironmentSpeechInput(input: HookInput) {
+     freezesEditor:
+       voiceInputBlocksSubmission(state) && (!input.allowDraftEdits || snapshot.sendPending),
+     start,
++    canRecover: rawAudio || destinationReady,
++    /** Finishes a saved dictation into this draft, wherever it was recorded. */
++    recover: useStableCallback((takeId: string) => startOrRecover(takeId)),
+     rawAudio,
+     prewarm: useStableCallback(() => {
+       if (rawAudio || !grantId || !prepared || cloudProvider || onDevice || state.phase !== "idle")
+diff --git a/apps/web/src/speech/voiceInputSession.ts b/apps/web/src/speech/voiceInputSession.ts
+index a7cb8924..77368e63 100644
+--- a/apps/web/src/speech/voiceInputSession.ts
++++ b/apps/web/src/speech/voiceInputSession.ts
+@@ -32,6 +32,7 @@ import {
+   createAppleSpeechVoiceInputPlatform,
+   createBrowserVoiceInputPlatform,
+ } from "./browserVoiceInput";
++import { beginDictationTake, claimDictationTake, type DictationTakeClaim } from "./dictationTakes";
+ import { runEnvironmentSpeech } from "./runEnvironmentSpeech";
+ import {
+   bindAudioGrant,
+@@ -128,6 +129,8 @@ export class VoiceInputSession {
+   readonly key: SessionKey;
+   private readonly controller: VoiceInputController;
+   private target: VoiceInputTarget | null = null;
++  /** The saved audio of the recording in progress, or of one whose transcription can be retried. */
++  private take: DictationTakeClaim | null = null;
+   private pendingSubmission: {
+     readonly ownerKey: string;
+     readonly submit: (text: string) => void;
+@@ -206,6 +209,7 @@ export class VoiceInputSession {
+         for (const listener of this.levelListeners) listener();
+         this.publishActivity({ ...this.activity, level, levels: this.activity.levels + 1 });
+       },
++      onPcm: (pcm: Float32Array) => this.take?.append(pcm),
+       onError: (failure: VoiceInputFailure) => {
+         if (!this.disposed) void this.controller.interruptRecording(failure);
+       },
+@@ -304,6 +308,7 @@ export class VoiceInputSession {
+       },
+       onStateChange: (state) => {
+         if (this.disposed) return;
++        this.settleTake(state);
+         const recordingStartedAt =
+           state.phase !== "recording" ? null : (this.snapshot.recordingStartedAt ?? Date.now());
+         this.publish({
+@@ -367,10 +372,44 @@ export class VoiceInputSession {
+     onSpeechStatus?: (status: EnvironmentSpeechStatus) => void,
+   ): Promise<void> {
+     if (this.disposed) return Promise.resolve();
+-    const busyElsewhere =
+-      voiceInputBlocksSubmission(this.controller.currentState) &&
+-      this.target?.ownerKey !== target.ownerKey;
+-    if (busyElsewhere) return Promise.resolve();
++    const sameOwner = this.target?.ownerKey === target.ownerKey;
++    if (voiceInputBlocksSubmission(this.controller.currentState) && !sameOwner)
++      return Promise.resolve();
++    this.setTarget(target, onSpeechStatus);
++    return this.controller.currentState.phase === "error" && sameOwner && this.take
++      ? this.retry(this.take)
++      : this.controller.start();
++  }
++
++  /** Streaming leaves no audio in memory, but the saved take still has all of it. */
++  private async retry(take: DictationTakeClaim): Promise<void> {
++    if (!this.controller.holdsFailedRecording && (await this.transcribeTake(take))) return;
++    await this.controller.start();
++  }
++
++  /** Transcribes a saved dictation into `target`, or does nothing while the microphone is in use. */
++  async recover(
++    target: VoiceInputTarget,
++    takeId: string,
++    onSpeechStatus?: (status: EnvironmentSpeechStatus) => void,
++  ): Promise<void> {
++    if (this.disposed || voiceInputBlocksSubmission(this.controller.currentState)) return;
++    const take = await claimDictationTake(takeId);
++    if (!take) return;
++    if (this.disposed || voiceInputBlocksSubmission(this.controller.currentState)) {
++      take.keep();
++      return;
++    }
++    this.releaseTake();
++    this.take = take;
++    this.setTarget(target, onSpeechStatus);
++    if (!(await this.transcribeTake(take)) && this.take === take) this.releaseTake();
++  }
++
++  private setTarget(
++    target: VoiceInputTarget,
++    onSpeechStatus?: (status: EnvironmentSpeechStatus) => void,
++  ): void {
+     this.pendingSubmission = null;
+     this.target = target;
+     this.onSpeechStatus = onSpeechStatus;
+@@ -379,7 +418,37 @@ export class VoiceInputSession {
+     this.publishActivity(SILENT_ACTIVITY);
+     const draftHadText = (target.readDraft()?.text.trim().length ?? 0) > 0;
+     this.publish({ ...this.snapshot, target, draftHadText });
+-    return this.controller.start();
++  }
++
++  private async transcribeTake(take: DictationTakeClaim): Promise<boolean> {
++    const samples = await take.read();
++    if (!samples || this.take !== take) return false;
++    await this.controller.recover(URL.createObjectURL(new Blob([samples])));
++    return true;
++  }
++
++  /** The saved audio goes once its words are in the draft or the user gives them up; nothing else removes it. */
++  private settleTake(state: VoiceInputState): void {
++    if (state.phase === "recording") {
++      this.releaseTake();
++      const target = this.target;
++      this.take = target?.persistent
++        ? beginDictationTake({ ownerKey: target.ownerKey, label: target.label })
++        : null;
++    } else if (
++      state.phase === "idle" ||
++      (state.phase === "error" && state.errorCode === "no-speech")
++    ) {
++      this.take?.discard();
++      this.take = null;
++    } else if (state.phase === "error" && state.errorCode !== "transcription-failed") {
++      this.releaseTake();
++    }
++  }
++
++  private releaseTake(): void {
++    this.take?.keep();
++    this.take = null;
+   }
+ 
+   /** A newly mounted editor for the recording's draft replaces the target that started it. */
+@@ -415,6 +484,12 @@ export class VoiceInputSession {
+     this.controller.cancel();
+   }
+ 
++  /** Ends the dictation without the user asking to, so what was said stays recoverable. */
++  interrupt(): void {
++    this.releaseTake();
++    this.cancel();
++  }
++
+   skipPostProcessing(): void {
+     this.controller.skipPostProcessing();
+   }
+@@ -424,12 +499,14 @@ export class VoiceInputSession {
+     if (this.target?.ownerKey !== ownerKey) return;
+     if (this.target.persistent && this.target.readDraft() !== null) return;
+     this.pendingSubmission = null;
++    this.releaseTake();
+     this.controller.ownerChanged();
+   }
+ 
+   dispose(): void {
+     this.disposed = true;
+     this.pendingSubmission = null;
++    this.releaseTake();
+     this.controller.dispose();
+     this.listeners.clear();
+     this.activityListeners.clear();
+diff --git a/docs/user/voice-input.md b/docs/user/voice-input.md
+index 13bef5b4..842f75f9 100644
+--- a/docs/user/voice-input.md
++++ b/docs/user/voice-input.md
+@@ -41,6 +41,7 @@ The **Model** line downloads the selected model. To pick another, open **Advance
+ 
+ - You can keep typing, paste text, or mention files in the chat composer while you dictate. Cancelling dictation keeps your edits.
+ - Press the microphone button or `mod+shift+d` to start (`Esc` discards; max recording length: **5 minutes**). While you record, the microphone becomes **Stop**: press it or the shortcut again to put the transcript in your draft without sending.
++- On web and desktop, a dictation cut short by quitting, a crash or a lost connection isn't lost. Reopen the draft and press **Recover** to add its transcript, or **Discard**. A new thread links to it when it belongs to another draft. The audio stays on your device for up to 7 days, until you do either. To stop saving it, turn off **Settings → Voice → Keep unfinished dictations**.
+ - Configure tap vs. hold behavior in **Settings → Voice → Advanced → Dictation shortcut** (**Auto**, **Hold**, or **Toggle**), or remap the chord in [Keybindings](./keybindings.md).
+ - Pressing **Send** (or Save/Comment/Submit) while recording finishes transcription and submits automatically.
+ 
+diff --git a/packages/client-runtime/src/voice-input/controller.ts b/packages/client-runtime/src/voice-input/controller.ts
+index 1da5015c..927930c2 100644
+--- a/packages/client-runtime/src/voice-input/controller.ts
++++ b/packages/client-runtime/src/voice-input/controller.ts
+@@ -416,8 +416,27 @@ export class VoiceInputController {
+     return this.state;
+   }
+ 
+-  async start(): Promise<void> {
++  /** The failed recording is still in memory, so the next start transcribes it again. */
++  get holdsFailedRecording(): boolean {
++    return this.retryRecording !== null;
++  }
++
++  start(): Promise<void> {
++    return this.begin(null);
++  }
++
++  /** Finishes a recording that was saved earlier, as if it had just been stopped. Takes over `uri`. */
++  recover(uri: string): Promise<void> {
++    return this.begin(uri);
++  }
++
++  private async begin(savedUri: string | null): Promise<void> {
+     if (this.state.phase !== "idle" && this.state.phase !== "error") return;
++    if (savedUri) {
++      this.retryRecording = null;
++      this.deleteOwnedRecordings();
++      this.rememberRecordingUri(savedUri);
++    }
+     const initiatingDraft = this.dependencies.readDraft();
+     if (!initiatingDraft) {
+       this.setError(msg("This draft is no longer available."), "retry", "draft-unavailable");
+@@ -471,16 +490,18 @@ export class VoiceInputController {
+         return;
+       }
+ 
+-      const permission = await this.dependencies.requestPermission();
+-      if (!this.isCurrent(operationToken)) return;
+-      if (this.dependencies.canStart?.() === false) return this.cancel();
+-      if (!permission.granted) {
+-        this.setError(
+-          msg("Microphone access is required for voice input."),
+-          permission.canAskAgain ? "retry" : "settings",
+-          "microphone-blocked",
+-        );
+-        return;
++      if (!savedUri) {
++        const permission = await this.dependencies.requestPermission();
++        if (!this.isCurrent(operationToken)) return;
++        if (this.dependencies.canStart?.() === false) return this.cancel();
++        if (!permission.granted) {
++          this.setError(
++            msg("Microphone access is required for voice input."),
++            permission.canAskAgain ? "retry" : "settings",
++            "microphone-blocked",
++          );
++          return;
++        }
+       }
+ 
+       try {
+@@ -494,6 +515,15 @@ export class VoiceInputController {
+       }
+       if (!this.isCurrent(operationToken)) return;
+ 
++      if (savedUri) {
++        this.recordingUri = savedUri;
++        this.capturedDraft = initiatingDraft;
++        // Releasing the capture that never ran tells the transcriber not to wait for live audio.
++        this.recordingConfigured = true;
++        await this.finishRecording(true, savedUri);
++        return;
++      }
++
+       await this.dependencies.configureRecording();
+       this.recordingConfigured = true;
+       if (!this.isCurrent(operationToken)) return;
