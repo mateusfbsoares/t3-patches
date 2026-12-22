@@ -14,8 +14,6 @@ All current changes target the desktop frontend. The updater reads only [patches
 | [Settle Only Key](patches/frontend/settle-only-key) | [0001](patches/frontend/settle-only-key/0001-settle-key-never-reopens.patch) | On a settled thread, the settle key opens an active thread, or a new one without a project. |
 | [Side Chat Settle](patches/frontend/side-chat-settle) | [0001](patches/frontend/side-chat-settle/0001-settle-focused-side-chat.patch) | The settle key works inside a side chat, and settled side chats fold away in the thread details. |
 | [Side Chat Shortcut](patches/frontend/side-chat-shortcut) | [0001](patches/frontend/side-chat-shortcut/0001-ask-in-side-chat-shortcut.patch) | Adds a key command that opens a side chat citing the selection. |
-| [Sidebar Tabs](patches/frontend/sidebar-tabs) | [0001](patches/frontend/sidebar-tabs/0001-inbox-working-snoozed-settled-tabs.patch) | Shows the thread list's sections as tabs with live counts instead of shelves. |
-| [Sidebar Tabs](patches/frontend/sidebar-tabs) | [0002](patches/frontend/sidebar-tabs/0002-existing-sidebar-tests-use-tabs.patch) | Moves the official sidebar tests to the tabs. |
 
 ## Maintaining a feature
 
