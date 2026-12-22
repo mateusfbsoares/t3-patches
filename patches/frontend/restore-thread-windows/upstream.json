@@ -1,0 +1,22 @@
+{
+  "title": "Restore Thread Windows",
+  "ends": "An official nightly reopens thread pop-out windows after a restart. Then remove the patch, its catalog rows and the fork branch.",
+  "link": "https://github.com/pingdotgg/t3code/discussions/53433",
+  "watch": [
+    {
+      "label": "what draws the thread windows",
+      "file": "apps/web/src/components/ThreadPopoutHost.tsx",
+      "from": "export function ThreadPopoutHost()",
+      "to": "\n}",
+      "fingerprint": "306f614ee6e71e9c"
+    },
+    {
+      "label": "the list of open thread windows",
+      "file": "apps/web/src/threadPopoutStore.ts",
+      "from": "export const useThreadPopoutStore",
+      "to": "\n}",
+      "fingerprint": "0e4b93a36b3f35b6"
+    }
+  ],
+  "reviewed": "v0.1.18-nightly.20261221.6574"
+}
