@@ -1,5 +1,5 @@
 diff --git a/apps/web/src/components/Sidebar.tabs.browser.test.tsx b/apps/web/src/components/Sidebar.tabs.browser.test.tsx
-index 814f79b802..923f66261b 100644
+index 814f79b802..0760cc1ec6 100644
 --- a/apps/web/src/components/Sidebar.tabs.browser.test.tsx
 +++ b/apps/web/src/components/Sidebar.tabs.browser.test.tsx
 @@ -1,6 +1,6 @@
@@ -10,16 +10,15 @@ index 814f79b802..923f66261b 100644
  import { expect, it, vi } from "vite-plus/test";
  import { page } from "vite-plus/test/browser";
  
-@@ -25,6 +25,8 @@ vi.mock("./sidebar/SidebarChrome", () => ({
+@@ -25,6 +25,7 @@ vi.mock("./sidebar/SidebarChrome", () => ({
    SidebarChromeFooter: () => null,
  }));
  
-+("/home/mateus/.t3/scratch/2026-12-22-show-the-current-with-real-75f63de0/t3code/apps/web/shots-tmp");
 +const NOW = Date.parse("2026-01-10T12:00:00.000Z");
  const environmentId = EnvironmentId.make("local");
  const projectId = ProjectId.make("web");
  const running = {
-@@ -139,6 +141,68 @@ it("lists a tab's threads on hover and opens the one clicked", async () => {
+@@ -139,6 +140,68 @@ it("lists a tab's threads on hover and opens the one clicked", async () => {
      .toHaveAttribute("aria-selected", "true");
  });
  
