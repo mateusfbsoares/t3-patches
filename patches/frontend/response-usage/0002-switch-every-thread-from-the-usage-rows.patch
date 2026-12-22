@@ -1059,10 +1059,10 @@ index 0000000000..96622ab29a
 +}
 diff --git a/apps/web/src/components/chat/useSwitchProvider.ts b/apps/web/src/components/chat/useSwitchProvider.ts
 new file mode 100644
-index 0000000000..1064cd52d3
+index 0000000000..0fd8e9e395
 --- /dev/null
 +++ b/apps/web/src/components/chat/useSwitchProvider.ts
-@@ -0,0 +1,303 @@
+@@ -0,0 +1,315 @@
 +import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 +import { isReasoningSelect } from "@t3tools/client-runtime/model-traits";
 +import {
@@ -1087,11 +1087,13 @@ index 0000000000..1064cd52d3
 +  DraftId,
 +  useComposerDraftStore,
 +} from "../../composerDraftStore";
-+import { readEnvironmentSettings, useUpdateEnvironmentSettings } from "../../hooks/useSettings";
++import { readEnvironmentSettings } from "../../hooks/useSettings";
 +import { resolveAppModelSelectionForInstance } from "../../modelSelection";
 +import { getProviderModelCapabilities } from "../../providerModels";
 +import { appAtomRegistry } from "../../rpc/atomRegistry";
++import { useAtomCommand } from "../../state/use-atom-command";
 +import { readVisibleThreadShells } from "../../state/entities";
++import { useConnectedEnvironmentIds } from "../../state/environments";
 +import { serverEnvironment } from "../../state/server";
 +import { stackedThreadToast, toastManager } from "../ui/toast";
 +import { readProviderLocks } from "./providerLocks";
@@ -1187,7 +1189,11 @@ index 0000000000..1064cd52d3
 +  fallbackEnvironmentId?: EnvironmentId | null,
 +) {
 +  const gt = useGT();
-+  const updateEnvironmentSettings = useUpdateEnvironmentSettings(fallbackEnvironmentId ?? null);
++  const connectedEnvironmentIds = useConnectedEnvironmentIds();
++  const updateServerSettings = useAtomCommand(serverEnvironment.updateSettings, {
++    label: "server settings update",
++    reportFailure: false,
++  });
 +  return (driver: ProviderDriverKind) => {
 +    const store = useComposerDraftStore.getState();
 +    const sticky = {
@@ -1263,7 +1269,7 @@ index 0000000000..1064cd52d3
 +      // Other unsent chats are out of sight, so only the open one counts.
 +      if (result === "switched" && draft.threadId === openThreadId) switched += 1;
 +    }
-+    // Update the environment's default model (and sticky fallback) so new threads start here at Medium reasoning.
++    // Update the default model (at Medium reasoning) on every connected environment, plus sticky fallback.
 +    const openEnvironmentId =
 +      (openThreadId === null
 +        ? undefined
@@ -1273,29 +1279,34 @@ index 0000000000..1064cd52d3
 +          )?.environmentId)) ??
 +      fallbackEnvironmentId ??
 +      undefined;
-+    let defaultChanged = false;
-+    let previousDefaultModelSelection: ModelSelection | null | undefined;
-+    if (openEnvironmentId !== undefined) {
-+      const providers = readProviders(openEnvironmentId);
++    const targetEnvironments = new Set<EnvironmentId>(connectedEnvironmentIds);
++    if (openEnvironmentId !== undefined) targetEnvironments.add(openEnvironmentId);
++    const previousDefaults = new Map<EnvironmentId, ModelSelection | null>();
++    for (const envId of targetEnvironments) {
++      const providers = readProviders(envId);
 +      const provider = switchTarget(providers, driver);
-+      const defaultSelection = provider ? modelFor(openEnvironmentId, providers, provider) : null;
-+      store.setStickyModelSelection(defaultSelection);
-+      if (defaultSelection !== null && openEnvironmentId === fallbackEnvironmentId) {
-+        const currentDefault =
-+          appAtomRegistry.get(serverEnvironment.settingsValueAtom(openEnvironmentId))
-+            ?.defaultModelSelection ?? null;
-+        if (
-+          currentDefault?.instanceId !== defaultSelection.instanceId ||
-+          currentDefault?.model !== defaultSelection.model ||
-+          JSON.stringify(currentDefault?.options ?? null) !==
-+            JSON.stringify(defaultSelection.options ?? null)
-+        ) {
-+          previousDefaultModelSelection = currentDefault;
-+          defaultChanged = true;
-+          updateEnvironmentSettings({ defaultModelSelection: defaultSelection });
-+        }
++      const defaultSelection = provider ? modelFor(envId, providers, provider) : null;
++      if (envId === openEnvironmentId) {
++        store.setStickyModelSelection(defaultSelection);
++      }
++      if (defaultSelection === null) continue;
++      const currentDefault =
++        appAtomRegistry.get(serverEnvironment.settingsValueAtom(envId))?.defaultModelSelection ??
++        null;
++      if (
++        currentDefault?.instanceId !== defaultSelection.instanceId ||
++        currentDefault?.model !== defaultSelection.model ||
++        JSON.stringify(currentDefault?.options ?? null) !==
++          JSON.stringify(defaultSelection.options ?? null)
++      ) {
++        previousDefaults.set(envId, currentDefault);
++        void updateServerSettings({
++          environmentId: envId,
++          input: { patch: { defaultModelSelection: defaultSelection } },
++        });
 +      }
 +    }
++    const defaultChanged = previousDefaults.size > 0;
 +
 +    const name = PROVIDER_DISPLAY_NAMES[driver] ?? driver;
 +    const notes = [
@@ -1352,9 +1363,10 @@ index 0000000000..1064cd52d3
 +                  toastManager.close(toastId);
 +                  restorePicks(changed);
 +                  useComposerDraftStore.setState(sticky);
-+                  if (defaultChanged) {
-+                    updateEnvironmentSettings({
-+                      defaultModelSelection: previousDefaultModelSelection ?? null,
++                  for (const [envId, previousDefault] of previousDefaults) {
++                    void updateServerSettings({
++                      environmentId: envId,
++                      input: { patch: { defaultModelSelection: previousDefault } },
 +                    });
 +                  }
 +                },
