@@ -43,7 +43,7 @@ announce_all() {
   done
 }
 fail() {
-  announce "build-failed:${tag:-unknown}:${patch_hash:-}:$1" build-failed "The patched T3 Code build failed" "$1 Still serving the previous build. If T3 Code misbehaves, use View → restore the built-in frontend."
+  announce "build-failed:${tag:-unknown}:${patch_hash:-}:$1" build-failed "Your T3 Code patches could not be rebuilt" "T3 Code keeps running the last working build, so nothing changed yet. Ask the 🩹 T3 Patches thread to fix it. Reason: $1"
   echo "failed: $1" >"$STATE/status"
   exit 1
 }
@@ -96,6 +96,8 @@ if [[ ${1:-} != --force && -f $STATE/stamp && $(<"$STATE/stamp") == "$stamp" && 
   exit 0
 fi
 log "building $stamp"
+previous_tag=""
+[[ -f $STATE/stamp ]] && previous_tag=$(cut -d' ' -f1 "$STATE/stamp")
 
 # Shallow checkout of exactly the installed version; keeps node_modules between runs.
 if [[ ! -d $SRC/.git ]]; then
@@ -114,7 +116,8 @@ git -C "$SRC" gc -q --prune=now
 if changes=$("$ROOT/bin/upstream-check" "$SRC" "$tag" "$STATE/upstream.json" "${features[@]}"); then
   announce_all <<<"$changes"
 else
-  announce "check-failed:$tag" check-failed "Could not compare patches with the official version" "Tried with $tag. See: journalctl --user -u t3code-custom-ui.service"
+  # Nothing for Mateus to do: the next build tries again. Kept out of notifications on purpose.
+  log "Could not compare the patches with the official code of $tag; the next build tries again."
 fi
 
 # Skip incompatible patches individually and report partial builds.
@@ -124,7 +127,15 @@ for p in "${PATCHES[@]}"; do
     git -C "$SRC" apply "$PWD/$p"
   else
     patched=partial
-    announce "patch-skipped:$tag:$p:$patch_hash" patch-skipped "A patch no longer applies: ${p%%/*}" "$p was skipped for $tag. Update it, or remove it if the official version replaced it."
+    feature=${p%%/*}
+    if [[ -n $(git -C "$ROOT" status --porcelain -- "patches/frontend/$p") ]]; then
+      # Uncommitted: an agent is still writing this patch, and its own rebuild tells it.
+      log "Skipped $p, which is still being edited (uncommitted)."
+    elif [[ -n $previous_tag && $previous_tag != "$tag" ]]; then
+      announce "patch-skipped:$tag:$p:$patch_hash" patch-skipped "T3 Code updated: “$feature” is off for now" "The update to $version changed code that this patch edits, so it was left out. Your other patches still work. To get it back, ask the 🩹 T3 Patches thread to update it, or to remove it if T3 Code now does the same."
+    else
+      announce "patch-skipped:$tag:$p:$patch_hash" patch-skipped "“$feature” is off: it clashes with another patch" "The last change to it no longer fits with the other patches, so this rebuild left it out. Your other patches still work. Ask the 🩹 T3 Patches thread to fix “$feature”."
+    fi
   fi
 done
 
