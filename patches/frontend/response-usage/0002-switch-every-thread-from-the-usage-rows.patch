@@ -394,7 +394,7 @@ index 1b194fc420..d91439cdb0 100644
  function Limit({ change, left, resetsIn, stale }: LimitCell) {
    const gt = useGT();
 diff --git a/apps/web/src/components/chat/RunUsageLine.tsx b/apps/web/src/components/chat/RunUsageLine.tsx
-index 96c07d3e55..8080befa7b 100644
+index 96c07d3e55..6588756fef 100644
 --- a/apps/web/src/components/chat/RunUsageLine.tsx
 +++ b/apps/web/src/components/chat/RunUsageLine.tsx
 @@ -1,20 +1,29 @@
@@ -713,7 +713,7 @@ index 96c07d3e55..8080befa7b 100644
 +      environmentId={environmentId}
 +      interactive
 +      compact
-+      className="mt-1.5 px-0.5"
++      className="mx-auto mt-1.5 px-0.5"
 +      ownLabel={gt`Selected provider`}
 +      details={[
 +        ...rows.flatMap(text.leftDetails),
