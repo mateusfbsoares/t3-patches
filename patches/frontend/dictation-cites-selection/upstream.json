@@ -1,0 +1,19 @@
+{
+  "title": "Dictation Cites Selection",
+  "ends": "An official nightly cites the selected text when dictation starts. Then remove the patch, its catalog rows and the fork branch.",
+  "link": "https://github.com/pingdotgg/t3code/discussions/51498",
+  "watch": [
+    {
+      "label": "dictation shortcut",
+      "file": "apps/web/src/speech/useDictationShortcut.ts",
+      "fingerprint": "ca306a04e803470c"
+    },
+    {
+      "label": "citing docs",
+      "file": "docs/user/composer.md",
+      "lines": "\\b[Cc]ite\\b",
+      "fingerprint": "9b3349c498e2987b"
+    }
+  ],
+  "reviewed": "v0.1.18-nightly.20261221.6574"
+}

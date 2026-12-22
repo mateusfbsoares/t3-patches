@@ -1,0 +1,523 @@
+diff --git a/apps/web/src/components/ChatView.tsx b/apps/web/src/components/ChatView.tsx
+index 467f28b40e..fda7de2dd2 100644
+--- a/apps/web/src/components/ChatView.tsx
++++ b/apps/web/src/components/ChatView.tsx
+@@ -377,6 +377,7 @@ import {
+   RevertConfirmHost,
+ } from "./chat/ChatOverlayHosts";
+ import type { AssistantCitationRequest } from "./chat/AssistantCitationSource";
++import type { CitableSelectionHandle } from "./chat/AssistantSelectionToolbar";
+ import { useCitedHistory } from "./chat/citationProcedure";
+ import type {
+   MessagesTimelineHistoryControls,
+@@ -859,6 +860,7 @@ export default function ChatView(props: ChatViewProps) {
+   const composerFilesRef = useRef<ComposerFileAttachment[]>([]);
+   const composerTerminalContextsRef = useRef<TerminalContextDraft[]>([]);
+   const branchToolbarRef = useRef<BranchToolbarHandle>(null);
++  const citableSelectionRef = useRef<CitableSelectionHandle>(null);
+   const citeAssistantText = (
+     citation: AssistantCitation,
+     sourceAnchor: AssistantCitationSourceAnchor,
+@@ -4301,6 +4303,7 @@ export default function ChatView(props: ChatViewProps) {
+                   citationRequest={citationRequest}
+                   citationHistory={citationHistory}
+                   onCiteAssistantText={citeAssistantTextStable}
++                  citableSelectionRef={citableSelectionRef}
+                   getShortcutContext={getShortcutContextStable}
+                   {...(sideChat.available && sideChatDisabledReason === null
+                     ? { onAskAssistantTextInSideChat: askInSideChatStable }
+@@ -4508,6 +4511,7 @@ export default function ChatView(props: ChatViewProps) {
+                                 }
+                                 onMultipleModelSelectionsChange={setMultipleModelSelectionsStable}
+                                 composerRef={composerRef}
++                                citableSelectionRef={citableSelectionRef}
+                                 composerDraftTarget={composerDraftTarget}
+                                 environmentId={environmentId}
+                                 attachmentUploadsCapabilityKnown={attachmentUploadsCapabilityKnown}
+diff --git a/apps/web/src/components/chat/AssistantSelectionToolbar.tsx b/apps/web/src/components/chat/AssistantSelectionToolbar.tsx
+index c3f197e0e0..0c853b9843 100644
+--- a/apps/web/src/components/chat/AssistantSelectionToolbar.tsx
++++ b/apps/web/src/components/chat/AssistantSelectionToolbar.tsx
+@@ -12,9 +12,11 @@ import {
+   use,
+   useEffect,
+   useEffectEvent,
++  useImperativeHandle,
+   useLayoutEffect,
+   useRef,
+   useState,
++  type Ref,
+ } from "react";
+ import { createPortal } from "react-dom";
+ import { resolveShortcutCommand, type ShortcutMatchContext } from "~/keybindings";
+@@ -36,6 +38,13 @@ import { Button } from "../ui/button";
+ import { usePortalContainer } from "../ui/portal-container";
+ import { BackgroundThreadContext, HiddenThreadContext } from "./backgroundThread";
+ 
++/** Reads the highlighted reply text on demand, also while the toolbar itself is not showing. */
++export type CitableSelectionHandle = {
++  /** The highlighted text, or null when nothing citable is highlighted on screen. */
++  read: () => AssistantCitation | null;
++  clear: () => void;
++};
++
+ export function AssistantSelectionToolbar({
+   viewport,
+   isWorking,
+@@ -44,6 +53,7 @@ export function AssistantSelectionToolbar({
+   getShortcutContext,
+   onAskInSideChat,
+   readFromHere,
++  citableSelectionRef,
+ }: {
+   viewport: HTMLElement | null;
+   isWorking: boolean;
+@@ -57,6 +67,7 @@ export function AssistantSelectionToolbar({
+     readonly canRead: (messageId: MessageId) => boolean;
+     readonly read: (messageId: MessageId, node: Node, offset: number) => void;
+   };
++  citableSelectionRef?: Ref<CitableSelectionHandle> | undefined;
+ }) {
+   const [selection, setSelection] = useState<{
+     citation: AssistantCitation;
+@@ -75,6 +86,33 @@ export function AssistantSelectionToolbar({
+   const gt = useGT();
+   const view = useOwnerWindow();
+   const portalContainer = usePortalContainer();
++  useImperativeHandle(citableSelectionRef, () => ({
++    read: () => {
++      if (!viewport || hiddenThread) return null;
++      const captured = captureAssistantTextSelection(viewport, view.getSelection());
++      const messageId = captured?.source.dataset.assistantCitationSource;
++      if (
++        !captured ||
++        !messageId ||
++        !isSelectionRectVisible(captured.range.getBoundingClientRect(), [
++          viewport.getBoundingClientRect(),
++        ])
++      ) {
++        return null;
++      }
++      return {
++        version: 1,
++        ...threadRef,
++        messageId: MessageId.make(messageId),
++        ...captured.selector,
++      };
++    },
++    clear: () => {
++      view.getSelection()?.removeAllRanges();
++      actionsRef.current?.cancel();
++      setSelection(null);
++    },
++  }));
+   const handleKeyDown = useEffectEvent((event: KeyboardEvent) => {
+     const toolbar = toolbarRef.current;
+     if (!toolbar || event.isComposing || event.defaultPrevented) return;
+diff --git a/apps/web/src/components/chat/ChatComposer.tsx b/apps/web/src/components/chat/ChatComposer.tsx
+index 4e2aab80a4..445dadc59d 100644
+--- a/apps/web/src/components/chat/ChatComposer.tsx
++++ b/apps/web/src/components/chat/ChatComposer.tsx
+@@ -57,6 +57,7 @@ import type {
+   ThreadId,
+ } from "@t3tools/contracts";
+ import {
++  ASSISTANT_CITATION_MAX_TEXT_LENGTH,
+   EnvironmentRequestInvalidError,
+   AuthOrchestrationOperateScope,
+   AuthProvidersManageScope,
+@@ -311,6 +312,7 @@ import { importComposerThreadAttachment } from "./composerThreadImport";
+ import { observeResize } from "~/lib/observeResize";
+ 
+ const isEnvironmentRequestInvalidError = Schema.is(EnvironmentRequestInvalidError);
++import type { CitableSelectionHandle } from "./AssistantSelectionToolbar";
+ import { toastManager } from "../ui/toast";
+ 
+ import { ArrowRightIcon, BuildingIcon, PlayIcon, ReplyIcon } from "lucide-react";
+@@ -456,7 +458,8 @@ export interface ChatComposerHandle {
+   ) => boolean;
+   citeAssistantText: (
+     citation: AssistantCitation,
+-    sourceAnchor: AssistantCitationSourceAnchor,
++    /** Where to open the comment editor; null cites without asking for a comment. */
++    sourceAnchor: AssistantCitationSourceAnchor | null,
+   ) => boolean;
+   replyToResponse: (response: ResponseContextRecord) => boolean;
+   openModelPicker: () => void;
+@@ -593,6 +596,7 @@ export interface ChatComposerProps {
+   composerFilesRef: React.RefObject<ComposerFileAttachment[]>;
+   composerTerminalContextsRef: React.RefObject<TerminalContextDraft[]>;
+   composerRef: React.RefObject<ChatComposerHandle | null>;
++  citableSelectionRef?: React.RefObject<CitableSelectionHandle | null>;
+   onPageScrollKeyDown: (key: TimelineScrollKey, repeat: boolean) => boolean;
+   onPageScrollKeyUp: (key: string) => void;
+   onPageScrollRelease: () => void;
+@@ -794,6 +798,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+     onComposerOverlayHeightChange,
+     promptRef,
+     composerRef,
++    citableSelectionRef,
+     composerImagesRef,
+     composerFilesRef,
+     composerTerminalContextsRef,
+@@ -2511,6 +2516,17 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+   const composerSuggestionsVisible =
+     composerMenuOpen && !hiddenThread && !speechInput.freezesEditor;
+   const composerSuggestionListVisible = composerSuggestionsVisible && composerMenuItems.length > 0;
++  const citeSelectionForDictation = () => {
++    const citation = citableSelectionRef?.current?.read();
++    if (!citation) return;
++    if (citation.text.length > ASSISTANT_CITATION_MAX_TEXT_LENGTH) {
++      toastManager.add({ type: "warning", title: gt`Selection is too long to cite` });
++      return;
++    }
++    // Recording reads the draft and caret from the editor, so the citation must be in it by then.
++    const cited = flushSync(() => composerRef.current?.citeAssistantText(citation, null));
++    if (cited) citableSelectionRef?.current?.clear();
++  };
+   const dictationShortcutLabel = useDictationShortcut({
+     keybindings,
+     speech: speechInput,
+@@ -2518,6 +2534,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+     disabled: dictationDisabled,
+     terminalOpen,
+     modelPickerOpen: isComposerModelPickerOpen,
++    citableSelection: {
++      exists: () => Boolean(citableSelectionRef?.current?.read()),
++      cite: citeSelectionForDictation,
++    },
+     ...(backgroundThread ? { targetRef: composerFormRef } : {}),
+   });
+   const dictationLevelFloats =
+@@ -4628,7 +4648,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+         insertComposerTextStable(
+           formatAssistantCitationForComposer(citation, citation.comment),
+           "cursor",
+-          { ensureLeadingBoundary: true, citationCommentAnchor: sourceAnchor },
++          {
++            ensureLeadingBoundary: true,
++            ...(sourceAnchor ? { citationCommentAnchor: sourceAnchor } : {}),
++          },
+         ),
+       replyToResponse: (response) => {
+         // An open question owns the composer, and its answer would not carry the reply.
+diff --git a/apps/web/src/components/chat/MessagesTimeline.tsx b/apps/web/src/components/chat/MessagesTimeline.tsx
+index 274de57d7d..144f58eed1 100644
+--- a/apps/web/src/components/chat/MessagesTimeline.tsx
++++ b/apps/web/src/components/chat/MessagesTimeline.tsx
+@@ -96,7 +96,10 @@ import {
+   type RememberedTimelinePosition,
+   rememberTimelinePosition,
+ } from "./timelineScrollAnchoring";
+-import { AssistantSelectionToolbar } from "./AssistantSelectionToolbar";
++import {
++  AssistantSelectionToolbar,
++  type CitableSelectionHandle,
++} from "./AssistantSelectionToolbar";
+ import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
+ import type { ShortcutMatchContext } from "~/keybindings";
+ import { type AssistantCitationRequest } from "./AssistantCitationSource";
+@@ -278,6 +281,7 @@ interface MessagesTimelineProps {
+   ) => boolean;
+   getShortcutContext?: (target?: EventTarget | null) => ShortcutMatchContext;
+   onAskAssistantTextInSideChat?: (citation: AssistantCitation) => boolean;
++  citableSelectionRef?: Ref<CitableSelectionHandle>;
+   onReplyToResponse?: TimelineRowSharedState["onReplyToResponse"];
+   isWorking: boolean;
+   /** The thread is catching up from a cached copy, whose working state may be stale. */
+@@ -424,6 +428,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
+   onCiteAssistantText,
+   getShortcutContext,
+   onAskAssistantTextInSideChat,
++  citableSelectionRef,
+   onReplyToResponse,
+   isWorking,
+   syncing = false,
+@@ -1924,6 +1929,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
+                 isWorking={isWorking}
+                 viewport={timelineViewportElement}
+                 threadRef={citationThreadRef}
++                citableSelectionRef={citableSelectionRef}
+                 {...(onCiteAssistantText ? { onCite: onCiteAssistantText } : {})}
+                 {...(getShortcutContext ? { getShortcutContext } : {})}
+                 {...(onAskAssistantTextInSideChat
+diff --git a/apps/web/src/components/chat/dictationCitesSelection.browser.test.tsx b/apps/web/src/components/chat/dictationCitesSelection.browser.test.tsx
+new file mode 100644
+index 0000000000..e4b387aa9f
+--- /dev/null
++++ b/apps/web/src/components/chat/dictationCitesSelection.browser.test.tsx
+@@ -0,0 +1,126 @@
++import { createMemoryHistory } from "@tanstack/react-router";
++import { scopeThreadRef } from "@t3tools/client-runtime/environment";
++import { ASSISTANT_CITATION_MAX_TEXT_LENGTH } from "@t3tools/contracts";
++import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
++import type * as Context from "effect/Context";
++import { expect, it, vi } from "vite-plus/test";
++import { cdp, page, userEvent } from "vite-plus/test/browser";
++
++import { AppRoot } from "~/AppRoot";
++// The route loads ChatView lazily; importing it here keeps its first transform out of the timeout.
++import "~/components/ChatView";
++import { readComposerDraftPrompt } from "~/composerDraftStore";
++import { __setClientSettingsForTests } from "~/hooks/useSettings";
++import { getRouter } from "~/router";
++import {
++  ENVIRONMENT_ID,
++  installFakeEnvironment,
++  threadWithHistory,
++  type FakeDriver,
++  type FakeThread,
++} from "../../../test/fakeEnvironment";
++import { render } from "../../../test/render";
++
++// The socket is the only fake layer besides the microphone.
++vi.mock(
++  "../../../../../packages/client-runtime/src/connection/driver.ts",
++  async (importOriginal) => {
++    const [actual, { fakeDriver }, Layer] = await Promise.all([
++      importOriginal<{ readonly ConnectionDriver: Context.Key<unknown, FakeDriver> }>(),
++      import("../../../test/fakeEnvironment"),
++      import("effect/Layer"),
++    ]);
++    return { ...actual, layer: Layer.succeed(actual.ConnectionDriver, fakeDriver) };
++  },
++);
++
++// What the composer hands over at the moment recording starts.
++type Draft = { text: string; selection: { start: number; end: number } };
++const recording = vi.hoisted(() => ({ drafts: [] as unknown[] }));
++vi.mock(import("~/speech/useEnvironmentSpeechInput"), async (original) => {
++  const actual = await original();
++  return {
++    ...actual,
++    useEnvironmentSpeechInput: (input) => ({
++      ...actual.useEnvironmentSpeechInput(input),
++      available: true,
++      start: async () => void recording.drafts.push(input.readDraft()),
++    }),
++  };
++});
++
++async function openThread(thread: FakeThread) {
++  recording.drafts = [];
++  const environment = installFakeEnvironment([thread], { acceptCommands: true });
++  __setClientSettingsForTests({
++    ...DEFAULT_CLIENT_SETTINGS,
++    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
++  });
++  const router = getRouter(
++    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
++  );
++  await router.load();
++  // AppRoot brings its own router.
++  const app = await render(<AppRoot router={router} />, { router: false });
++  return {
++    [Symbol.asyncDispose]: async () => {
++      await app[Symbol.asyncDispose]();
++      environment[Symbol.dispose]();
++    },
++  };
++}
++
++function highlight(node: Node) {
++  const range = document.createRange();
++  range.selectNodeContents(node);
++  getSelection()!.removeAllRanges();
++  getSelection()!.addRange(range);
++}
++
++const pressDictation = () => userEvent.keyboard("{Control>}{Shift>}d{/Shift}{/Control}");
++
++it("the dictation shortcut cites the highlighted reply before what is dictated", async () => {
++  const thread = threadWithHistory("thread-dictate-cite", 1);
++  await using _app = await openThread(thread);
++  const answer = page.getByText(`Answer 0 for ${thread.id}.`);
++  await expect.element(answer).toBeVisible();
++  await userEvent.click(page.getByTestId("composer-editor"));
++  await cdp().send("Input.insertText", { text: "About this:" });
++
++  highlight(answer.element());
++  await pressDictation();
++
++  await vi.waitFor(() => expect(recording.drafts).toHaveLength(1));
++  const draft = recording.drafts[0] as Draft;
++  expect(draft.text).toMatch(/^About this: \S/);
++  expect(draft.text).toContain("Answer");
++  // The transcript goes after the citation.
++  expect(draft.selection).toEqual({ start: draft.text.length, end: draft.text.length });
++  expect(readComposerDraftPrompt(scopeThreadRef(ENVIRONMENT_ID, thread.id))).toBe(draft.text);
++  expect(getSelection()!.toString()).toBe("");
++  await expect
++    .element(page.getByRole("textbox", { name: "Comment on selected text" }))
++    .not.toBeInTheDocument();
++
++  // The highlight is used up, so dictating again cites nothing more.
++  await pressDictation();
++  await vi.waitFor(() => expect(recording.drafts).toHaveLength(2));
++  expect((recording.drafts[1] as Draft).text).toBe(draft.text);
++});
++
++it("dictation still starts, without a citation, when the highlight is too long", async () => {
++  const thread = threadWithHistory("thread-dictate-long", 1);
++  const long = "word ".repeat(ASSISTANT_CITATION_MAX_TEXT_LENGTH / 5 + 10).trim();
++  const items = thread.items!.map((item) =>
++    item.type === "assistant_message" ? { ...item, text: long } : item,
++  );
++  await using _app = await openThread({ ...thread, items });
++  await expect.element(page.getByText(/^word word/).first()).toBeInTheDocument();
++
++  highlight(document.querySelector("[data-assistant-citation-source] p")!);
++  await pressDictation();
++
++  await vi.waitFor(() => expect(recording.drafts).toHaveLength(1));
++  expect((recording.drafts[0] as Draft).text).toBe("");
++  await expect.element(page.getByText("Selection is too long to cite").first()).toBeVisible();
++});
+diff --git a/apps/web/src/speech/useDictationShortcut.browser.test.tsx b/apps/web/src/speech/useDictationShortcut.browser.test.tsx
+index b41262de6c..d83681ee6f 100644
+--- a/apps/web/src/speech/useDictationShortcut.browser.test.tsx
++++ b/apps/web/src/speech/useDictationShortcut.browser.test.tsx
+@@ -18,11 +18,13 @@ function Probe({
+   targetRef,
+   subscribeKeys,
+   onSubmitKey,
++  citableSelection,
+ }: {
+   speech: ShortcutInput["speech"];
+   targetRef?: RefObject<HTMLElement | null>;
+   subscribeKeys?: ShortcutInput["subscribeKeys"];
+   onSubmitKey?: (event: KeyboardEvent) => void;
++  citableSelection?: ShortcutInput["citableSelection"];
+ }) {
+   useDictationSubmissionShortcut({
+     enabled: !!onSubmitKey,
+@@ -35,6 +37,7 @@ function Probe({
+     terminalOpen: false,
+     modelPickerOpen: false,
+     ...(targetRef ? { targetRef } : {}),
++    ...(citableSelection ? { citableSelection } : {}),
+     ...(subscribeKeys ? { subscribeKeys, ownsFocus: () => true } : {}),
+   });
+   return null;
+@@ -292,3 +295,53 @@ it("routes pop-out Escape to dictation and leaves Enter to the focused editor",
+   expect(field.dispatchEvent(cancel)).toBe(false);
+   expect(speech.cancel).toHaveBeenCalledOnce();
+ });
++
++it("cites the highlighted text before recording starts, and only then", async () => {
++  const speech = actions(true, "toggle");
++  const cite = vi.fn();
++  const citableSelection = { exists: () => true, cite };
++  await using screen = await render(<Probe speech={speech} citableSelection={citableSelection} />);
++  press();
++  expect(cite).toHaveBeenCalledOnce();
++  expect(cite.mock.invocationCallOrder[0]!).toBeLessThan(speech.start.mock.invocationCallOrder[0]!);
++
++  await screen.rerender(
++    <Probe
++      speech={{ ...speech, state: { ...speech.state, phase: "recording" } }}
++      citableSelection={citableSelection}
++    />,
++  );
++  press();
++  expect(speech.stop).toHaveBeenCalledOnce();
++  expect(cite).toHaveBeenCalledOnce();
++});
++
++it("cites nothing when dictation is unavailable", async () => {
++  const cite = vi.fn();
++  await using _screen = await render(
++    <Probe speech={actions(false)} citableSelection={{ exists: () => true, cite }} />,
++  );
++  press();
++  expect(cite).not.toHaveBeenCalled();
++});
++
++it("dictates into the thread that has the highlight, not the main composer", async () => {
++  const main = actions(true, "toggle");
++  const side = actions(true, "toggle");
++  let highlighted = true;
++  const targetRef = createRef<HTMLDivElement>();
++  const citableSelection = { exists: () => highlighted, cite: vi.fn() };
++  await using _screen = await render(
++    <>
++      <Probe speech={main} citableSelection={{ exists: () => false, cite: vi.fn() }} />
++      <div ref={targetRef} />
++      <Probe speech={side} targetRef={targetRef} citableSelection={citableSelection} />
++    </>,
++  );
++  press();
++  expect(side.start).toHaveBeenCalledOnce();
++  expect(main.start).not.toHaveBeenCalled();
++  highlighted = false;
++  press();
++  expect(main.start).toHaveBeenCalledOnce();
++});
+diff --git a/apps/web/src/speech/useDictationShortcut.ts b/apps/web/src/speech/useDictationShortcut.ts
+index 5c3a18c078..ad249cb4b6 100644
+--- a/apps/web/src/speech/useDictationShortcut.ts
++++ b/apps/web/src/speech/useDictationShortcut.ts
+@@ -47,17 +47,20 @@ type ShortcutInput = {
+   previewFocus?: boolean;
+   /** When set, the chord targets this editor only while it has focus. */
+   targetRef?: RefObject<HTMLElement | null>;
++  /** Reply text highlighted in this editor's thread. A new dictation goes here and cites it first. */
++  citableSelection?: { exists: () => boolean; cite: () => void };
+   /** An editor outside this document reports whether it holds the keyboard. */
+   ownsFocus?: () => boolean;
+   /** Receives handlers that replay keys an outside editor relayed, as if typed here. */
+   subscribeKeys?: (handlers: DictationKeyHandlers) => () => void;
+ };
+ 
+-// Several editors can bind the chord; the busy one, then the focused one, then the untargeted one wins.
++// Several editors can bind the chord; the busy one, then the one whose thread has
++// text highlighted, then the focused one, then the untargeted one wins.
+ type ShortcutTargets = Map<symbol, () => ShortcutInput>;
+ const targetsByWindow = new WeakMap<Window, ShortcutTargets>();
+ 
+-function ownsShortcut(targets: ShortcutTargets, id: symbol, view: Window) {
++function ownsShortcut(targets: ShortcutTargets, id: symbol, view: Window, event: KeyboardEvent) {
+   const entries = [...targets];
+   const busy = entries.find(([, read]) => {
+     const phase = read().speech.state.phase;
+@@ -66,6 +69,10 @@ function ownsShortcut(targets: ShortcutTargets, id: symbol, view: Window) {
+   if (busy) return busy[0] === id;
+   const focused =
+     entries.find(([, read]) => read().ownsFocus?.()) ??
++    // Escape never starts a dictation, so a highlight must not change who handles it.
++    (event.key === "Escape"
++      ? undefined
++      : entries.find(([, read]) => !read().disabled && read().citableSelection?.exists())) ??
+     entries.find(([, read]) => read().targetRef?.current?.contains(view.document.activeElement));
+   if (focused) return focused[0] === id;
+   return entries.find(([, read]) => !read().targetRef && !read().ownsFocus)?.[0] === id;
+@@ -198,7 +205,7 @@ export function useDictationShortcut(input: ShortcutInput) {
+     targets.set(id.current, () => current.current);
+ 
+     const onKeyDown = (event: KeyboardEvent) => {
+-      if (!ownsShortcut(targets, id.current, view)) return;
++      if (!ownsShortcut(targets, id.current, view, event)) return;
+       if (event.isComposing || event.keyCode === 229) return;
+       const { speech } = current.current;
+       if (
+@@ -250,6 +257,8 @@ export function useDictationShortcut(input: ShortcutInput) {
+         void speech.stop();
+         return;
+       }
++      // Before recording, so the transcript lands after the citation.
++      current.current.citableSelection?.cite();
+       beginHold({
+         view,
+         generation: holdGeneration,
+diff --git a/docs/user/composer.md b/docs/user/composer.md
+index 3cefd424b1..f3104527cd 100644
+--- a/docs/user/composer.md
++++ b/docs/user/composer.md
+@@ -75,6 +75,7 @@ Mobile keeps local copies of draft attachments so you can preview them and queue
+ ## Quote an assistant response
+ 
+ - **Web and desktop**: Select text in an assistant message or an expanded proposed plan and click **Cite** in the toolbar next to the selection. Click the pencil on the chip to add or edit a comment; click the chip to jump back to the source.
++- **While dictating**: On web and desktop, press the [dictation shortcut](./voice-input.md#dictate-and-shortcuts) with text selected to cite it and start recording. What you say goes after the quote.
+ - **Mobile**: Long-press an assistant response or proposed plan, select text, and tap **Cite**. Tap a quote chip to edit its comment, remove it, or jump to the source.
+ 
+ Quoted text and comments count toward the message length limit and are preserved across copy/paste and [stashed prompts](#prompt-stash).
