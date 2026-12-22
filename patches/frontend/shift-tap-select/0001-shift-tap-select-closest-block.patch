@@ -1,0 +1,429 @@
+diff --git a/apps/web/src/components/chat/MessagesTimeline.tsx b/apps/web/src/components/chat/MessagesTimeline.tsx
+index 274de57d7d9..2bd059ea1ac 100644
+--- a/apps/web/src/components/chat/MessagesTimeline.tsx
++++ b/apps/web/src/components/chat/MessagesTimeline.tsx
+@@ -1,4 +1,5 @@
+ import type { ProviderMentionSkill } from "@t3tools/client-runtime/providerSkills";
++import { ShiftTapSelect } from "./ShiftTapSelect";
+ import { readAloudController } from "../../speech/readAloud";
+ import { setReadAloudRevealer } from "../../speech/readAloudHighlight";
+ import { readAloudSourceAt } from "../../speech/readAloudHighlight";
+@@ -1978,6 +1979,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
+               ListHeaderComponent={listHeader}
+               ListFooterComponent={timelineListFooter}
+             />
++            <ShiftTapSelect viewport={timelineViewportElement} />
+             {timelineScrollNode ? (
+               <TimelineMinimap
+                 ref={minimapRef}
+diff --git a/apps/web/src/components/chat/ShiftTapSelect.browser.test.tsx b/apps/web/src/components/chat/ShiftTapSelect.browser.test.tsx
+new file mode 100644
+index 00000000000..0fc2d45b276
+--- /dev/null
++++ b/apps/web/src/components/chat/ShiftTapSelect.browser.test.tsx
+@@ -0,0 +1,64 @@
++import { useState } from "react";
++import { expect, it } from "vite-plus/test";
++import { userEvent } from "vite-plus/test/browser";
++
++import { render } from "../../../test/render";
++import { ShiftTapSelect } from "./ShiftTapSelect";
++
++function Harness() {
++  const [viewport, setViewport] = useState<HTMLDivElement | null>(null);
++  return (
++    <div ref={setViewport} style={{ width: 600, height: 400, padding: 16 }}>
++      <ShiftTapSelect viewport={viewport} />
++      <div data-timeline-row-kind="message" data-message-role="assistant">
++        <div data-assistant-citation-source="msg-1">
++          <p id="para-1">First paragraph of the reply.</p>
++          <ul>
++            <li id="bullet-1">
++              Parent bullet text
++              <ul>
++                <li id="bullet-sub">Nested child bullet</li>
++              </ul>
++            </li>
++            <li id="bullet-2">Second bullet point</li>
++          </ul>
++        </div>
++      </div>
++    </div>
++  );
++}
++
++function movePointerTo(element: HTMLElement) {
++  const rect = element.getBoundingClientRect();
++  window.dispatchEvent(
++    new PointerEvent("pointermove", {
++      clientX: rect.left + rect.width / 2,
++      clientY: rect.top + rect.height / 2,
++      bubbles: true,
++    }),
++  );
++}
++
++it("toggles selection of the closest block on Shift tap and ignores Shift chords", async () => {
++  await using _rendered = await render(<Harness />);
++  const para = document.getElementById("para-1")!;
++  const bullet2 = document.getElementById("bullet-2")!;
++
++  // Tap Shift with mouse over the second bullet -> selects that bullet.
++  movePointerTo(bullet2);
++  await userEvent.keyboard("{Shift}");
++  expect(window.getSelection()?.toString().trim()).toBe("Second bullet point");
++
++  // Tap Shift again -> unselects.
++  await userEvent.keyboard("{Shift}");
++  expect(window.getSelection()?.isCollapsed ?? true).toBe(true);
++
++  // Shift + A chord must not select.
++  movePointerTo(para);
++  await userEvent.keyboard("{Shift>}a{/Shift}");
++  expect(window.getSelection()?.isCollapsed ?? true).toBe(true);
++
++  // Clean Shift tap over the paragraph -> selects the paragraph.
++  await userEvent.keyboard("{Shift}");
++  expect(window.getSelection()?.toString().trim()).toBe("First paragraph of the reply.");
++});
+diff --git a/apps/web/src/components/chat/ShiftTapSelect.tsx b/apps/web/src/components/chat/ShiftTapSelect.tsx
+new file mode 100644
+index 00000000000..4e4e22c95a1
+--- /dev/null
++++ b/apps/web/src/components/chat/ShiftTapSelect.tsx
+@@ -0,0 +1,118 @@
++import { use, useEffect } from "react";
++
++import { useOwnerWindow } from "~/lib/ownerWindow";
++import { BackgroundThreadContext, HiddenThreadContext } from "./backgroundThread";
++import {
++  findClosestBlockRange,
++  hasEditableInputSelection,
++  type Point,
++} from "./shiftTapSelect.logic";
++
++const MAX_SHIFT_TAP_MS = 450;
++
++/**
++ * Tapping Shift alone toggles thread text selection: if text in this thread is selected, unselect
++ * it; otherwise select the line, paragraph, or bullet point closest to the mouse pointer.
++ */
++export function ShiftTapSelect({ viewport }: { readonly viewport: HTMLElement | null }) {
++  const backgroundThread = use(BackgroundThreadContext);
++  const hiddenThread = use(HiddenThreadContext);
++  const ownerWindow = useOwnerWindow();
++
++  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to window pointer and keyboard events for Shift-tap selection
++  useEffect(() => {
++    if (!viewport || backgroundThread || hiddenThread) return;
++    const doc = viewport.ownerDocument;
++    let pointer: Point | null = null;
++    let shiftDownAt: number | null = null;
++    let shiftDirty = false;
++
++    const onPointerMove = (event: PointerEvent) => {
++      pointer = { x: event.clientX, y: event.clientY };
++    };
++
++    const onPointerDown = () => {
++      if (shiftDownAt !== null) shiftDirty = true;
++    };
++
++    const onWheel = () => {
++      if (shiftDownAt !== null) shiftDirty = true;
++    };
++
++    const onBlur = () => {
++      shiftDownAt = null;
++      shiftDirty = false;
++    };
++
++    const onKeyDown = (event: KeyboardEvent) => {
++      if (event.key === "Shift") {
++        if (
++          !event.repeat &&
++          !event.ctrlKey &&
++          !event.metaKey &&
++          !event.altKey &&
++          !event.isComposing
++        ) {
++          shiftDownAt = performance.now();
++          shiftDirty = false;
++        } else {
++          shiftDirty = true;
++        }
++        return;
++      }
++      if (shiftDownAt !== null) shiftDirty = true;
++    };
++
++    const onKeyUp = (event: KeyboardEvent) => {
++      if (event.key !== "Shift" || shiftDownAt === null) return;
++      const elapsed = performance.now() - shiftDownAt;
++      const clean =
++        !shiftDirty &&
++        elapsed <= MAX_SHIFT_TAP_MS &&
++        !event.ctrlKey &&
++        !event.metaKey &&
++        !event.altKey &&
++        !event.isComposing;
++      shiftDownAt = null;
++      shiftDirty = false;
++      if (!clean) return;
++      if (hasEditableInputSelection(doc)) return;
++
++      const selection = doc.getSelection();
++      if (selection && !selection.isCollapsed && selection.toString().trim().length > 0) {
++        const anchorInViewport =
++          selection.anchorNode !== null && viewport.contains(selection.anchorNode);
++        const focusInViewport =
++          selection.focusNode !== null && viewport.contains(selection.focusNode);
++        if (anchorInViewport || focusInViewport) {
++          selection.removeAllRanges();
++        }
++        return;
++      }
++
++      if (!pointer || !selection) return;
++      const range = findClosestBlockRange(viewport, pointer);
++      if (!range) return;
++      selection.removeAllRanges();
++      selection.addRange(range);
++    };
++
++    ownerWindow.addEventListener("pointermove", onPointerMove, { passive: true });
++    ownerWindow.addEventListener("pointerdown", onPointerDown, true);
++    ownerWindow.addEventListener("wheel", onWheel, { passive: true });
++    ownerWindow.addEventListener("blur", onBlur);
++    ownerWindow.addEventListener("keydown", onKeyDown, true);
++    ownerWindow.addEventListener("keyup", onKeyUp, true);
++
++    return () => {
++      ownerWindow.removeEventListener("pointermove", onPointerMove);
++      ownerWindow.removeEventListener("pointerdown", onPointerDown, true);
++      ownerWindow.removeEventListener("wheel", onWheel);
++      ownerWindow.removeEventListener("blur", onBlur);
++      ownerWindow.removeEventListener("keydown", onKeyDown, true);
++      ownerWindow.removeEventListener("keyup", onKeyUp, true);
++    };
++  }, [viewport, backgroundThread, hiddenThread, ownerWindow]);
++
++  return null;
++}
+diff --git a/apps/web/src/components/chat/shiftTapSelect.logic.test.ts b/apps/web/src/components/chat/shiftTapSelect.logic.test.ts
+new file mode 100644
+index 00000000000..3aeb12eafd4
+--- /dev/null
++++ b/apps/web/src/components/chat/shiftTapSelect.logic.test.ts
+@@ -0,0 +1,61 @@
++import { describe, expect, it } from "vite-plus/test";
++
++import {
++  distanceToRect,
++  pickClosestCandidate,
++  pointInRect,
++  rectsIntersect,
++} from "./shiftTapSelect.logic";
++
++const rect = (left: number, top: number, width: number, height: number) => ({
++  left,
++  top,
++  right: left + width,
++  bottom: top + height,
++  width,
++  height,
++});
++
++describe("shiftTapSelect.logic", () => {
++  it("computes zero distance inside a rect and Euclidean distance outside", () => {
++    const r = rect(10, 20, 100, 30);
++    expect(distanceToRect({ x: 50, y: 30 }, r)).toBe(0);
++    expect(distanceToRect({ x: 50, y: 60 }, r)).toBe(10);
++    expect(distanceToRect({ x: 7, y: 16 }, r)).toBe(5);
++  });
++
++  it("picks the closest block and prefers the smaller nested block when inside both", () => {
++    const outer = rect(0, 0, 400, 120);
++    const innerA = rect(20, 10, 300, 24);
++    const innerB = rect(20, 60, 300, 24);
++
++    expect(
++      pickClosestCandidate(
++        [
++          { item: "outer", rect: outer },
++          { item: "innerA", rect: innerA },
++          { item: "innerB", rect: innerB },
++        ],
++        { x: 50, y: 20 },
++      ),
++    ).toBe("innerA");
++
++    expect(
++      pickClosestCandidate(
++        [
++          { item: "innerA", rect: innerA },
++          { item: "innerB", rect: innerB },
++        ],
++        { x: 50, y: 55 },
++      ),
++    ).toBe("innerB");
++  });
++
++  it("checks point containment and rect intersection", () => {
++    const viewport = rect(0, 0, 500, 500);
++    expect(pointInRect({ x: 100, y: 100 }, viewport)).toBe(true);
++    expect(pointInRect({ x: 600, y: 100 }, viewport)).toBe(false);
++    expect(rectsIntersect(rect(10, 490, 100, 30), viewport)).toBe(true);
++    expect(rectsIntersect(rect(10, 510, 100, 30), viewport)).toBe(false);
++  });
++});
+diff --git a/apps/web/src/components/chat/shiftTapSelect.logic.ts b/apps/web/src/components/chat/shiftTapSelect.logic.ts
+new file mode 100644
+index 00000000000..0850809149c
+--- /dev/null
++++ b/apps/web/src/components/chat/shiftTapSelect.logic.ts
+@@ -0,0 +1,144 @@
++import { MARKDOWN_CHROME_SELECTOR } from "@t3tools/shared/markdownClipboard";
++
++export interface RectLike {
++  readonly left: number;
++  readonly right: number;
++  readonly top: number;
++  readonly bottom: number;
++  readonly width: number;
++  readonly height: number;
++}
++
++export interface Point {
++  readonly x: number;
++  readonly y: number;
++}
++
++/** Distance from a point to the nearest point on a rectangle (0 if inside). */
++export function distanceToRect(point: Point, rect: RectLike): number {
++  const dx = Math.max(rect.left - point.x, 0, point.x - rect.right);
++  const dy = Math.max(rect.top - point.y, 0, point.y - rect.bottom);
++  return Math.hypot(dx, dy);
++}
++
++/** True when a point lies within a rectangle. */
++export function pointInRect(point: Point, rect: RectLike): boolean {
++  return (
++    point.x >= rect.left && point.x <= rect.right && point.y >= rect.top && point.y <= rect.bottom
++  );
++}
++
++/** True when two rectangles overlap at all. */
++export function rectsIntersect(a: RectLike, b: RectLike): boolean {
++  return a.right > b.left && a.left < b.right && a.bottom > b.top && a.top < b.bottom;
++}
++
++/** Picks the candidate closest to `point` (vertical distance first, then horizontal, then smaller area). */
++export function pickClosestCandidate<T>(
++  candidates: ReadonlyArray<{ readonly item: T; readonly rect: RectLike }>,
++  point: Point,
++): T | null {
++  let best: {
++    readonly item: T;
++    readonly dy: number;
++    readonly dx: number;
++    readonly area: number;
++  } | null = null;
++  for (const { item, rect } of candidates) {
++    if (rect.width <= 0 || rect.height <= 0) continue;
++    const dy = Math.max(rect.top - point.y, 0, point.y - rect.bottom);
++    const dx = Math.max(rect.left - point.x, 0, point.x - rect.right);
++    const area = rect.width * rect.height;
++    const better =
++      best === null ||
++      dy < best.dy - 0.5 ||
++      (Math.abs(dy - best.dy) <= 0.5 &&
++        (dx < best.dx - 0.5 || (Math.abs(dx - best.dx) <= 0.5 && area < best.area)));
++    if (better) {
++      best = { item, dy, dx, area };
++    }
++  }
++  return best?.item ?? null;
++}
++
++const EXCLUDED_ANCESTOR_SELECTOR = `button, input, textarea, select, [role="button"], [contenteditable="true"], [data-run-usage], ${MARKDOWN_CHROME_SELECTOR}, [hidden], [aria-hidden="true"], svg`;
++const MESSAGE_CONTAINER_SELECTOR =
++  '[data-assistant-citation-source], [data-message-role="user"] [data-thread-find-text]';
++const BLOCK_SELECTOR = "li, p, h1, h2, h3, h4, h5, h6, tr, blockquote, pre, .line";
++
++/**
++ * Builds a DOM Range covering the selectable text of a block element.
++ * For a list item with nested lists, stops before the first nested `ul`/`ol` so only that bullet
++ * point is selected.
++ */
++export function buildBlockRange(doc: Document, element: HTMLElement): Range | null {
++  const range = doc.createRange();
++  if (element.tagName === "LI") {
++    const nestedList = Array.from(element.children).find(
++      (child) => child.tagName === "UL" || child.tagName === "OL",
++    );
++    if (nestedList) {
++      range.setStart(element, 0);
++      range.setEndBefore(nestedList);
++      return range.toString().trim().length > 0 ? range : null;
++    }
++  }
++  range.selectNodeContents(element);
++  return range.toString().trim().length > 0 ? range : null;
++}
++
++/** Finds the closest selectable line, paragraph, or bullet point to `point` inside `viewport`. */
++export function findClosestBlockRange(viewport: HTMLElement, point: Point): Range | null {
++  const doc = viewport.ownerDocument;
++  const viewportRect = viewport.getBoundingClientRect();
++  if (!pointInRect(point, viewportRect)) return null;
++
++  // Don't select behind a modal, popover, or sidebar covering the pointer.
++  const hit = doc.elementFromPoint(point.x, point.y);
++  if (hit !== null && !viewport.contains(hit)) return null;
++
++  const containers = viewport.querySelectorAll<HTMLElement>(MESSAGE_CONTAINER_SELECTOR);
++  const candidates: Array<{ readonly item: Range; readonly rect: RectLike }> = [];
++
++  for (const container of containers) {
++    const containerRect = container.getBoundingClientRect();
++    if (!rectsIntersect(containerRect, viewportRect)) continue;
++
++    const blocks = Array.from(container.querySelectorAll<HTMLElement>(BLOCK_SELECTOR)).filter(
++      (el) => {
++        if (el.closest(EXCLUDED_ANCESTOR_SELECTOR) !== null) return false;
++        // Prefer individual paragraphs inside blockquotes or loose list items.
++        if (el.tagName === "BLOCKQUOTE" && el.querySelector("p, li") !== null) return false;
++        if (el.tagName === "LI" && el.querySelector(":scope > p") !== null) return false;
++        // Prefer individual code lines when syntax highlighting renders `.line` spans.
++        if (el.tagName === "PRE" && el.querySelector(".line") !== null) return false;
++        return true;
++      },
++    );
++
++    const targets = blocks.length > 0 ? blocks : [container];
++    for (const el of targets) {
++      const range = buildBlockRange(doc, el);
++      if (!range) continue;
++      const rect = range.getBoundingClientRect();
++      if (rect.width <= 0 || rect.height <= 0) continue;
++      if (!rectsIntersect(rect, viewportRect)) continue;
++      candidates.push({ item: range, rect });
++    }
++  }
++
++  return pickClosestCandidate(candidates, point);
++}
++
++/** True when an input or textarea itself has a non-collapsed text selection. */
++export function hasEditableInputSelection(doc: Document): boolean {
++  const active = doc.activeElement;
++  if (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) {
++    return (
++      active.selectionStart !== null &&
++      active.selectionEnd !== null &&
++      active.selectionStart !== active.selectionEnd
++    );
++  }
++  return false;
++}
