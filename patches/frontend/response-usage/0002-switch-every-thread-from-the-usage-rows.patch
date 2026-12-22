@@ -140,7 +140,7 @@ index 0000000000..905e551d5d
 +  );
 +}
 diff --git a/apps/web/src/components/chat/RunUsageGrid.tsx b/apps/web/src/components/chat/RunUsageGrid.tsx
-index 1b194fc420..990975399a 100644
+index 1b194fc420..d91439cdb0 100644
 --- a/apps/web/src/components/chat/RunUsageGrid.tsx
 +++ b/apps/web/src/components/chat/RunUsageGrid.tsx
 @@ -4,6 +4,8 @@ import {
@@ -164,7 +164,7 @@ index 1b194fc420..990975399a 100644
    /** The reasoning level a new chat will use. */
    readonly effort?: string | null | undefined;
    readonly session?: LimitCell | undefined;
-@@ -49,77 +53,91 @@ function rowColor(driver: string): string {
+@@ -49,77 +53,101 @@ function rowColor(driver: string): string {
    );
  }
  
@@ -190,12 +190,22 @@ index 1b194fc420..990975399a 100644
 +  readonly compact?: boolean | undefined;
  }) {
    const gt = useGT();
++  const hasResets = rows.some((row) => row.resets !== undefined);
++  const hasTokens = rows.some((row) => row.tokens !== undefined);
++  const gridCols = hasTokens
++    ? hasResets
++      ? "grid-cols-[repeat(7,auto)]"
++      : "grid-cols-[repeat(6,auto)]"
++    : hasResets
++      ? "grid-cols-[repeat(5,auto)]"
++      : "grid-cols-[repeat(4,auto)]";
    return (
 -    <span className="grid w-fit grid-cols-[repeat(7,auto)] items-center gap-x-3 gap-y-0.5 text-xs tabular-nums">
 -      {rows.map(({ driver, name, own, effort, session, weekly, tokens, resets }) => {
 +    <span
 +      className={cn(
-+        "grid w-fit grid-cols-[repeat(7,auto)] items-center text-xs tabular-nums",
++        "grid w-fit items-center text-xs tabular-nums",
++        gridCols,
 +        compact ? "gap-x-1.5" : "gap-x-3",
 +        actions ? "gap-y-0" : "gap-y-0.5",
 +      )}
@@ -278,11 +288,11 @@ index 1b194fc420..990975399a 100644
 +                onClick={() => actions.onSwitch(driverKind)}
 +              >
 +                <span className="sr-only">{gt`Switch every unlocked thread to ${{ name }}.`}</span>
-+                <RowCells row={row} compact={compact} />
++                <RowCells row={row} compact={compact} hasResets={hasResets} />
 +              </button>
 +            ) : (
 +              <span className={ROW_CELLS}>
-+                <RowCells row={row} compact={compact} />
++                <RowCells row={row} compact={compact} hasResets={hasResets} />
                </span>
 -            ) : null}
 -            {tokens ? (
@@ -299,14 +309,22 @@ index 1b194fc420..990975399a 100644
            </span>
          );
        })}
-@@ -127,6 +145,67 @@ export function RunUsageGrid({
+@@ -127,6 +155,83 @@ export function RunUsageGrid({
    );
  }
  
 +/** Everything right of the arrow. Its columns line up across rows. */
-+const ROW_CELLS = "col-start-2 col-end-8 grid grid-cols-subgrid items-center";
++const ROW_CELLS = "col-start-2 -col-end-1 grid grid-cols-subgrid items-center";
 +
-+function RowCells({ row, compact }: { readonly row: RunUsageGridRow; readonly compact: boolean }) {
++function RowCells({
++  row,
++  compact,
++  hasResets,
++}: {
++  readonly row: RunUsageGridRow;
++  readonly compact: boolean;
++  readonly hasResets: boolean;
++}) {
 +  const gt = useGT();
 +  const { driver, name, isDefault, effort, session, weekly, tokens, resets } = row;
 +  const driverKind = ProviderDriverKind.make(driver);
@@ -352,10 +370,18 @@ index 1b194fc420..990975399a 100644
 +      ) : null}
 +      {tokens ? (
 +        <>
-+          <Figure icon={ArrowUpIcon} label={gt`Input tokens`} className="col-start-5">
++          <Figure
++            icon={ArrowUpIcon}
++            label={gt`Input tokens`}
++            className={hasResets ? "col-start-5" : "col-start-4"}
++          >
 +            {tokens.input}
 +          </Figure>
-+          <Figure icon={ArrowDownIcon} label={gt`Output tokens`} className="col-start-6">
++          <Figure
++            icon={ArrowDownIcon}
++            label={gt`Output tokens`}
++            className={hasResets ? "col-start-6" : "col-start-5"}
++          >
 +            {tokens.output}
 +          </Figure>
 +        </>
@@ -368,7 +394,7 @@ index 1b194fc420..990975399a 100644
  function Limit({ change, left, resetsIn, stale }: LimitCell) {
    const gt = useGT();
 diff --git a/apps/web/src/components/chat/RunUsageLine.tsx b/apps/web/src/components/chat/RunUsageLine.tsx
-index 96c07d3e55..9873a37359 100644
+index 96c07d3e55..6588756fef 100644
 --- a/apps/web/src/components/chat/RunUsageLine.tsx
 +++ b/apps/web/src/components/chat/RunUsageLine.tsx
 @@ -1,20 +1,29 @@
@@ -517,7 +543,7 @@ index 96c07d3e55..9873a37359 100644
 +      render={
 +        <div
 +          data-run-usage=""
-+          className={cn("mt-1 w-fit max-w-full overflow-x-auto overflow-y-hidden", className)}
++          className={cn("mt-1 w-fit max-w-full overflow-hidden", className)}
 +        />
 +      }
        label={
@@ -687,7 +713,7 @@ index 96c07d3e55..9873a37359 100644
 +      environmentId={environmentId}
 +      interactive
 +      compact
-+      className="mt-1.5 px-0.5"
++      className="mx-auto mt-1.5 px-0.5"
 +      ownLabel={gt`Selected provider`}
 +      details={[
 +        ...rows.flatMap(text.leftDetails),
@@ -1059,10 +1085,10 @@ index 0000000000..96622ab29a
 +}
 diff --git a/apps/web/src/components/chat/useSwitchProvider.ts b/apps/web/src/components/chat/useSwitchProvider.ts
 new file mode 100644
-index 0000000000..ccaae92f6f
+index 0000000000..68cf4b8f1c
 --- /dev/null
 +++ b/apps/web/src/components/chat/useSwitchProvider.ts
-@@ -0,0 +1,324 @@
+@@ -0,0 +1,335 @@
 +import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 +import { isReasoningSelect } from "@t3tools/client-runtime/model-traits";
 +import {
@@ -1291,10 +1317,20 @@ index 0000000000..ccaae92f6f
 +    const targetEnvironments = new Set<EnvironmentId>(connectedEnvironmentIds);
 +    if (openEnvironmentId !== undefined) targetEnvironments.add(openEnvironmentId);
 +    const previousDefaults = new Map<EnvironmentId, ModelSelection | null>();
++    let targetModelName: string | null = null;
 +    for (const envId of targetEnvironments) {
 +      const providers = readProviders(envId);
 +      const provider = switchTarget(providers, driver);
 +      const defaultSelection = provider ? modelFor(envId, providers, provider) : null;
++      if (
++        provider &&
++        defaultSelection &&
++        (envId === openEnvironmentId || targetModelName === null)
++      ) {
++        targetModelName =
++          provider.models.find((candidate) => candidate.slug === defaultSelection.model)?.name ??
++          defaultSelection.model;
++      }
 +      if (envId === openEnvironmentId) {
 +        store.setStickyModelSelection(defaultSelection);
 +      }
@@ -1317,7 +1353,8 @@ index 0000000000..ccaae92f6f
 +    }
 +    const defaultChanged = previousDefaults.size > 0;
 +
-+    const name = PROVIDER_DISPLAY_NAMES[driver] ?? driver;
++    const providerName = PROVIDER_DISPLAY_NAMES[driver] ?? driver;
++    const name = targetModelName ?? providerName;
 +    const notes = [
 +      ...(locked > 0
 +        ? [
@@ -1335,8 +1372,8 @@ index 0000000000..ccaae92f6f
 +            gt`${plural(
 +              { count: unavailable },
 +              {
-+                one: part`${{ count: unavailable }} thread is on a machine without ${{ name }}.`,
-+                other: part`${{ count: unavailable }} threads are on machines without ${{ name }}.`,
++                one: part`${{ count: unavailable }} thread is on a machine without ${{ name: providerName }}.`,
++                other: part`${{ count: unavailable }} threads are on machines without ${{ name: providerName }}.`,
 +              },
 +            )}`,
 +          ]
@@ -1349,7 +1386,7 @@ index 0000000000..ccaae92f6f
 +        title:
 +          switched === 0
 +            ? defaultChanged
-+              ? gt`Default provider set to ${{ name }}`
++              ? gt`Default model set to ${{ name }}`
 +              : gt`No thread to switch to ${{ name }}`
 +            : gt`${plural(
 +                { count: switched },
