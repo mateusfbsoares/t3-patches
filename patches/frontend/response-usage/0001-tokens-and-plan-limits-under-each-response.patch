@@ -1,0 +1,714 @@
+diff --git a/apps/web/src/components/RunUsageCoordinator.tsx b/apps/web/src/components/RunUsageCoordinator.tsx
+new file mode 100644
+index 00000000..4747dee3
+--- /dev/null
++++ b/apps/web/src/components/RunUsageCoordinator.tsx
+@@ -0,0 +1,30 @@
++import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
++import { useEffect, useState } from "react";
++
++import { appAtomRegistry } from "../rpc/atomRegistry";
++import { useQuietThreadShells } from "../state/entities";
++import { serverEnvironment } from "../state/server";
++import { createRunUsageTracker, type RunUsageSource } from "./chat/runUsageTracker";
++
++const source: RunUsageSource = {
++  read: ({ environmentId, instanceId }) =>
++    appAtomRegistry
++      .get(serverEnvironment.providersValueAtom(environmentId))
++      ?.find((provider) => provider.instanceId === instanceId),
++  refresh: ({ environmentId, instanceId }) =>
++    runAtomCommand(
++      appAtomRegistry,
++      serverEnvironment.refreshProviders,
++      { environmentId, input: { instanceId, limitsOnly: true, fresh: true } },
++      { reportFailure: false },
++    ),
++};
++
++/** Reads plan limits as each run starts and settles, so its response can show what it spent. */
++export function RunUsageCoordinator() {
++  const threads = useQuietThreadShells();
++  const [track] = useState(() => createRunUsageTracker(source));
++  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- run transitions trigger limit reads outside React
++  useEffect(() => track(threads), [threads, track]);
++  return null;
++}
+diff --git a/apps/web/src/components/chat/RunUsageLine.tsx b/apps/web/src/components/chat/RunUsageLine.tsx
+new file mode 100644
+index 00000000..29720f12
+--- /dev/null
++++ b/apps/web/src/components/chat/RunUsageLine.tsx
+@@ -0,0 +1,83 @@
++import type { RunId } from "@t3tools/contracts";
++import { useGT } from "gt-react";
++import { use } from "react";
++
++import { useFormattingLocale } from "../../i18n/I18nProvider";
++import { formatContextWindowTokens } from "../../lib/contextWindow";
++import { useQuietThreadProjection } from "../../state/entities";
++import { SharedTooltipTrigger } from "../ui/shared-tooltip";
++import { formatRunChange, formatRunPercent, runLimitChanges, runTokens } from "./runUsage.logic";
++import { useRunLimits } from "./runUsageStore";
++import { TimelineRowCtx } from "./timelineRowContext";
++
++/** What one prompt and its response used: tokens, then the plan's session and weekly limits. */
++export function RunUsageLine({ runId }: { readonly runId: RunId | null }) {
++  const { threadRef } = use(TimelineRowCtx);
++  const gt = useGT();
++  const locale = useFormattingLocale();
++  const thread = useQuietThreadProjection(threadRef);
++  const readings = useRunLimits(threadRef === null ? null : runId);
++  if (threadRef === null || runId === null || thread === null) return null;
++
++  const tokens = runTokens(thread.projection, runId);
++  const limits = runLimitChanges(readings);
++  if (tokens === null && limits.length === 0) return null;
++
++  const short = (value: number) => formatContextWindowTokens(value, locale);
++  const exact = (value: number) => new Intl.NumberFormat(locale).format(value);
++  const atLeast = tokens?.partial ? "≥" : "";
++  const shared = readings?.shared === true;
++  const parts = [
++    ...(tokens
++      ? [gt`${atLeast + short(tokens.input)} in`, gt`${atLeast + short(tokens.output)} out`]
++      : []),
++    ...limits.map(({ label, change, used }) => {
++      const total = gt`${formatRunPercent(used, locale)} used`;
++      return change === null
++        ? `${label} ${total}`
++        : `${label} ${formatRunChange({ change, used, shared }, locale)} (${total})`;
++    }),
++  ];
++  const details = [
++    ...(tokens
++      ? [
++          gt`Input: ${exact(tokens.input)} tokens, summed over every model call`,
++          gt`From cache: ${exact(tokens.cachedInput)}`,
++          gt`Written to cache: ${exact(tokens.cacheWrite)}`,
++          gt`Output: ${exact(tokens.output)}, of which ${exact(tokens.reasoning)} reasoning`,
++          ...(tokens.other > 0
++            ? [gt`Subagents and compaction, included above: ${exact(tokens.other)}`]
++            : []),
++          ...(tokens.partial ? [gt`The provider reported only part of this turn.`] : []),
++        ]
++      : []),
++    ...(limits.length > 0
++      ? [
++          gt`Plan limits compare the account before and after this turn.`,
++          ...(shared
++            ? [gt`Another turn used this account meanwhile, so its share is included.`]
++            : []),
++        ]
++      : []),
++  ];
++
++  return (
++    <SharedTooltipTrigger
++      render={
++        <p
++          data-run-usage=""
++          className="mt-1 w-fit max-w-full text-muted-foreground text-xs tabular-nums"
++        />
++      }
++      label={
++        <span className="flex flex-col">
++          {details.map((detail) => (
++            <span key={detail}>{detail}</span>
++          ))}
++        </span>
++      }
++    >
++      {parts.join(" · ")}
++    </SharedTooltipTrigger>
++  );
++}
+diff --git a/apps/web/src/components/chat/TimelineAssistantRows.tsx b/apps/web/src/components/chat/TimelineAssistantRows.tsx
+index 16b27a21..4694c11d 100644
+--- a/apps/web/src/components/chat/TimelineAssistantRows.tsx
++++ b/apps/web/src/components/chat/TimelineAssistantRows.tsx
+@@ -24,6 +24,7 @@ import { ProposedPlanCard } from "./ProposedPlanCard";
+ import { HtmlRenderFrame } from "./HtmlRenderFrame";
+ import { McpAppFrame } from "./McpAppFrame";
+ import { readResponseSubagents, useAssistantMessageText } from "../../state/entities";
++import { RunUsageLine } from "./RunUsageLine";
+ import { MessageCopyButton } from "./MessageCopyButton";
+ import { AssistantCitationSource } from "./AssistantCitationSource";
+ import { resolveAssistantMessageCopyState } from "./MessagesTimeline.logic";
+@@ -126,6 +127,7 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
+             copyStreaming={row.assistantCopyStreaming}
+           />
+         ) : null}
++        {row.showAssistantMeta ? <RunUsageLine runId={row.message.runId ?? null} /> : null}
+       </div>
+     </>
+   );
+@@ -252,6 +254,7 @@ export function AssistantMetaTimelineRow({
+         copyStreaming={row.assistantCopyStreaming}
+         alwaysVisible
+       />
++      <RunUsageLine runId={row.message.runId ?? null} />
+     </div>
+   );
+ }
+diff --git a/apps/web/src/components/chat/runUsage.logic.test.ts b/apps/web/src/components/chat/runUsage.logic.test.ts
+new file mode 100644
+index 00000000..1363d52f
+--- /dev/null
++++ b/apps/web/src/components/chat/runUsage.logic.test.ts
+@@ -0,0 +1,90 @@
++import { describe, expect, it } from "vite-plus/test";
++import { RunAttemptId, RunId, type ServerProvider } from "@t3tools/contracts";
++
++import { formatRunChange, runLimitChanges, runLimitWindows, runTokens } from "./runUsage.logic";
++
++const runId = RunId.make("run-1");
++const attempt = { id: RunAttemptId.make("attempt-1"), runId };
++const usage = {
++  usageScope: "main_agent",
++  usageStatus: "complete",
++  hasSubagents: false,
++  inputTokens: 1_000,
++  cachedInputTokens: 800,
++  outputTokens: 50,
++  otherUsage: { inputTokens: 200, outputTokens: 10 },
++} as const;
++
++describe("runTokens", () => {
++  it("adds subagent work and leaves out other runs", () => {
++    const tokens = runTokens(
++      {
++        attempts: [attempt, { id: RunAttemptId.make("attempt-2"), runId: RunId.make("run-2") }],
++        providerTurns: [
++          { runAttemptId: attempt.id, turnTokenUsage: usage },
++          { runAttemptId: RunAttemptId.make("attempt-2"), turnTokenUsage: usage },
++        ],
++      },
++      runId,
++    );
++    expect(tokens).toMatchObject({ input: 1_200, output: 60, cachedInput: 800, partial: false });
++  });
++
++  it("shows nothing when the provider reported no counts", () => {
++    expect(
++      runTokens({ attempts: [attempt], providerTurns: [{ runAttemptId: attempt.id }] }, runId),
++    ).toBeNull();
++  });
++});
++
++describe("runLimitWindows", () => {
++  const window = { kind: "session", label: "Session", usedPercent: 5 } as const;
++  const provider = (driver: string, ids: string[]) =>
++    ({
++      driver,
++      usageLimits: {
++        checkedAt: "2026-12-22T11:00:00.000Z",
++        windows: ids.map((id) => ({ ...window, id })),
++      },
++    }) as unknown as ServerProvider;
++
++  it("keeps only the pool the model spends", () => {
++    const antigravity = provider("antigravity", ["gemini-5h", "3p-5h"]);
++    expect(runLimitWindows(antigravity, "gemini-4-neon").map(({ id }) => id)).toEqual([
++      "gemini-5h",
++    ]);
++    expect(runLimitWindows(antigravity, "claude-opus-5-6").map(({ id }) => id)).toEqual(["3p-5h"]);
++  });
++});
++
++describe("runLimitChanges", () => {
++  const at = 0;
++  const end = { id: "five_hour", label: "Session", used: 4, resetsAt: "2026-12-22T16:00:00.000Z" };
++
++  it("compares the window before and after", () => {
++    expect(runLimitChanges({ at, start: [{ ...end, used: 3 }], end: [end] })[0]?.change).toBe(1);
++  });
++
++  it("gives no change without a baseline or across a reset", () => {
++    const earlier = { ...end, used: 2, resetsAt: "2026-12-22T11:00:00.000Z" };
++    expect(runLimitChanges({ at, end: [end] })[0]?.change).toBeNull();
++    expect(runLimitChanges({ at, start: [earlier], end: [end] })[0]?.change).toBeNull();
++    expect(
++      runLimitChanges({ at, start: [{ ...end, used: 90 }], end: [end] })[0]?.change,
++    ).toBeNull();
++  });
++
++  it("counts a window that this run opened from zero", () => {
++    const unopened = { id: end.id, label: end.label, used: 0 };
++    expect(runLimitChanges({ at, start: [unopened], end: [end] })[0]?.change).toBe(4);
++  });
++});
++
++describe("formatRunChange", () => {
++  it("never calls a rounded reading zero", () => {
++    expect(formatRunChange({ change: 0, used: 12, shared: false }, "en")).toBe("<1%");
++    expect(formatRunChange({ change: 2, used: 12, shared: false }, "en")).toBe("+2%");
++    expect(formatRunChange({ change: 0.42, used: 5.3, shared: false }, "en")).toBe("+0.4%");
++    expect(formatRunChange({ change: 2, used: 12, shared: true }, "en")).toBe("≤2%");
++  });
++});
+diff --git a/apps/web/src/components/chat/runUsage.logic.ts b/apps/web/src/components/chat/runUsage.logic.ts
+new file mode 100644
+index 00000000..08539bf1
+--- /dev/null
++++ b/apps/web/src/components/chat/runUsage.logic.ts
+@@ -0,0 +1,148 @@
++import type {
++  OrchestrationV2ProviderTurn,
++  OrchestrationV2RunAttempt,
++  RunId,
++  ServerProvider,
++} from "@t3tools/contracts";
++import { planUsageWindows, windowLimitsModel } from "@t3tools/shared/usageLimits";
++
++/** One plan window as the provider reported it, trimmed to what a finished run needs. */
++export interface RunLimitWindow {
++  readonly id: string;
++  readonly label: string;
++  readonly used: number;
++  readonly resetsAt?: string;
++}
++
++export interface RunLimitReadings {
++  /** When the run was first seen; the oldest entries are pruned first. */
++  readonly at: number;
++  readonly start?: ReadonlyArray<RunLimitWindow>;
++  readonly end?: ReadonlyArray<RunLimitWindow>;
++  /** Another run spent the same account meanwhile, so the change covers both. */
++  readonly shared?: true;
++}
++
++export interface RunTokens {
++  readonly input: number;
++  readonly output: number;
++  readonly cachedInput: number;
++  readonly cacheWrite: number;
++  readonly reasoning: number;
++  /** The part of the totals from native subagents and compaction. */
++  readonly other: number;
++  readonly partial: boolean;
++}
++
++/** Totals for a run, or null when its provider reported no counts. */
++export function runTokens(
++  projection: {
++    readonly attempts: ReadonlyArray<Pick<OrchestrationV2RunAttempt, "id" | "runId">>;
++    readonly providerTurns: ReadonlyArray<
++      Pick<OrchestrationV2ProviderTurn, "runAttemptId" | "turnTokenUsage">
++    >;
++  },
++  runId: RunId,
++): RunTokens | null {
++  const attempts = new Set(
++    projection.attempts.filter((attempt) => attempt.runId === runId).map((attempt) => attempt.id),
++  );
++  const total = {
++    input: 0,
++    output: 0,
++    cachedInput: 0,
++    cacheWrite: 0,
++    reasoning: 0,
++    other: 0,
++    partial: false,
++  };
++  let known = false;
++  for (const { runAttemptId, turnTokenUsage: usage } of projection.providerTurns) {
++    if (runAttemptId === null || !attempts.has(runAttemptId)) continue;
++    if (usage?.usageStatus !== "complete") total.partial = true;
++    if (usage === undefined) continue;
++    if (usage.inputTokens === undefined && usage.outputTokens === undefined) continue;
++    known = true;
++    const otherInput = usage.otherUsage?.inputTokens ?? 0;
++    const otherOutput = usage.otherUsage?.outputTokens ?? 0;
++    total.input += (usage.inputTokens ?? 0) + otherInput;
++    total.output += (usage.outputTokens ?? 0) + otherOutput;
++    total.cachedInput += usage.cachedInputTokens ?? 0;
++    total.cacheWrite += usage.cacheCreationTokens ?? 0;
++    total.reasoning += usage.reasoningTokens ?? 0;
++    total.other += otherInput + otherOutput;
++  }
++  return known ? total : null;
++}
++
++/** The session and weekly windows `model` spends. */
++export function runLimitWindows(
++  provider: Pick<ServerProvider, "driver" | "usageLimits">,
++  model: string,
++): ReadonlyArray<RunLimitWindow> {
++  return planUsageWindows(provider.driver, provider.usageLimits?.windows ?? [])
++    .filter((window) => {
++      if (window.kind !== "session" && window.kind !== "weekly") return false;
++      if (window.modelIds !== undefined && !window.modelIds.includes(model)) return false;
++      if (!windowLimitsModel(window, model)) return false;
++      // Antigravity meters Gemini and Claude/GPT models in separate pools.
++      const pool = provider.driver === "antigravity" && /^(gemini|3p)-/.exec(window.id)?.[1];
++      const family = /^(gemini|claude|gpt)-/.exec(model)?.[1];
++      return !pool || family === undefined || (pool === "gemini") === (family === "gemini");
++    })
++    .map(({ id, label, usedPercent, resetsAt }) => ({
++      id,
++      label,
++      used: usedPercent,
++      ...(resetsAt === undefined ? {} : { resetsAt }),
++    }));
++}
++
++export interface RunLimitChange {
++  readonly id: string;
++  readonly label: string;
++  readonly used: number;
++  /** Percentage points the window moved; null without a comparable reading from before the run. */
++  readonly change: number | null;
++}
++
++/** Reset times can jitter by seconds between readings of the same window. */
++const SAME_RESET_MS = 5 * 60_000;
++
++export function runLimitChanges(
++  readings: RunLimitReadings | undefined,
++): ReadonlyArray<RunLimitChange> {
++  return (readings?.end ?? []).map((end) => {
++    const start = readings?.start?.find((window) => window.id === end.id);
++    let change: number | null = null;
++    if (start !== undefined) {
++      const moved =
++        start.resetsAt !== undefined &&
++        end.resetsAt !== undefined &&
++        Math.abs(Date.parse(end.resetsAt) - Date.parse(start.resetsAt)) > SAME_RESET_MS;
++      // An untouched window can slide its reset time; it still counts from zero.
++      if (!moved || start.used === 0) change = end.used - start.used;
++      if (change !== null && change < 0) change = null;
++    }
++    return { id: end.id, label: end.label, used: end.used, change };
++  });
++}
++
++/** Whole numbers from Claude and Codex, one decimal from providers that report fractions. */
++export function formatRunPercent(value: number, locale: string | undefined): string {
++  return `${new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(value)}%`;
++}
++
++/**
++ * Codex and Claude round to 1%, so no visible movement means "less than one", not zero. A change
++ * shared with another run is only an upper bound.
++ */
++export function formatRunChange(
++  { change, used, shared }: { change: number; used: number; shared: boolean },
++  locale: string | undefined,
++): string {
++  const step = Number.isInteger(change) && Number.isInteger(used) ? 1 : 0.1;
++  const visible = formatRunPercent(Math.max(change, step), locale);
++  if (shared) return `≤${visible}`;
++  return change < step ? `<${visible}` : `+${visible}`;
++}
+diff --git a/apps/web/src/components/chat/runUsageStore.ts b/apps/web/src/components/chat/runUsageStore.ts
+new file mode 100644
+index 00000000..0001d309
+--- /dev/null
++++ b/apps/web/src/components/chat/runUsageStore.ts
+@@ -0,0 +1,62 @@
++import { useSyncExternalStore } from "react";
++import type { RunId } from "@t3tools/contracts";
++import type { RunLimitReadings } from "./runUsage.logic";
++
++const STORAGE_KEY = "t3code:run-limit-readings:v1";
++const MAX_RUNS = 1_500;
++
++type Readings = Readonly<Record<string, RunLimitReadings>>;
++
++function load(): Readings {
++  try {
++    const parsed: unknown = JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? "{}");
++    return typeof parsed === "object" && parsed !== null ? (parsed as Readings) : {};
++  } catch {
++    return {};
++  }
++}
++
++let readings: Readings | null = null;
++const listeners = new Set<() => void>();
++const current = () => (readings ??= load());
++
++export function readRunLimits(runId: RunId): RunLimitReadings | undefined {
++  return current()[runId];
++}
++
++export function updateRunLimits(runId: RunId, patch: Partial<RunLimitReadings>): void {
++  // Another window may have written since; keep its runs.
++  const latest = { ...current(), ...load() };
++  const merged = { ...latest, [runId]: { at: Date.now(), ...latest[runId], ...patch } };
++  const entries = Object.entries(merged);
++  readings =
++    entries.length <= MAX_RUNS
++      ? merged
++      : Object.fromEntries(
++          entries.sort(([, left], [, right]) => right.at - left.at).slice(0, MAX_RUNS),
++        );
++  try {
++    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(readings));
++  } catch {
++    // Storage is full or blocked: this session still shows the readings.
++  }
++  for (const listener of listeners) listener();
++}
++
++function subscribe(listener: () => void) {
++  listeners.add(listener);
++  const onStorage = (event: StorageEvent) => {
++    if (event.key !== STORAGE_KEY) return;
++    readings = null;
++    listener();
++  };
++  window.addEventListener("storage", onStorage);
++  return () => {
++    listeners.delete(listener);
++    window.removeEventListener("storage", onStorage);
++  };
++}
++
++export function useRunLimits(runId: RunId | null): RunLimitReadings | undefined {
++  return useSyncExternalStore(subscribe, () => (runId === null ? undefined : readRunLimits(runId)));
++}
+diff --git a/apps/web/src/components/chat/runUsageTracker.test.ts b/apps/web/src/components/chat/runUsageTracker.test.ts
+new file mode 100644
+index 00000000..a9942401
+--- /dev/null
++++ b/apps/web/src/components/chat/runUsageTracker.test.ts
+@@ -0,0 +1,87 @@
++import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
++import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
++import { ProviderDriverKind, RunId } from "@t3tools/contracts";
++
++import { runLimitChanges } from "./runUsage.logic";
++import { readRunLimits } from "./runUsageStore";
++import { createRunUsageTracker, type RunUsageSource } from "./runUsageTracker";
++
++const NOW = "2026-12-22T12:00:00.000Z";
++const account = { used: 0, refreshes: 0 };
++const source: RunUsageSource = {
++  read: () => ({
++    driver: ProviderDriverKind.make("claudeAgent"),
++    usageLimits: {
++      checkedAt: `reading-${account.refreshes}`,
++      windows: [{ id: "five_hour", kind: "session", label: "Session", usedPercent: account.used }],
++    },
++  }),
++  refresh: async () => {
++    account.refreshes += 1;
++  },
++};
++
++const thread = (id: string, status: string, startedAt = NOW) =>
++  ({
++    environmentId: "local",
++    providerInstanceId: "claudeAgent",
++    modelSelection: { model: "claude-opus-5-6" },
++    latestRun: { runId: id, status, startedAt, requestedAt: startedAt, completedAt: null },
++  }) as unknown as EnvironmentThreadShell;
++
++const settle = () => vi.advanceTimersByTimeAsync(1_000);
++const change = (id: string) => runLimitChanges(readRunLimits(RunId.make(id)))[0]?.change;
++
++describe("createRunUsageTracker", () => {
++  beforeEach(() => {
++    vi.useFakeTimers({ now: Date.parse(NOW) });
++    account.used = 3;
++    account.refreshes = 0;
++  });
++  afterEach(() => vi.useRealTimers());
++
++  it("reads the limits before and after a run", async () => {
++    const track = createRunUsageTracker(source);
++    track([thread("solo", "running")]);
++    await settle();
++    account.used = 5;
++    track([thread("solo", "completed")]);
++    await settle();
++    expect(change("solo")).toBe(2);
++    expect(readRunLimits(RunId.make("solo"))?.shared).toBeUndefined();
++    expect(account.refreshes).toBe(2);
++  });
++
++  it("marks both runs when they overlap on one account", async () => {
++    const track = createRunUsageTracker(source);
++    track([thread("first", "running")]);
++    track([thread("first", "running"), thread("second", "running")]);
++    await settle();
++    expect(readRunLimits(RunId.make("first"))?.shared).toBe(true);
++    expect(readRunLimits(RunId.make("second"))?.shared).toBe(true);
++  });
++
++  it("settles a run that a queued follow-up replaced", async () => {
++    const track = createRunUsageTracker(source);
++    track([thread("before", "running")]);
++    await settle();
++    account.used = 5;
++    track([thread("after", "running")]);
++    await settle();
++    account.used = 6;
++    track([thread("after", "completed")]);
++    await settle();
++    expect(change("before")).toBe(2);
++    expect(change("after")).toBe(1);
++    expect(readRunLimits(RunId.make("before"))?.shared).toBeUndefined();
++  });
++
++  it("claims no change for a run that began before the app opened", async () => {
++    const track = createRunUsageTracker(source);
++    track([thread("old", "running", "2026-12-22T11:00:00.000Z")]);
++    await settle();
++    track([thread("old", "completed", "2026-12-22T11:00:00.000Z")]);
++    await settle();
++    expect(change("old")).toBeNull();
++  });
++});
+diff --git a/apps/web/src/components/chat/runUsageTracker.ts b/apps/web/src/components/chat/runUsageTracker.ts
+new file mode 100644
+index 00000000..e243bfce
+--- /dev/null
++++ b/apps/web/src/components/chat/runUsageTracker.ts
+@@ -0,0 +1,124 @@
++import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
++import {
++  ORCHESTRATION_V2_HANDOFF_BLOCKING_RUN_STATUSES,
++  type EnvironmentId,
++  type ProviderInstanceId,
++  type RunId,
++  type ServerProvider,
++} from "@t3tools/contracts";
++
++import { runLimitWindows, type RunLimitWindow } from "./runUsage.logic";
++import { readRunLimits, updateRunLimits } from "./runUsageStore";
++
++/** A run first seen later than this has already spent something. */
++const JUST_CHANGED_MS = 30_000;
++const READING_TIMEOUT_MS = 20_000;
++
++export interface Account {
++  readonly environmentId: EnvironmentId;
++  readonly instanceId: ProviderInstanceId;
++  readonly model: string;
++}
++
++interface TrackedRun extends Account {
++  readonly started: Promise<void>;
++}
++
++const ACTIVE = new Set<string>(ORCHESTRATION_V2_HANDOFF_BLOCKING_RUN_STATUSES);
++// Not spending yet: a queued run waits for the one before it.
++const isActive = (status: string) => ACTIVE.has(status) && status !== "queued";
++const isRecent = (iso: string | null, within: number) =>
++  iso !== null && Math.abs(Date.now() - Date.parse(iso)) <= within;
++
++/** Where readings come from: the live provider snapshot, and a request to read it again. */
++export interface RunUsageSource {
++  readonly read: (account: Account) => Pick<ServerProvider, "driver" | "usageLimits"> | undefined;
++  readonly refresh: (account: Account) => Promise<unknown>;
++}
++
++/** Asks the provider for its limits again and waits for the result on the config stream. */
++async function takeReading(
++  source: RunUsageSource,
++  account: Account,
++): Promise<ReadonlyArray<RunLimitWindow> | undefined> {
++  const before = source.read(account);
++  if (!before?.usageLimits?.windows.length) return undefined;
++  const checkedAt = before.usageLimits.checkedAt;
++  await source.refresh(account);
++  const deadline = Date.now() + READING_TIMEOUT_MS;
++  while (Date.now() < deadline) {
++    const provider = source.read(account);
++    if (provider?.usageLimits && provider.usageLimits.checkedAt !== checkedAt) {
++      return runLimitWindows(provider, account.model);
++    }
++    await new Promise((resolve) => setTimeout(resolve, 250));
++  }
++  return undefined;
++}
++
++export function createRunUsageTracker(source: RunUsageSource) {
++  const tracked = new Map<RunId, TrackedRun>();
++
++  const recordStart = async (runId: RunId, account: Account) => {
++    const start = await takeReading(source, account);
++    if (start?.length) updateRunLimits(runId, { start });
++  };
++  const recordEnd = async (runId: RunId, account: Account, started?: Promise<void>) => {
++    await started;
++    const end = await takeReading(source, account);
++    if (end?.length) updateRunLimits(runId, { end });
++  };
++
++  return (threads: ReadonlyArray<EnvironmentThreadShell>) => {
++    const active = new Set(
++      threads.flatMap(({ latestRun }) =>
++        latestRun && isActive(latestRun.status) ? [latestRun.runId] : [],
++      ),
++    );
++    for (const thread of threads) {
++      const run = thread.latestRun;
++      if (!run) continue;
++      const account: Account = {
++        environmentId: thread.environmentId,
++        instanceId: thread.providerInstanceId,
++        model: thread.modelSelection.model,
++      };
++      if (!isActive(run.status)) {
++        // The app reloaded mid-run and the run settled just before this list arrived.
++        const stored = readRunLimits(run.runId);
++        if (
++          !tracked.has(run.runId) &&
++          stored?.start &&
++          !stored.end &&
++          isRecent(run.completedAt, JUST_CHANGED_MS)
++        ) {
++          tracked.set(run.runId, { ...account, started: Promise.resolve() });
++        }
++        continue;
++      }
++      if (tracked.has(run.runId)) continue;
++      for (const [otherId, other] of tracked) {
++        if (
++          active.has(otherId) &&
++          other.environmentId === account.environmentId &&
++          other.instanceId === account.instanceId
++        ) {
++          updateRunLimits(otherId, { shared: true });
++          updateRunLimits(run.runId, { shared: true });
++        }
++      }
++      const known = readRunLimits(run.runId)?.start !== undefined;
++      const justStarted = isRecent(run.startedAt ?? run.requestedAt, JUST_CHANGED_MS);
++      tracked.set(run.runId, {
++        ...account,
++        started: !known && justStarted ? recordStart(run.runId, account) : Promise.resolve(),
++      });
++    }
++    // Also covers a run that a queued follow-up replaced as its thread's latest.
++    for (const [runId, run] of tracked) {
++      if (active.has(runId)) continue;
++      tracked.delete(runId);
++      void recordEnd(runId, run, run.started);
++    }
++  };
++}
+diff --git a/apps/web/src/routes/__root.tsx b/apps/web/src/routes/__root.tsx
+index d449b388..8e389488 100644
+--- a/apps/web/src/routes/__root.tsx
++++ b/apps/web/src/routes/__root.tsx
+@@ -36,6 +36,7 @@ import { SshPasswordPromptDialog } from "../components/desktop/SshPasswordPrompt
+ import { SnapShotCoordinator } from "../components/desktop/SnapShotCoordinator";
+ import { DesktopAppActivationCoordinator } from "../components/desktop/DesktopAppActivationCoordinator";
+ import { DesktopWebLinkCoordinator } from "../components/desktop/DesktopWebLinkCoordinator";
++import { RunUsageCoordinator } from "../components/RunUsageCoordinator";
+ import { RunningThreadKeepAlive } from "../components/desktop/RunningThreadKeepAlive";
+ import { ReopenClosedViewShortcut } from "../components/ReopenClosedViewShortcut";
+ import { isShellLessPage } from "../components/sidebar/mainAppLocation";
+@@ -206,6 +207,7 @@ function RootRouteBranch() {
+         <DesktopWebLinkCoordinator />
+       ) : null}
+       {isElectron ? <RunningThreadKeepAlive /> : null}
++      <RunUsageCoordinator />
+       <RelayClientInstallDialog />
+       <ConnectOnboardingDialog />
+       <SshPasswordPromptDialog />
