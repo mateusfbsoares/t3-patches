@@ -1,0 +1,553 @@
+diff --git a/apps/web/src/appInit.tsx b/apps/web/src/appInit.tsx
+index 338906cc88..124405a5e0 100644
+--- a/apps/web/src/appInit.tsx
++++ b/apps/web/src/appInit.tsx
+@@ -53,6 +53,7 @@ import { syncBrowserChromeTheme } from "./hooks/useTheme";
+ import { startThreadVisitedMigration } from "./hooks/useThreadVisitedMigration";
+ import { installDesktopPasteAsText } from "./lib/desktopPasteAsText";
+ import { syncDocumentPinchZoomAttribute } from "./lib/pinchZoom";
++import { startShiftSelection } from "./lib/shiftSelection";
+ import {
+   syncDocumentElectronPlatformClasses,
+   syncDocumentWindowControlsOverlayClass,
+@@ -292,6 +293,7 @@ export function startAppServices(): AppRouter {
+ 
+   syncDocumentPinchZoomAttribute();
+   installDesktopPasteAsText(window.desktopBridge, window);
++  startShiftSelection(window);
+   guardDomAgainstPageTranslation();
+ 
+   startClientAppearance();
+diff --git a/apps/web/src/components/ThreadPopoutHost.tsx b/apps/web/src/components/ThreadPopoutHost.tsx
+index e591340e60..35e870fb4f 100644
+--- a/apps/web/src/components/ThreadPopoutHost.tsx
++++ b/apps/web/src/components/ThreadPopoutHost.tsx
+@@ -10,6 +10,7 @@ import { createPortal } from "react-dom";
+ 
+ import { ComposerHandleContext } from "../composerHandleContext";
+ import { OwnerWindowContext } from "../lib/ownerWindow";
++import { startShiftSelection } from "../lib/shiftSelection";
+ import { moveWorkspaceFocus, startWorkspaceFocusIn } from "../lib/workspaceFocus";
+ import { usePanelAnimationSettings } from "../panelAnimations";
+ import type { AppRouter } from "../router";
+@@ -110,6 +111,7 @@ function startPopoutWindow(view: Window): () => void {
+       { view, capture: true },
+     ),
+     registerOpenFavoriteEditorCommand(view),
++    startShiftSelection(view),
+   ];
+   return () => {
+     for (const stop of stops) stop();
+diff --git a/apps/web/src/lib/selectionActions.ts b/apps/web/src/lib/selectionActions.ts
+index 2826e6d8eb..a011a2c070 100644
+--- a/apps/web/src/lib/selectionActions.ts
++++ b/apps/web/src/lib/selectionActions.ts
+@@ -1,3 +1,5 @@
++import { SHIFT_SELECTION_EVENT, type ShiftSelectionPhase } from "./shiftSelection";
++
+ export const SELECTION_MULTI_CLICK_INTERVAL_MS = 500;
+ const SELECTION_SCROLL_SETTLE_MS = 150;
+ const SELECTION_TOOLBAR_GAP = 6;
+@@ -209,7 +211,21 @@ export function observeSelectionActions({
+     onDismiss("cancel");
+   };
+ 
++  // Holding Shift stands in for the held mouse button, and its release for the button's.
++  const onShiftSelection = (event: Event) => {
++    const { detail } = event as CustomEvent<ShiftSelectionPhase>;
++    cancel();
++    if (detail.phase === "start") {
++      pointerDown = true;
++      onDismiss("interaction");
++    } else if (detail.release) {
++      dismissed = false;
++      schedule(0, detail.release);
++    }
++  };
++
+   document.addEventListener("pointerdown", onPointerDown, true);
++  document.addEventListener(SHIFT_SELECTION_EVENT, onShiftSelection);
+   element.addEventListener("pointerdown", onSelectionStart);
+   view.addEventListener("pointerup", onPointerUp);
+   view.addEventListener("mouseup", onMouseUp);
+@@ -238,6 +254,7 @@ export function observeSelectionActions({
+     dispose() {
+       cancel();
+       document.removeEventListener("pointerdown", onPointerDown, true);
++      document.removeEventListener(SHIFT_SELECTION_EVENT, onShiftSelection);
+       element.removeEventListener("pointerdown", onSelectionStart);
+       view.removeEventListener("pointerup", onPointerUp);
+       view.removeEventListener("mouseup", onMouseUp);
+diff --git a/apps/web/src/lib/shiftSelection.browser.test.tsx b/apps/web/src/lib/shiftSelection.browser.test.tsx
+new file mode 100644
+index 0000000000..f2cae1d9a7
+--- /dev/null
++++ b/apps/web/src/lib/shiftSelection.browser.test.tsx
+@@ -0,0 +1,214 @@
++import { EnvironmentId, ThreadId } from "@t3tools/contracts";
++import { Editor } from "@tiptap/core";
++import StarterKit from "@tiptap/starter-kit";
++import { useState } from "react";
++import { cdp, page, userEvent } from "vite-plus/test/browser";
++import { expect, it, vi } from "vite-plus/test";
++
++import "~/index.css";
++import { AssistantSelectionToolbar } from "~/components/chat/AssistantSelectionToolbar";
++import { render } from "../../test/render";
++import { startShiftSelection } from "./shiftSelection";
++
++const threadRef = {
++  environmentId: EnvironmentId.make("environment"),
++  threadId: ThreadId.make("thread"),
++};
++
++function Timeline() {
++  const [viewport, setViewport] = useState<HTMLElement | null>(null);
++  return (
++    <>
++      <div ref={setViewport} data-testid="viewport" style={{ height: 200, overflowY: "auto" }}>
++        <div data-assistant-citation-source="message">
++          {Array.from({ length: 40 }, (_, index) => (
++            <p key={index}>Line {index} of the reply, long enough to highlight.</p>
++          ))}
++        </div>
++      </div>
++      <button type="button">Unrelated button</button>
++      <AssistantSelectionToolbar
++        viewport={viewport}
++        isWorking={false}
++        threadRef={threadRef}
++        onCite={() => true}
++      />
++    </>
++  );
++}
++
++const selected = () => String(getSelection());
++
++function move(x: number, y: number, shift = true) {
++  const frame = window.frameElement?.getBoundingClientRect() ?? { left: 0, top: 0 };
++  return cdp().send("Input.dispatchMouseEvent", {
++    type: "mouseMoved",
++    x: frame.left + x,
++    y: frame.top + y,
++    button: "none",
++    buttons: 0,
++    modifiers: shift ? 8 : 0,
++  });
++}
++
++/** The point just before a character of a line. */
++function pointAt(line: number, offset: number) {
++  const text = document.querySelectorAll("p")[line]!.firstChild!.parentElement!;
++  const walker = document.createTreeWalker(text, NodeFilter.SHOW_TEXT);
++  let node = walker.nextNode()!;
++  let left = offset;
++  while (left > node.textContent!.length) {
++    left -= node.textContent!.length;
++    node = walker.nextNode()!;
++  }
++  const range = document.createRange();
++  range.setStart(node, left);
++  range.setEnd(node, left);
++  const box = range.getBoundingClientRect();
++  return [Math.round(box.left), Math.round(box.top + box.height / 2)] as const;
++}
++
++async function setup() {
++  const screen = await render(<Timeline />, { router: false });
++  const stop = startShiftSelection(window);
++  return Object.assign(screen, { stop });
++}
++
++it("highlights while Shift is held, and offers Cite where it was let go", async () => {
++  await using screen = await setup();
++  using stack = new DisposableStack();
++  stack.defer(screen.stop);
++  await move(...pointAt(0, 0), false);
++  await move(...pointAt(0, 6), false);
++  expect(selected()).toBe("");
++
++  await move(...pointAt(0, 0), false);
++  await userEvent.keyboard("{Shift>}");
++  await move(...pointAt(0, 4));
++  await move(...pointAt(1, 6));
++  await vi.waitFor(() => expect(selected()).toMatch(/^Line 0 of the reply.*\s+Line 1$/s));
++  await expect.element(page.getByRole("toolbar")).not.toBeInTheDocument();
++
++  await userEvent.keyboard("{/Shift}");
++  await expect.element(page.getByRole("toolbar")).toBeVisible();
++  const [x, y] = pointAt(1, 6);
++  const toolbar = page.getByRole("toolbar").element().getBoundingClientRect();
++  expect(Math.abs(toolbar.top - y)).toBeLessThan(60);
++  expect(Math.abs(toolbar.left - x)).toBeLessThan(60);
++
++  const kept = selected();
++  await move(...pointAt(3, 3), false);
++  expect(selected()).toBe(kept);
++});
++
++it("scrolls down to more text with the wheel", async () => {
++  await using screen = await setup();
++  using stack = new DisposableStack();
++  stack.defer(screen.stop);
++  const viewport = screen.getByTestId("viewport").element();
++  const wheels = vi.fn((event: Event) => (event as WheelEvent).shiftKey);
++  viewport.addEventListener("wheel", wheels);
++  await move(...pointAt(0, 0), false);
++  await userEvent.keyboard("{Shift>}");
++  const [x, y] = pointAt(2, 6);
++  await move(x, y);
++  const frame = window.frameElement?.getBoundingClientRect() ?? { left: 0, top: 0 };
++  await cdp().send("Input.dispatchMouseEvent", {
++    type: "mouseWheel",
++    x: frame.left + x,
++    y: frame.top + y,
++    deltaX: 0,
++    deltaY: 300,
++    modifiers: 8,
++  });
++  await vi.waitFor(() => expect(viewport.scrollTop).toBe(300));
++  expect(wheels).toHaveLastReturnedWith(false);
++  expect(selected()).toMatch(/^Line 0 /);
++  expect(selected()).toContain("Line 10 ");
++  await userEvent.keyboard("{/Shift}");
++  await expect.element(page.getByRole("toolbar")).toBeVisible();
++});
++
++it("starts at the first text reached, and never on controls", async () => {
++  await using screen = await setup();
++  using stack = new DisposableStack();
++  stack.defer(screen.stop);
++  const button = screen.getByRole("button", { name: "Unrelated button" }).element();
++  const box = button.getBoundingClientRect();
++  await move(box.left + 5, box.top + 8, false);
++  await userEvent.keyboard("{Shift>}");
++  await move(box.left + 40, box.top + 8);
++  expect(selected()).toBe("");
++  await move(...pointAt(1, 0));
++  await move(...pointAt(1, 6));
++  await vi.waitFor(() => expect(selected()).toBe("Line 1"));
++  await userEvent.keyboard("{/Shift}");
++});
++
++it.each(["editor", "textarea"] as const)(
++  "keeps typing in the %s when a capital letter is typed with the mouse moving",
++  async (kind) => {
++    await using screen = await setup();
++    using stack = new DisposableStack();
++    stack.defer(screen.stop);
++    const host = stack.adopt(document.body.appendChild(document.createElement("div")), (element) =>
++      element.remove(),
++    );
++    let read: () => string;
++    if (kind === "editor") {
++      const editor = new Editor({
++        element: host,
++        extensions: [StarterKit],
++        content: "<p>onetwo</p>",
++      });
++      stack.defer(() => editor.destroy());
++      editor.commands.focus(4);
++      read = () => editor.getText();
++    } else {
++      const area = host.appendChild(document.createElement("textarea"));
++      area.value = "onetwo";
++      area.focus();
++      area.setSelectionRange(3, 3);
++      read = () => area.value;
++    }
++    await move(...pointAt(0, 0), false);
++    await userEvent.keyboard("{Shift>}");
++    await move(...pointAt(0, 10));
++    await vi.waitFor(() => expect(selected()).toBe("Line 0 of "));
++    await userEvent.keyboard("A");
++    expect(read()).toBe("oneAtwo");
++    await move(...pointAt(0, 20));
++    await userEvent.keyboard("B{/Shift}c");
++    expect(read()).toBe("oneABctwo");
++  },
++);
++
++it("puts back the earlier highlight on Escape, and keeps the new one for a shortcut", async () => {
++  await using screen = await setup();
++  using stack = new DisposableStack();
++  stack.defer(screen.stop);
++  const text = document.querySelectorAll("p")[3]!;
++  getSelection()!.selectAllChildren(text);
++  const earlier = selected();
++  const escaped = vi.fn();
++  window.addEventListener("keydown", escaped);
++  stack.defer(() => window.removeEventListener("keydown", escaped));
++
++  await move(...pointAt(0, 0), false);
++  await userEvent.keyboard("{Shift>}");
++  await move(...pointAt(0, 6));
++  await vi.waitFor(() => expect(selected()).toBe("Line 0"));
++  escaped.mockClear();
++  await userEvent.keyboard("{Escape}{/Shift}");
++  expect(escaped).not.toHaveBeenCalled();
++  expect(selected()).toBe(earlier);
++
++  await move(...pointAt(0, 0), false);
++  await userEvent.keyboard("{Shift>}");
++  await move(...pointAt(0, 6));
++  await userEvent.keyboard("{Control>}");
++  await move(...pointAt(2, 6));
++  expect(selected()).toBe("Line 0");
++  await userEvent.keyboard("{/Control}{/Shift}");
++  expect(selected()).toBe("Line 0");
++});
+diff --git a/apps/web/src/lib/shiftSelection.ts b/apps/web/src/lib/shiftSelection.ts
+new file mode 100644
+index 0000000000..f2a7c5a3ee
+--- /dev/null
++++ b/apps/web/src/lib/shiftSelection.ts
+@@ -0,0 +1,229 @@
++import { isEditableFocused } from "./editableFocus";
++import { isElementOfAnyWindow } from "./ownerWindow";
++import type { SelectionPoint } from "./selectionActions";
++
++/** Movement that tells highlighting from a hand resting on the mouse while typing capitals. */
++const START_DISTANCE_PX = 8;
++const UNSELECTABLE_SELECTOR =
++  'input, textarea, select, button, [role="button"], [role="textbox"], [role="toolbar"], [contenteditable]:not([contenteditable="false"])';
++
++/** Sent on the document, since no press or release marks where this selection starts and ends. */
++export const SHIFT_SELECTION_EVENT = "t3:shift-selection";
++export type ShiftSelectionPhase =
++  | { readonly phase: "start" }
++  /** `release` is where highlighting ended; null when it was undone or a real press took over. */
++  | { readonly phase: "end"; readonly release: SelectionPoint | null };
++
++type Caret = { node: Node; offset: number };
++
++/** The deepest element at a point, inside open shadow roots too, and the roots it crossed. */
++function hitTest(doc: Document, { x, y }: SelectionPoint) {
++  const shadowRoots: ShadowRoot[] = [];
++  let element = doc.elementFromPoint(x, y);
++  while (element?.shadowRoot) {
++    const inner = element.shadowRoot.elementFromPoint(x, y);
++    if (!inner || inner === element) break;
++    shadowRoots.push(element.shadowRoot);
++    element = inner;
++  }
++  return { element, shadowRoots };
++}
++
++function selectableCaretAt(view: Window, point: SelectionPoint): Caret | null {
++  const { element, shadowRoots } = hitTest(view.document, point);
++  if (!element || element.closest(UNSELECTABLE_SELECTOR)) return null;
++  const caret = view.document.caretPositionFromPoint(point.x, point.y, { shadowRoots });
++  if (!caret) return null;
++  const node = caret.offsetNode;
++  const owner = isElementOfAnyWindow(node) ? node : node.parentElement;
++  if (!owner || owner.closest(UNSELECTABLE_SELECTOR)) return null;
++  return view.getComputedStyle(owner).userSelect === "none" ? null : { node, offset: caret.offset };
++}
++
++function verticalScrollerAt(view: Window, point: SelectionPoint): Element | null {
++  let element = hitTest(view.document, point).element;
++  while (element) {
++    if (
++      element.scrollHeight > element.clientHeight &&
++      /auto|scroll/.test(view.getComputedStyle(element).overflowY)
++    ) {
++      return element;
++    }
++    const root = element.getRootNode();
++    element = element.parentElement ?? ("host" in root ? (root as ShadowRoot).host : null);
++  }
++  return null;
++}
++
++/**
++ * Highlights text by moving the mouse with Shift held, without pressing a button. Letting go of
++ * Shift, or adding Ctrl, Alt or Cmd for a shortcut, keeps the highlight. Escape, or typing a
++ * capital letter, puts back the selection from before.
++ */
++export function startShiftSelection(view: Window): () => void {
++  const doc = view.document;
++  const listening = new AbortController();
++  const options = { capture: true, signal: listening.signal };
++  let pointer: SelectionPoint | null = null;
++  // Where the pointer was when Shift went down; null while Shift is up.
++  let origin: SelectionPoint | null = null;
++  let active: { anchor: Caret; undo: () => void; wheel: AbortController } | null = null;
++
++  const announce = (detail: ShiftSelectionPhase) =>
++    doc.dispatchEvent(new CustomEvent(SHIFT_SELECTION_EVENT, { detail }));
++
++  const saveSelection = () => {
++    const field = doc.activeElement;
++    if (field?.matches("input, textarea")) {
++      // A field keeps its own caret, which only it can put back.
++      const { selectionStart, selectionEnd, selectionDirection } = field as HTMLTextAreaElement;
++      return () => {
++        view.getSelection()?.removeAllRanges();
++        if (selectionStart === null) return;
++        (field as HTMLTextAreaElement).setSelectionRange(
++          selectionStart,
++          selectionEnd,
++          selectionDirection,
++        );
++      };
++    }
++    const selection = view.getSelection();
++    if (!selection?.anchorNode || !selection.focusNode) return () => selection?.removeAllRanges();
++    const { anchorNode, anchorOffset, focusNode, focusOffset } = selection;
++    return () => {
++      if (anchorNode.isConnected && focusNode.isConnected) {
++        selection.setBaseAndExtent(anchorNode, anchorOffset, focusNode, focusOffset);
++      } else {
++        selection.removeAllRanges();
++      }
++    };
++  };
++
++  const stop = (release: SelectionPoint | null) => {
++    origin = null;
++    if (!active) return;
++    active.wheel.abort();
++    active = null;
++    announce({ phase: "end", release });
++  };
++  const keep = () => {
++    // A mouse selection takes focus from the composer too, so typing starts from there again.
++    if (active && isEditableFocused(doc.activeElement)) {
++      (doc.activeElement as HTMLElement).blur();
++    }
++    stop(pointer);
++  };
++  const undo = () => {
++    active?.undo();
++    stop(null);
++  };
++
++  const extend = (point: SelectionPoint) => {
++    if (!active) return;
++    const caret = selectableCaretAt(view, point);
++    const { anchor } = active;
++    if (!anchor.node.isConnected) return stop(null);
++    if (caret) {
++      view.getSelection()?.setBaseAndExtent(anchor.node, anchor.offset, caret.node, caret.offset);
++    }
++  };
++
++  // Shift turns the wheel sideways. While highlighting, it scrolls on to more text instead.
++  const onWheel = (event: WheelEvent) => {
++    if (!event.shiftKey || event.ctrlKey) return;
++    event.preventDefault();
++    event.stopImmediatePropagation();
++    const point = { x: event.clientX, y: event.clientY };
++    const scroller = verticalScrollerAt(view, point);
++    if (!scroller) return;
++    const unit =
++      event.deltaMode === WheelEvent.DOM_DELTA_LINE
++        ? 16
++        : event.deltaMode === WheelEvent.DOM_DELTA_PAGE
++          ? scroller.clientHeight
++          : 1;
++    const deltaY = (event.deltaY || event.deltaX) * unit;
++    // Tells the timeline that the user is scrolling, as a plain wheel would.
++    event.target?.dispatchEvent(
++      new WheelEvent("wheel", {
++        bubbles: true,
++        composed: true,
++        clientX: point.x,
++        clientY: point.y,
++        deltaY,
++      }),
++    );
++    scroller.scrollTop += deltaY;
++    extend(point);
++  };
++
++  const start = (from: SelectionPoint) => {
++    const anchor = selectableCaretAt(view, from);
++    if (!anchor) return false;
++    const wheel = new AbortController();
++    active = { anchor, undo: saveSelection(), wheel };
++    view.addEventListener("wheel", onWheel, {
++      capture: true,
++      passive: false,
++      signal: wheel.signal,
++    });
++    announce({ phase: "start" });
++    return true;
++  };
++
++  view.addEventListener(
++    "keydown",
++    (event) => {
++      if (event.key === "Shift") {
++        if (!event.repeat && !event.ctrlKey && !event.altKey && !event.metaKey) origin ??= pointer;
++        return;
++      }
++      if (!origin) return;
++      if (event.ctrlKey || event.altKey || event.metaKey) {
++        keep();
++        return;
++      }
++      if (active && event.key === "Escape") {
++        event.preventDefault();
++        event.stopImmediatePropagation();
++      }
++      undo();
++    },
++    options,
++  );
++  view.addEventListener(
++    "keyup",
++    (event) => {
++      if (event.key === "Shift") keep();
++    },
++    options,
++  );
++  view.addEventListener(
++    "pointermove",
++    (event) => {
++      if (event.pointerType === "touch") return;
++      pointer = { x: event.clientX, y: event.clientY };
++      if (!origin) return;
++      if (event.buttons !== 0) return stop(null);
++      // Another window can swallow the release of Shift.
++      if (!event.shiftKey) return keep();
++      if (!active) {
++        if (Math.hypot(pointer.x - origin.x, pointer.y - origin.y) < START_DISTANCE_PX) return;
++        if (!start(origin)) {
++          // Not over text yet: highlight from where the pointer reaches some.
++          origin = pointer;
++          return;
++        }
++      }
++      extend(pointer);
++    },
++    { ...options, passive: true },
++  );
++  view.addEventListener("pointerdown", () => stop(null), options);
++  view.addEventListener("blur", () => stop(null), { signal: listening.signal });
++
++  return () => {
++    stop(null);
++    listening.abort();
++  };
++}
+diff --git a/docs/user/keyboard-focus.md b/docs/user/keyboard-focus.md
+index 9ed9587c7f..92ce234822 100644
+--- a/docs/user/keyboard-focus.md
++++ b/docs/user/keyboard-focus.md
+@@ -17,6 +17,13 @@ In a web browser, plain `F6` may focus the browser toolbar. Use `mod+F6` and `mo
+ - `F2`: Renames the focused thread.
+ - `Shift+F10` (or Context Menu key): Opens the focused thread's menu (`Esc` closes it).
+ 
++## Highlight text without clicking
++
++Point at the start of the text, hold `Shift` and move the mouse, then let go of `Shift`. The highlight works like one made by dragging, so you can copy or [cite](./composer.md#quote-an-assistant-response) it.
++
++- Scroll the wheel while holding `Shift` to reach more text.
++- `Esc` before letting go puts back what was selected before. So does typing a capital letter.
++
+ ## Focus behavior
+ 
+ - Closing the command palette returns focus to the composer in chat (or the previous control elsewhere).

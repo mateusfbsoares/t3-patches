@@ -1,0 +1,13 @@
+{
+  "title": "Shift Hover Select",
+  "ends": "An official nightly can highlight text without holding a mouse button. Then remove the patch, its catalog rows and the fork branch.",
+  "link": "https://github.com/pingdotgg/t3code/discussions/63510",
+  "watch": [
+    {
+      "label": "selection handling",
+      "file": "apps/web/src/lib/selectionActions.ts",
+      "fingerprint": "8179981167eb9d0c"
+    }
+  ],
+  "reviewed": "v0.1.18-nightly.20261221.6574"
+}
