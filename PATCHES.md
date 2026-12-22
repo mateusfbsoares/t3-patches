@@ -7,7 +7,7 @@ All current changes target the desktop frontend. The updater reads only [patches
 | [Quiet Details](patches/frontend/quiet-details) | [0001](patches/frontend/quiet-details/0001-thread-details-closed-by-default.patch) | Details starts closed and remembers when opened. |
 | [Quiet Details](patches/frontend/quiet-details) | [0002](patches/frontend/quiet-details/0002-thread-details-open-keeps-focus.patch) | Opening details leaves focus in the composer. |
 | [Quote File Previews](patches/frontend/quote-file-previews) | [0001](patches/frontend/quote-file-previews/0001-quote-text-selection-in-all-file-previews.patch) | Quote a rendered selection and keep the original file and PDF canvas through the first send. |
-| [Response Usage](patches/frontend/response-usage) | [0001](patches/frontend/response-usage/0001-tokens-and-plan-limits-under-each-response.patch) | Tokens, plan use, each provider's remaining limits and unused resets under each response. |
+| [Response Usage](patches/frontend/response-usage) | [0001](patches/frontend/response-usage/0001-tokens-and-plan-limits-under-each-response.patch) | Tokens and plan use under each response, with every provider's live remaining limits and unused resets under the newest. |
 
 ## Maintaining a feature
 

@@ -1,12 +1,12 @@
 diff --git a/apps/web/src/components/RunUsageCoordinator.tsx b/apps/web/src/components/RunUsageCoordinator.tsx
 new file mode 100644
-index 00000000..2a665919
+index 00000000..1de36dcf
 --- /dev/null
 +++ b/apps/web/src/components/RunUsageCoordinator.tsx
-@@ -0,0 +1,113 @@
+@@ -0,0 +1,144 @@
 +import { executeAtomQuery, runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 +import { UsageDay, type EnvironmentId } from "@t3tools/contracts";
-+import { useEffect, useState } from "react";
++import { useEffect, useEffectEvent, useState } from "react";
 +
 +import { appAtomRegistry } from "../rpc/atomRegistry";
 +import { useAtomValue } from "@effect/atom-react";
@@ -14,7 +14,13 @@ index 00000000..2a665919
 +import { serverEnvironment } from "../state/server";
 +import { environmentThreadDetails } from "../state/threads";
 +import { recordResets } from "./chat/resetCredits";
-+import { modelTokenRates, runCost, runTokens, type RunTokens } from "./chat/runUsage.logic";
++import {
++  limitsDue,
++  modelTokenRates,
++  runCost,
++  runTokens,
++  type RunTokens,
++} from "./chat/runUsage.logic";
 +import {
 +  createRunUsageTracker,
 +  type AccountRun,
@@ -23,6 +29,7 @@ index 00000000..2a665919
 +
 +const TOKENS_TIMEOUT_MS = 30_000;
 +const PRICE_HISTORY_DAYS = 30;
++const LIMITS_CHECK_MS = 30_000;
 +
 +/** Opens the run's thread just long enough to read the totals its provider reported. */
 +function readSettledTokens({ environmentId, threadId, runId }: AccountRun) {
@@ -75,8 +82,6 @@ index 00000000..2a665919
 +    appAtomRegistry
 +      .get(serverEnvironment.providersValueAtom(environmentId))
 +      ?.find((provider) => provider.instanceId === instanceId),
-+  providers: ({ environmentId }) =>
-+    appAtomRegistry.get(serverEnvironment.providersValueAtom(environmentId)) ?? [],
 +  refresh: ({ environmentId, instanceId }) =>
 +    runAtomCommand(
 +      appAtomRegistry,
@@ -105,24 +110,50 @@ index 00000000..2a665919
 +  useEffect(() => track(threads), [threads, track]);
 +  const environmentIds = new Set(threads.map(({ environmentId }) => environmentId));
 +  return [...environmentIds].map((environmentId) => (
-+    <ResetCreditRecorder key={environmentId} environmentId={environmentId} />
++    <ProviderLimitsWatcher key={environmentId} environmentId={environmentId} />
 +  ));
 +}
 +
-+function ResetCreditRecorder({ environmentId }: { readonly environmentId: EnvironmentId }) {
++/** Keeps limits current between runs, and remembers resets across failed reads. */
++function ProviderLimitsWatcher({ environmentId }: { readonly environmentId: EnvironmentId }) {
 +  const providers = useAtomValue(serverEnvironment.providersValueAtom(environmentId));
 +  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the last reported resets in storage across failed reads
 +  useEffect(() => {
 +    if (providers) recordResets(environmentId, providers);
 +  }, [environmentId, providers]);
++
++  const [asked] = useState(() => new Map<string, number>());
++  const readDueLimits = useEffectEvent(() => {
++    if (document.visibilityState !== "visible") return;
++    const now = Date.now();
++    for (const { instanceId } of limitsDue(providers ?? [], asked, now)) {
++      asked.set(instanceId, now);
++      void runAtomCommand(
++        appAtomRegistry,
++        serverEnvironment.refreshProviders,
++        { environmentId, input: { instanceId, limitsOnly: true } },
++        { reportFailure: false },
++      );
++    }
++  });
++  useEffect(() => {
++    const check = () => readDueLimits();
++    check();
++    const timer = setInterval(check, LIMITS_CHECK_MS);
++    document.addEventListener("visibilitychange", check);
++    return () => {
++      clearInterval(timer);
++      document.removeEventListener("visibilitychange", check);
++    };
++  }, []);
 +  return null;
 +}
 diff --git a/apps/web/src/components/chat/RunUsageGrid.tsx b/apps/web/src/components/chat/RunUsageGrid.tsx
 new file mode 100644
-index 00000000..76ca0308
+index 00000000..98c23d48
 --- /dev/null
 +++ b/apps/web/src/components/chat/RunUsageGrid.tsx
-@@ -0,0 +1,135 @@
+@@ -0,0 +1,147 @@
 +import { PROVIDER_DISPLAY_NAMES, ProviderDriverKind } from "@t3tools/contracts";
 +import { useGT } from "gt-react";
 +import {
@@ -154,7 +185,10 @@ index 00000000..76ca0308
 +interface LimitCell {
 +  /** What the run used; null when unknown or on another provider. */
 +  readonly change: string | null;
-+  readonly left: string;
++  /** What the plan has left now; null on older responses. */
++  readonly left: string | null;
++  /** The last reading is too old to trust. */
++  readonly stale: boolean;
 +}
 +
 +/** The Usage page's colors, except Codex: its black or white would read as plain text here. */
@@ -198,12 +232,20 @@ index 00000000..76ca0308
 +              <span className="sr-only">{name}</span>
 +            </span>
 +            {session ? (
-+              <Figure icon={ClockIcon} label={gt`Session left`} className="col-start-3">
++              <Figure
++                icon={ClockIcon}
++                label={session.left === null ? gt`Session used` : gt`Session left`}
++                className="col-start-3"
++              >
 +                <Limit {...session} />
 +              </Figure>
 +            ) : null}
 +            {weekly ? (
-+              <Figure icon={CalendarDaysIcon} label={gt`Weekly left`} className="col-start-4">
++              <Figure
++                icon={CalendarDaysIcon}
++                label={weekly.left === null ? gt`Weekly used` : gt`Weekly left`}
++                className="col-start-4"
++              >
 +                <Limit {...weekly} />
 +              </Figure>
 +            ) : null}
@@ -229,10 +271,11 @@ index 00000000..76ca0308
 +  );
 +}
 +
-+function Limit({ change, left }: LimitCell) {
++function Limit({ change, left, stale }: LimitCell) {
++  if (left === null) return <span>{change}</span>;
 +  return (
 +    <>
-+      <span>{left}</span>
++      <span className={cn(stale && "opacity-50")}>{left}</span>
 +      {change === null ? null : <span className="font-normal opacity-80">({change})</span>}
 +    </>
 +  );
@@ -260,7 +303,7 @@ index 00000000..76ca0308
 +}
 diff --git a/apps/web/src/components/chat/RunUsageLine.tsx b/apps/web/src/components/chat/RunUsageLine.tsx
 new file mode 100644
-index 00000000..94d8e8b9
+index 00000000..fd5403cc
 --- /dev/null
 +++ b/apps/web/src/components/chat/RunUsageLine.tsx
 @@ -0,0 +1,201 @@
@@ -278,21 +321,24 @@ index 00000000..94d8e8b9
 +import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 +import { usableResets, useKnownResets } from "./resetCredits";
 +import {
-+  combinedLeft,
 +  formatRunChange,
 +  formatRunPercent,
 +  limitKind,
-+  providerRows,
++  limitsAreStale,
++  liveProviderRows,
 +  runLimitChanges,
-+  runLimitWindows,
 +  runTokens,
 +  splitLimitChanges,
++  type ProviderRow,
 +} from "./runUsage.logic";
 +import { RunUsageGrid } from "./RunUsageGrid";
 +import { useRunLimits } from "./runUsageStore";
 +import { TimelineRowCtx } from "./timelineRowContext";
 +
-+/** What one prompt and its response used, and what each provider's plan has left. */
++/**
++ * What one prompt and its response used. The newest response also shows what each provider's plan
++ * has left right now; an older one would repeat those numbers or show outdated ones.
++ */
 +export function RunUsageLine({ runId }: { readonly runId: RunId | null }) {
 +  const { threadRef } = use(TimelineRowCtx);
 +  if (threadRef === null || runId === null) return null;
@@ -325,25 +371,20 @@ index 00000000..94d8e8b9
 +
 +  const provider = providers?.find(({ instanceId }) => instanceId === run.providerInstanceId);
 +  const driver = provider?.driver ?? run.providerInstanceId;
-+  // Resets describe the account now, not this turn, so only the newest response shows them.
++  // What is left describes the account now, not this turn, so only the newest response shows it.
 +  const newest =
 +    thread.projection.runs.findLast(
 +      ({ completedAt, status }) => completedAt !== null && status !== "rolled_back",
 +    )?.id === runId;
 +  const resets = newest ? usableResets(knownResets, now) : [];
-+  // Until its own readings are in, the newest response shows the latest known ones.
-+  const left =
-+    readings?.left ??
-+    (newest && providers
-+      ? combinedLeft(
-+          providers,
-+          {
-+            driver,
-+            windows: provider ? runLimitWindows(provider, run.modelSelection.model) : [],
-+          },
-+          now,
-+        )
-+      : undefined);
++  const own = { driver, name: provider?.displayName ?? driver };
++  const rows: ReadonlyArray<ProviderRow> = newest
++    ? liveProviderRows(
++        providers ?? [],
++        { ...own, instanceId: run.providerInstanceId, model: run.modelSelection.model },
++        now,
++      )
++    : [{ ...own, own: true }];
 +
 +  const short = (value: number) => formatContextWindowTokens(value, locale);
 +  const exact = (value: number) => new Intl.NumberFormat(locale).format(value);
@@ -354,7 +395,6 @@ index 00000000..94d8e8b9
 +  const changes = limits.map((limit) => ({
 +    kind: limitKind(limit),
 +    label: limit.label,
-+    left: 100 - limit.used,
 +    change:
 +      limit.change === null
 +        ? null
@@ -368,7 +408,6 @@ index 00000000..94d8e8b9
 +            locale,
 +          ),
 +  }));
-+  const rows = providerRows(left, { driver, name: provider?.displayName ?? driver }, limits);
 +  const kinds = [
 +    { kind: "session", label: gt`Session` },
 +    { kind: "weekly", label: gt`Weekly` },
@@ -386,20 +425,19 @@ index 00000000..94d8e8b9
 +          ...(tokens.partial ? [gt`The provider reported only part of this turn.`] : []),
 +        ]
 +      : []),
-+    ...changes.map(({ label, change, left }) =>
-+      change === null
-+        ? gt`${label}: ${percent(left)} left`
-+        : gt`${label}: ${change} this turn, ${percent(left)} left`,
++    ...changes.flatMap(({ label, change }) =>
++      change === null ? [] : [gt`${label}: ${change} this turn`],
 +    ),
-+    ...rows
-+      .filter(({ own }) => !own)
-+      .map((row) => {
-+        const values = kinds.flatMap(({ kind, label }) => {
-+          const value = row[kind];
-+          return value === undefined ? [] : [`${label} ${percent(value)}`];
-+        });
-+        return gt`${row.name} left: ${values.join(", ")}`;
-+      }),
++    ...rows.flatMap((row) => {
++      const values = kinds.flatMap(({ kind, label }) => {
++        const value = row[kind];
++        return value === undefined ? [] : [`${label} ${percent(value)}`];
++      });
++      if (values.length === 0) return [];
++      const left = gt`${row.name} left now: ${values.join(", ")}`;
++      const age = row.checkedAt === undefined ? 0 : now - Date.parse(row.checkedAt);
++      return [age < 60_000 ? left : gt`${left} (checked ${formatDuration(age, m)} ago)`];
++    }),
 +    ...resets.map(({ name, count, labels, expiresAt }) => {
 +      const kind = labels.length > 0 ? labels.join(", ") : gt`Limit reset`;
 +      return expiresAt
@@ -428,9 +466,14 @@ index 00000000..94d8e8b9
 +  const gridRows = rows.map((row) => {
 +    const cell = (kind: "session" | "weekly") => {
 +      const value = row[kind];
-+      if (value === undefined) return undefined;
-+      const change = row.own ? changes.find((entry) => entry.kind === kind)?.change : null;
-+      return { left: percent(Math.round(value)), change: change ?? null };
++      const change =
++        (row.own ? changes.find((entry) => entry.kind === kind)?.change : undefined) ?? null;
++      if (value === undefined && change === null) return undefined;
++      return {
++        left: value === undefined ? null : percent(Math.round(value)),
++        change,
++        stale: limitsAreStale(row.checkedAt, now),
++      };
 +    };
 +    const reset = resets.find((entry) => entry.driver === row.driver);
 +    return {
@@ -629,18 +672,19 @@ index 00000000..71fc7a73
 +}
 diff --git a/apps/web/src/components/chat/runUsage.logic.test.ts b/apps/web/src/components/chat/runUsage.logic.test.ts
 new file mode 100644
-index 00000000..afe340fb
+index 00000000..0c19fd8a
 --- /dev/null
 +++ b/apps/web/src/components/chat/runUsage.logic.test.ts
-@@ -0,0 +1,261 @@
+@@ -0,0 +1,262 @@
 +import { describe, expect, it } from "vite-plus/test";
 +import { RunAttemptId, RunId, type ServerProvider } from "@t3tools/contracts";
 +
 +import {
-+  combinedLeft,
 +  formatRunChange,
++  limitsAreStale,
++  limitsDue,
++  liveProviderRows,
 +  modelTokenRates,
-+  providerRows,
 +  runCost,
 +  runLimitChanges,
 +  runLimitWindows,
@@ -824,12 +868,13 @@ index 00000000..afe340fb
 +  });
 +});
 +
-+describe("combinedLeft", () => {
++describe("liveProviderRows", () => {
 +  const now = Date.parse("2026-12-22T12:00:00.000Z");
 +  const later = "2026-12-22T16:00:00.000Z";
 +  const provider = (driver: string, windows: ReadonlyArray<[string, string, number, string?]>) =>
 +    ({
 +      driver,
++      instanceId: driver,
 +      enabled: true,
 +      usageLimits: {
 +        checkedAt: "2026-12-22T11:59:00.000Z",
@@ -858,48 +903,47 @@ index 00000000..afe340fb
 +    ]),
 +    provider("githubCopilot", [["premium", "session", 80]]),
 +  ];
-+  const own = {
-+    driver: "claudeAgent",
-+    windows: [
-+      { id: "five_hour", kind: "session", label: "Session", used: 12 },
-+      { id: "seven_day", kind: "weekly", label: "Weekly", used: 2 },
-+    ],
-+  } as const;
++  const own = (driver: string, model = "") => ({ driver, name: driver, instanceId: driver, model });
 +
-+  it("lists Codex, Claude and Antigravity in that order", () => {
-+    expect(combinedLeft(providers, own, now)).toEqual([
++  it("lists what Codex, Claude and Antigravity have left now, in that order", () => {
++    expect(liveProviderRows(providers, own("claudeAgent"), now)).toMatchObject([
 +      // Its session window has reset since its last reading.
-+      { driver: "codex", name: "Codex", session: 100, weekly: 88 },
-+      { driver: "claudeAgent", name: "Claude", session: 88, weekly: 98 },
-+      { driver: "antigravity", name: "Antigravity", session: 95, weekly: 99 },
++      { driver: "codex", name: "Codex", session: 100, weekly: 88, own: false },
++      { driver: "claudeAgent", name: "Claude", session: 1, weekly: 1, own: true },
++      { driver: "antigravity", name: "Antigravity", session: 95, weekly: 99, own: false },
 +    ]);
 +  });
 +
-+  it("marks the run's own provider and adds one that is not listed", () => {
-+    const left = combinedLeft(providers, own, now);
-+    const marked = (driver: string) =>
-+      providerRows(left, { driver, name: driver }, []).map((row) => [row.driver, row.own]);
-+    expect(marked("claudeAgent")).toEqual([
-+      ["codex", false],
-+      ["claudeAgent", true],
-+      ["antigravity", false],
-+    ]);
-+    expect(marked("cursor").at(-1)).toEqual(["cursor", true]);
++  it("follows the pool the run's model spends and adds a provider that is not listed", () => {
++    const last = (driver: string, model: string) =>
++      liveProviderRows(providers, own(driver, model), now).at(-1);
++    expect(last("antigravity", "claude-opus-5-6")).toMatchObject({ session: 10, own: true });
++    expect(last("githubCopilot", "")).toMatchObject({ driver: "githubCopilot", own: true });
 +  });
 +
-+  it("shows only the run's own provider when the others were not saved", () => {
-+    const limits = [{ id: "five_hour", label: "Session", used: 12, change: 1 }];
-+    expect(providerRows(undefined, { driver: "claudeAgent", name: "Claude" }, limits)).toEqual([
-+      { driver: "claudeAgent", name: "Claude", session: 88, own: true },
++  it("asks again only for old readings, and not again right after a refusal", () => {
++    const due = (at: number, asked: ReadonlyMap<string, number> = new Map()) =>
++      limitsDue(providers, asked, at).map(({ driver }) => driver);
++    const minutes = (count: number) => now + count * 60_000;
++    expect(due(minutes(3))).toEqual([]);
++    expect(due(minutes(4))).toEqual(["claudeAgent", "codex", "antigravity"]);
++    expect(due(minutes(6), new Map([["claudeAgent", minutes(4)]]))).toEqual([
++      "codex",
++      "antigravity",
 +    ]);
++  });
++
++  it("marks a reading as stale once another read should have replaced it", () => {
++    expect(limitsAreStale("2026-12-22T11:55:00.000Z", now)).toBe(false);
++    expect(limitsAreStale("2026-12-22T11:45:00.000Z", now)).toBe(true);
 +  });
 +});
 diff --git a/apps/web/src/components/chat/runUsage.logic.ts b/apps/web/src/components/chat/runUsage.logic.ts
 new file mode 100644
-index 00000000..c40edefa
+index 00000000..bde280ee
 --- /dev/null
 +++ b/apps/web/src/components/chat/runUsage.logic.ts
-@@ -0,0 +1,367 @@
+@@ -0,0 +1,411 @@
 +import type {
 +  OrchestrationV2ProviderTurn,
 +  OrchestrationV2RunAttempt,
@@ -929,8 +973,6 @@ index 00000000..c40edefa
 +  /** The runs it overlapped, recorded on both sides. */
 +  readonly overlaps?: ReadonlyArray<string>;
 +  readonly endAt?: number;
-+  /** What each combined provider had left when the run settled. */
-+  readonly left?: ReadonlyArray<ProviderLeft>;
 +  /** What an overlapping run used, to divide the change they caused together. */
 +  readonly spend?: RunSpend;
 +}
@@ -940,6 +982,8 @@ index 00000000..c40edefa
 +  readonly name: string;
 +  readonly session?: number;
 +  readonly weekly?: number;
++  /** When the provider last reported these. */
++  readonly checkedAt?: string;
 +}
 +
 +export interface RunSpend {
@@ -1037,35 +1081,16 @@ index 00000000..c40edefa
 +  { driver: "antigravity", name: "Antigravity" },
 +] as const;
 +
-+/**
-+ * What every combined provider has left. The run's own provider contributes the windows the run
-+ * spent; Antigravity otherwise contributes its Gemini pool.
-+ */
-+export function combinedLeft(
-+  providers: ReadonlyArray<Pick<ServerProvider, "driver" | "enabled" | "usageLimits">>,
-+  own: { readonly driver: string; readonly windows: ReadonlyArray<RunLimitWindow> },
-+  now: number,
-+): ReadonlyArray<ProviderLeft> {
-+  return COMBINED_PROVIDERS.flatMap(({ driver, name }) => {
-+    const provider = providers.find(
-+      (entry) => entry.driver === driver && entry.enabled && entry.usageLimits?.windows.length,
-+    );
-+    const windows =
-+      own.driver === driver
-+        ? own.windows
-+        : provider
-+          ? runLimitWindows(provider, driver === "antigravity" ? "gemini-" : "")
-+          : [];
-+    const left = (kind: "session" | "weekly") => {
-+      const window = windows.find((entry) => entry.kind === kind);
-+      if (!window) return {};
-+      // An idle provider's last reading can predate its reset.
-+      const reset = window.resetsAt !== undefined && Date.parse(window.resetsAt) <= now;
-+      return { [kind]: reset ? 100 : 100 - window.used };
-+    };
-+    const entry: ProviderLeft = { driver, name, ...left("session"), ...left("weekly") };
-+    return entry.session === undefined && entry.weekly === undefined ? [] : [entry];
-+  });
++/** What the plan's session and weekly windows have left. A window past its reset counts as full. */
++function windowsLeft(windows: ReadonlyArray<RunLimitWindow>, now: number) {
++  // A model's own weekly limit follows the plan's, so the first of a kind is the plan's.
++  const left = (kind: "session" | "weekly") => {
++    const window = windows.find((entry) => limitKind(entry) === kind);
++    if (!window) return {};
++    const reset = window.resetsAt !== undefined && Date.parse(window.resetsAt) <= now;
++    return { [kind]: reset ? 100 : 100 - window.used };
++  };
++  return { ...left("session"), ...left("weekly") };
 +}
 +
 +export interface ProviderRow extends ProviderLeft {
@@ -1073,26 +1098,89 @@ index 00000000..c40edefa
 +  readonly own: boolean;
 +}
 +
-+/** One row per listed provider, always in the same order. A run on any other adds its own row. */
-+export function providerRows(
-+  left: ReadonlyArray<ProviderLeft> | undefined,
-+  own: { readonly driver: string; readonly name: string },
-+  limits: ReadonlyArray<RunLimitChange>,
++/**
++ * What every listed provider has left now, always in the same order. The run's own provider shows
++ * the windows its model spends; Antigravity otherwise shows its Gemini pool. A run on any other
++ * provider adds its own row.
++ */
++export function liveProviderRows(
++  providers: ReadonlyArray<
++    Pick<ServerProvider, "driver" | "instanceId" | "enabled" | "usageLimits">
++  >,
++  own: {
++    readonly driver: string;
++    readonly name: string;
++    readonly instanceId: string;
++    readonly model: string;
++  },
++  now: number,
 +): ReadonlyArray<ProviderRow> {
-+  // A model's own weekly limit follows the plan's, so the first of a kind is the plan's.
-+  const ownLeft = (kind: "session" | "weekly") => {
-+    const limit = limits.find((entry) => limitKind(entry) === kind);
-+    return limit ? { [kind]: 100 - limit.used } : {};
-+  };
-+  const listed = COMBINED_PROVIDERS.flatMap(({ driver, name }): ReadonlyArray<ProviderRow> => {
-+    const entry = left?.find((candidate) => candidate.driver === driver);
-+    if (entry) return [{ ...entry, own: driver === own.driver }];
-+    if (driver !== own.driver) return [];
-+    return [{ driver, name, ...ownLeft("session"), ...ownLeft("weekly"), own: true }];
++  const ownProvider = providers.find(({ instanceId }) => instanceId === own.instanceId);
++  const row = (
++    { driver, name }: { readonly driver: string; readonly name: string },
++    provider: (typeof providers)[number] | undefined,
++    model: string,
++    isOwn: boolean,
++  ): ProviderRow => ({
++    driver,
++    name,
++    ...windowsLeft(provider ? runLimitWindows(provider, model) : [], now),
++    ...(provider?.usageLimits ? { checkedAt: provider.usageLimits.checkedAt } : {}),
++    own: isOwn,
 +  });
-+  return listed.some((row) => row.own)
++  const listed = COMBINED_PROVIDERS.flatMap((entry): ReadonlyArray<ProviderRow> => {
++    if (entry.driver === own.driver) return [row(entry, ownProvider, own.model, true)];
++    const provider = providers.find(
++      ({ driver, enabled, usageLimits }) =>
++        driver === entry.driver && enabled && usageLimits?.windows.length,
++    );
++    const other = row(entry, provider, entry.driver === "antigravity" ? "gemini-" : "", false);
++    return other.session === undefined && other.weekly === undefined ? [] : [other];
++  });
++  return listed.some((entry) => entry.own)
 +    ? listed
-+    : [...listed, { ...own, ...ownLeft("session"), ...ownLeft("weekly"), own: true }];
++    : [...listed, row(own, ownProvider, own.model, true)];
++}
++
++/** Limits older than this are read again while the app is on screen. */
++export const LIMITS_MAX_AGE_MS = 5 * 60_000;
++/** Older than this, reading again has failed at least once, so the number may be wrong. */
++const LIMITS_STALE_MS = 2 * LIMITS_MAX_AGE_MS;
++
++export const limitsAreStale = (checkedAt: string | undefined, now: number) =>
++  checkedAt !== undefined && now - Date.parse(checkedAt) > LIMITS_STALE_MS;
++
++/**
++ * How far apart reads of a provider's limits must be. Each Claude read also asks Anthropic for
++ * unused resets, which it refuses when asked about once a minute, and T3 Code then hides them. It
++ * accepts one every five minutes indefinitely, so a refusal (no reset count) returns to that pace.
++ */
++export function limitsReadGapMs({
++  driver,
++  usageLimits,
++}: Pick<ServerProvider, "driver" | "usageLimits">): number {
++  if (driver !== "claudeAgent") return 0;
++  return usageLimits?.resetCredits ? 3 * 60_000 : LIMITS_MAX_AGE_MS;
++}
++
++/** Listed providers whose limits are due for another read. `asked` holds the last request times. */
++export function limitsDue<
++  Provider extends Pick<ServerProvider, "driver" | "instanceId" | "enabled" | "usageLimits">,
++>(
++  providers: ReadonlyArray<Provider>,
++  asked: ReadonlyMap<string, number>,
++  now: number,
++): ReadonlyArray<Provider> {
++  return providers.filter(
++    ({ driver, instanceId, enabled, usageLimits }) =>
++      enabled &&
++      COMBINED_PROVIDERS.some((entry) => entry.driver === driver) &&
++      usageLimits !== undefined &&
++      usageLimits.windows.length > 0 &&
++      now - Date.parse(usageLimits.checkedAt) >= LIMITS_MAX_AGE_MS &&
++      // A refused read keeps its old time; asking again at once would only be refused again.
++      now - (asked.get(instanceId) ?? 0) >= LIMITS_MAX_AGE_MS,
++  );
 +}
 +
 +/** Runs stored by the first version have no kind. */
@@ -1348,10 +1436,10 @@ index 00000000..bf3f0198
 +}
 diff --git a/apps/web/src/components/chat/runUsageTracker.test.ts b/apps/web/src/components/chat/runUsageTracker.test.ts
 new file mode 100644
-index 00000000..d43cdedd
+index 00000000..0c5c4d56
 --- /dev/null
 +++ b/apps/web/src/components/chat/runUsageTracker.test.ts
-@@ -0,0 +1,121 @@
+@@ -0,0 +1,162 @@
 +import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 +import * as DateTime from "effect/DateTime";
 +import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
@@ -1362,16 +1450,16 @@ index 00000000..d43cdedd
 +import { createRunUsageTracker, type RunUsageSource } from "./runUsageTracker";
 +
 +const NOW = "2026-12-22T12:00:00.000Z";
-+const account = { used: 0, refreshes: 0, checkedAt: "" };
++const account = { driver: "codex", used: 0, refreshes: 0, checkedAt: "", refused: false };
 +const source: RunUsageSource = {
 +  read: () => ({
-+    driver: ProviderDriverKind.make("claudeAgent"),
++    driver: ProviderDriverKind.make(account.driver),
 +    usageLimits: {
 +      checkedAt: account.checkedAt,
++      ...(account.refused ? {} : { resetCredits: { availableCount: 1 } }),
 +      windows: [{ id: "five_hour", kind: "session", label: "Session", usedPercent: account.used }],
 +    },
 +  }),
-+  providers: () => [],
 +  refresh: async () => {
 +    account.refreshes += 1;
 +    account.checkedAt = DateTime.formatIso(DateTime.makeUnsafe(vi.getMockedSystemTime()!));
@@ -1393,6 +1481,8 @@ index 00000000..d43cdedd
 +describe("createRunUsageTracker", () => {
 +  beforeEach(() => {
 +    vi.useFakeTimers({ now: Date.parse(NOW) });
++    account.driver = "codex";
++    account.refused = false;
 +    account.used = 3;
 +    account.refreshes = 0;
 +    account.checkedAt = "2026-12-22T09:00:00.000Z";
@@ -1441,9 +1531,12 @@ index 00000000..d43cdedd
 +    account.used = 6;
 +    track([thread("after", "completed")]);
 +    await settle();
-+    expect(change("before")).toBe(2);
-+    expect(change("after")).toBe(1);
-+    expect(readRunLimits(RunId.make("before"))?.shared).toBeUndefined();
++    const stored = Object.fromEntries(
++      ["before", "after"].map((id) => [id, readRunLimits(RunId.make(id))!]),
++    );
++    // No reading separates them, so they split the three points by token cost.
++    expect(splitLimitChanges(stored, "before")?.[0]).toMatchObject({ change: 1.5, group: 3 });
++    expect(splitLimitChanges(stored, "after")?.[0]).toMatchObject({ change: 1.5, group: 3 });
 +  });
 +
 +  it("claims no change for a run that began before the app opened", async () => {
@@ -1472,13 +1565,49 @@ index 00000000..d43cdedd
 +    expect(account.refreshes).toBe(3);
 +    expect(change("two")).toBe(1);
 +  });
++
++  it("keeps Claude reads apart and splits the runs between them", async () => {
++    account.driver = "claudeAgent";
++    const track = createRunUsageTracker(source);
++    track([thread("c1", "running")]);
++    await settle();
++    expect(account.refreshes).toBe(1);
++    track([thread("c1", "completed")]);
++    await settle();
++    track([thread("c2", "running")]);
++    await settle();
++    account.used = 7;
++    track([thread("c2", "completed")]);
++    await settle();
++    expect(account.refreshes).toBe(1);
++    await vi.advanceTimersByTimeAsync(3 * 60_000);
++    expect(account.refreshes).toBe(2);
++    const stored = Object.fromEntries(
++      ["c1", "c2"].map((id) => [id, readRunLimits(RunId.make(id))!]),
++    );
++    expect(splitLimitChanges(stored, "c1")?.[0]).toMatchObject({ change: 2, group: 4 });
++    expect(splitLimitChanges(stored, "c2")?.[0]).toMatchObject({ change: 2, group: 4 });
++  });
++
++  it("slows down while Claude refuses to report resets", async () => {
++    account.driver = "claudeAgent";
++    account.refused = true;
++    const track = createRunUsageTracker(source);
++    track([thread("r1", "running")]);
++    await settle();
++    track([thread("r1", "completed")]);
++    await vi.advanceTimersByTimeAsync(4 * 60_000);
++    expect(account.refreshes).toBe(1);
++    await vi.advanceTimersByTimeAsync(61_000);
++    expect(account.refreshes).toBe(2);
++  });
 +});
 diff --git a/apps/web/src/components/chat/runUsageTracker.ts b/apps/web/src/components/chat/runUsageTracker.ts
 new file mode 100644
-index 00000000..4d095acf
+index 00000000..83fdca49
 --- /dev/null
 +++ b/apps/web/src/components/chat/runUsageTracker.ts
-@@ -0,0 +1,182 @@
+@@ -0,0 +1,218 @@
 +import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 +import {
 +  ORCHESTRATION_V2_HANDOFF_BLOCKING_RUN_STATUSES,
@@ -1490,7 +1619,7 @@ index 00000000..4d095acf
 +} from "@t3tools/contracts";
 +
 +import {
-+  combinedLeft,
++  limitsReadGapMs,
 +  runLimitWindows,
 +  type RunLimitWindow,
 +  type RunSpend,
@@ -1529,31 +1658,12 @@ index 00000000..4d095acf
 +/** Where readings come from: the live provider snapshot, and a request to read it again. */
 +export interface RunUsageSource {
 +  readonly read: (account: Account) => Pick<ServerProvider, "driver" | "usageLimits"> | undefined;
-+  readonly providers: (account: Account) => ReadonlyArray<ServerProvider>;
 +  readonly refresh: (account: Account) => Promise<unknown>;
 +  /** What a settled run used, read from its thread. */
 +  readonly spend: (run: AccountRun) => Promise<RunSpend | undefined>;
 +}
 +
-+/** Asks the provider for its limits again and waits for the result on the config stream. */
-+async function takeReading(
-+  source: RunUsageSource,
-+  account: Account,
-+): Promise<ReadonlyArray<RunLimitWindow> | undefined> {
-+  const before = source.read(account);
-+  if (!before?.usageLimits?.windows.length) return undefined;
-+  const checkedAt = before.usageLimits.checkedAt;
-+  await source.refresh(account);
-+  const deadline = Date.now() + READING_TIMEOUT_MS;
-+  while (Date.now() < deadline) {
-+    const provider = source.read(account);
-+    if (provider?.usageLimits && provider.usageLimits.checkedAt !== checkedAt) {
-+      return runLimitWindows(provider, account.model);
-+    }
-+    await new Promise((resolve) => setTimeout(resolve, 250));
-+  }
-+  return undefined;
-+}
++const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 +
 +export function createRunUsageTracker(source: RunUsageSource) {
 +  const tracked = new Map<RunId, TrackedRun>();
@@ -1568,6 +1678,48 @@ index 00000000..4d095acf
 +      (other) => other.runId !== run.runId && accountKey(other) === accountKey(run),
 +    );
 +
++  /** Runs that settled and still wait for the reading that ends them. */
++  const awaitingEnd = new Map<RunId, TrackedRun>();
++  const lastAsked = new Map<string, number>();
++  /** Reads held back by the provider's gap. Later callers join, since the read is yet to happen. */
++  const heldReads = new Map<string, Promise<boolean>>();
++
++  /** Asks the provider for its limits again and waits for the result on the config stream. */
++  const readAgain = async (account: Account, askedAt: number): Promise<boolean> => {
++    const key = accountKey(account);
++    const checkedAt = () => source.read(account)?.usageLimits?.checkedAt;
++    const provider = source.read(account);
++    if (!provider) return false;
++    const last = Math.max(Date.parse(checkedAt() ?? "") || 0, lastAsked.get(key) ?? 0);
++    await sleep(Math.max(0, last + limitsReadGapMs(provider) - askedAt));
++    heldReads.delete(key);
++    const before = checkedAt();
++    // T3 Code read them itself meanwhile.
++    if (Date.parse(before ?? "") > askedAt) return true;
++    lastAsked.set(key, Date.now());
++    await source.refresh(account);
++    const deadline = Date.now() + READING_TIMEOUT_MS;
++    while (Date.now() < deadline) {
++      if (checkedAt() !== before) return true;
++      await sleep(250);
++    }
++    return false;
++  };
++  const takeReading = async (
++    account: Account,
++  ): Promise<ReadonlyArray<RunLimitWindow> | undefined> => {
++    if (!source.read(account)?.usageLimits?.windows.length) return undefined;
++    const key = accountKey(account);
++    let read = heldReads.get(key);
++    if (!read) {
++      read = readAgain(account, Date.now());
++      heldReads.set(key, read);
++    }
++    const done = await read;
++    const provider = source.read(account);
++    return done && provider ? runLimitWindows(provider, account.model) : undefined;
++  };
++
 +  /** Every read costs a provider request, and Claude rate limits those, so reuse what still holds. */
 +  const reuseReading = (account: Account, maxAge: number, since: number) => {
 +    const provider = source.read(account);
@@ -1576,35 +1728,51 @@ index 00000000..4d095acf
 +    return runLimitWindows(provider, account.model);
 +  };
 +
++  const recordSpend = (run: AccountRun) =>
++    void source.spend(run).then((spend) => {
++      if (spend) updateRunLimits(run.runId, { spend });
++    });
++
 +  const recordStart = async (run: AccountRun) => {
++    // No reading separates this run from ones still awaiting theirs, so they share the change.
++    const unread = [...awaitingEnd.values()].filter(
++      (other) => accountKey(other) === accountKey(run),
++    );
++    for (const other of unread) {
++      const known = readRunLimits(other.runId);
++      markRunsOverlapping(other.runId, run.runId);
++      if (!known?.shared) recordSpend(other);
++    }
++    if (unread.length > 0) return;
 +    // An overlapping group is measured from its first run's start, so later ones need no read.
 +    const start =
 +      (isBusy(run)
 +        ? reuseReading(run, BASELINE_MAX_AGE_MS, createdAt)
 +        : reuseReading(run, BASELINE_MAX_AGE_MS, lastSettled.get(accountKey(run)) ?? createdAt)) ??
-+      (await takeReading(source, run));
++      (await takeReading(run));
 +    if (start?.length) updateRunLimits(run.runId, { start });
 +  };
 +  const recordEnd = async (run: TrackedRun) => {
 +    const endAt = Date.now();
 +    lastSettled.set(accountKey(run), endAt);
++    awaitingEnd.set(run.runId, run);
 +    // Only an overlapping run needs its tokens here; reading them can load its thread.
-+    if (readRunLimits(run.runId)?.shared) {
-+      void source.spend(run).then((spend) => {
-+        if (spend) updateRunLimits(run.runId, { spend });
-+      });
-+    }
++    if (readRunLimits(run.runId)?.shared) recordSpend(run);
 +    await run.started;
 +    const end =
 +      (isBusy(run) ? reuseReading(run, BUSY_MAX_AGE_MS, createdAt) : undefined) ??
-+      (await takeReading(source, run));
++      (await takeReading(run));
++    awaitingEnd.delete(run.runId);
 +    if (!end?.length) return;
-+    const left = combinedLeft(
-+      source.providers(run),
-+      { driver: source.read(run)?.driver ?? "", windows: end },
-+      Date.now(),
-+    );
-+    updateRunLimits(run.runId, { end, endAt, left });
++    updateRunLimits(run.runId, { end, endAt });
++  };
++
++  const settleEnded = (active: ReadonlySet<RunId>) => {
++    for (const [runId, run] of tracked) {
++      if (active.has(runId)) continue;
++      tracked.delete(runId);
++      void recordEnd(run);
++    }
 +  };
 +
 +  return (threads: ReadonlyArray<EnvironmentThreadShell>) => {
@@ -1613,6 +1781,8 @@ index 00000000..4d095acf
 +        latestRun && isActive(latestRun.status) ? [latestRun.runId] : [],
 +      ),
 +    );
++    // Settle first: a queued follow-up can replace the run before it in one update.
++    settleEnded(active);
 +    for (const thread of threads) {
 +      const run = thread.latestRun;
 +      if (!run) continue;
@@ -1653,12 +1823,7 @@ index 00000000..4d095acf
 +        started: !known && justStarted ? recordStart(account) : Promise.resolve(),
 +      });
 +    }
-+    // Also covers a run that a queued follow-up replaced as its thread's latest.
-+    for (const [runId, run] of tracked) {
-+      if (active.has(runId)) continue;
-+      tracked.delete(runId);
-+      void recordEnd(run);
-+    }
++    settleEnded(active);
 +  };
 +}
 diff --git a/apps/web/src/routes/__root.tsx b/apps/web/src/routes/__root.tsx

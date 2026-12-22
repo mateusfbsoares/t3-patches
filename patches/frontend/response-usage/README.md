@@ -1,6 +1,6 @@
 # Response Usage
 
-Shows what each prompt and its response used, and what each plan has left, in rows under the response.
+Shows what each prompt and its response used under the response. The newest response also shows what each plan has left right now.
 
 ```text
   Codex        🕒 100%        📅 88%
@@ -8,7 +8,7 @@ Shows what each prompt and its response used, and what each plan has left, in ro
   Antigravity  🕒 98%         📅 100%
 ```
 
-Each provider has its logo and color. The arrow and bold text mark the one that answered. The clock is the session limit left and the calendar the weekly limit left, with this turn's use in parentheses. The up and down arrows are input and output tokens. On the newest response, the ticket shows a provider's unused limit resets and the time until the first one expires. Hover the rows for exact token counts, cache reads and writes, reasoning tokens and subagent work.
+Each provider has its logo and color. The arrow and bold text mark the one that answered. The clock is the session limit left and the calendar the weekly limit left, with this turn's use in parentheses. Older responses show only their own turn: what it used and its tokens. The up and down arrows are input and output tokens. On the newest response, the ticket shows a provider's unused limit resets and the time until the first one expires. Hover the rows for exact token counts, cache reads and writes, reasoning tokens and subagent work.
 
 - **Tokens** come from the per-turn totals T3 Code already stores, so past responses show them too. Input counts every model call in the turn, and each call resends the conversation. Most of it is usually cached.
 - **Plan limits** are not stored per turn. The patch reads the provider's limits when a run settles, and when one starts if the last reading no longer holds. It keeps both readings in this app's local storage for the latest 1,500 runs. Responses from before the patch, or from while the app was closed, show tokens only.
@@ -17,8 +17,8 @@ Each provider has its logo and color. The arrow and bold text mark the one that 
 - `≤` appears while an overlapping turn is still running, or when one reported no tokens or started before the app opened. The number then includes the other turns.
 - **Resets** are remembered until they expire or the provider reports none. Claude rate limits the request that lists them, and T3 Code drops them when it is refused. After you use one, the ticket can stay until the next successful read.
 - Use on another device or in another app is included without a mark.
-- **What is left** is saved when the turn settles. Only the turn's own provider is read again then. The others use T3 Code's latest reading, and a window past its reset counts as full. A provider that reports no limits has no row. Antigravity shows its Gemini pool, or its Claude and GPT pool on a turn that used it. Any other provider gets a row only on its own turns. To change the list or its order, edit `COMBINED_PROVIDERS` in `runUsage.logic.ts`.
-- Responses without saved limits show only the provider that answered.
+- **What is left** is live. It follows T3 Code's latest reading, whichever thread caused it, and a window past its reset counts as full. Limits are read when a turn settles, and again once the last reading is five minutes old while the app is on screen. A number older than ten minutes is dimmed, and the hover says when each provider was checked. A provider that reports no limits has no row. Antigravity shows its Gemini pool, or its Claude and GPT pool on a turn that used it. Any other provider gets a row only on its own turns. To change the list or its order, edit `COMBINED_PROVIDERS` in `runUsage.logic.ts`.
+- **Claude is read at most every three minutes**, so its number can trail a turn by that long. Each read also asks Anthropic for unused resets. Asked about once a minute, it starts refusing with HTTP 429, and T3 Code then hides the reset, here and on its Usage page. After a refusal the patch waits five minutes. Turns with no reading between them split their combined change, like overlapping ones.
 - A window with no change means there was no usable reading from before the turn, or the window reset during it.
 
 Run `./install.sh response-usage` from the repository root, then [activate the frontend](../../../README.md#activate-once).
