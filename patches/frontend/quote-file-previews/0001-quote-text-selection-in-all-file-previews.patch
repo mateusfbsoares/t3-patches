@@ -1,8 +1,8 @@
 diff --git a/apps/web/src/components/chat/RightPanelSurfaceContent.tsx b/apps/web/src/components/chat/RightPanelSurfaceContent.tsx
-index 7205dadf..dd52f671 100644
+index 7205dadf..77fff753 100644
 --- a/apps/web/src/components/chat/RightPanelSurfaceContent.tsx
 +++ b/apps/web/src/components/chat/RightPanelSurfaceContent.tsx
-@@ -158,11 +158,17 @@ export function RightPanelSurfaceContent(props: RightPanelSurfaceContentProps) {
+@@ -158,12 +158,16 @@ export function RightPanelSurfaceContent(props: RightPanelSurfaceContentProps) {
    const panels = [...(workspaceSurface ? [workspaceSurface] : []), ...attachmentSurfaces]
      .map((panel) => {
        const attachment = panel.kind === "file" ? panel.attachment : undefined;
@@ -15,14 +15,15 @@ index 7205dadf..dd52f671 100644
        return {
          panel,
          attachment,
-         key: `${props.environmentId}:${
+-        key: `${props.environmentId}:${
 -          attachment ? `attachment:${attachment.id}` : files.workspaceRoot
-+          attachment ? `attachment:${attachment.id}` : workspaceKey
-         }`,
+-        }`,
++        key: `${props.environmentId}:${attachment ? `attachment:${attachment.id}` : workspaceKey}`,
        };
      })
+     .toSorted((left, right) => (left.key < right.key ? -1 : left.key > right.key ? 1 : 0));
 diff --git a/apps/web/src/components/files/FilePreviewPanel.tsx b/apps/web/src/components/files/FilePreviewPanel.tsx
-index 4c324f60..5e88d93a 100644
+index 4c324f60..d63084e3 100644
 --- a/apps/web/src/components/files/FilePreviewPanel.tsx
 +++ b/apps/web/src/components/files/FilePreviewPanel.tsx
 @@ -92,12 +92,16 @@ import { PREFERRED_HIGHLIGHTER } from "~/lib/syntaxHighlighting";
@@ -120,7 +121,18 @@ index 4c324f60..5e88d93a 100644
    const gt = useGT();
    const sizeFormat = new Intl.NumberFormat(useFormattingLocale());
    const m = useMessages();
-@@ -1833,6 +1870,31 @@ function FilePreviewPanelContent({
+@@ -1584,6 +1621,10 @@ function FilePreviewPanelContent({
+     serverEnvironment.configValueAtom(environmentId),
+     (config) => config?.shellRevealInFileManager === true,
+   );
++  const scratchWorkspaceRoot = useAtomValue(
++    serverEnvironment.configValueAtom(environmentId),
++    (config) => config?.scratchWorkspaceRoot,
++  );
+   const environmentHttpBaseUrl = useEnvironmentHttpBaseUrl(environmentId);
+   const previewAvailable = usePreviewAvailable(environmentId);
+   const createAssetUrl = useAtomQueryRunner(assetEnvironment.createUrl, {
+@@ -1833,6 +1874,31 @@ function FilePreviewPanelContent({
        : relativePath && attachment === undefined
          ? resolvePathLinkTarget(relativePath, cwd)
          : null;
@@ -132,7 +144,7 @@ index 4c324f60..5e88d93a 100644
 +      draft &&
 +      absolutePath &&
 +      !isHostPath(relativePath) &&
-+      workspaceRelativeFilePath(cwd, serverConfig?.scratchWorkspaceRoot) === "."
++      workspaceRelativeFilePath(cwd, scratchWorkspaceRoot) === "."
 +        ? absolutePath
 +        : relativePath;
 +    if (filePath !== relativePath) onNavigateFolder(filePath, filePath, false);
@@ -152,7 +164,7 @@ index 4c324f60..5e88d93a 100644
    const downloadFile = useFileDownload(environmentId);
    // PDFs, large text, and binary or document files render their own Save button.
    const rendersOwnSave = isPdf || showsLargeText || rendersDocumentPreview;
-@@ -2097,6 +2159,7 @@ function FilePreviewPanelContent({
+@@ -2097,6 +2163,7 @@ function FilePreviewPanelContent({
          )}
        >
          <div
@@ -160,7 +172,7 @@ index 4c324f60..5e88d93a 100644
            className={cn(
              "min-w-0 flex-1 flex-col overflow-hidden",
              previewPath
-@@ -2344,6 +2407,13 @@ function FilePreviewPanelContent({
+@@ -2344,6 +2411,13 @@ function FilePreviewPanelContent({
                </DiffWorkerPoolProvider>
              )
            ) : null}
