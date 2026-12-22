@@ -13,6 +13,7 @@ Unofficial patches for the T3 Code desktop app. This project is independent of T
 | [Response Usage](patches/frontend/response-usage) | Show what Codex, Claude and Antigravity have left right now and when it resets, also before starting a chat, and which responses used a lot. Click a provider to move every active thread to it, except the ones you locked. |
 | [Settle Only Key](patches/frontend/settle-only-key) | The settle key never un-settles. On a settled thread it opens an active one. |
 | [Side Chat Focus](patches/frontend/side-chat-focus) | Show with a line whether the main thread or the side chat gets your shortcuts. |
+| [Side Chat Return](patches/frontend/side-chat-return) | Come back to a thread with focus still in its side chat, if that is where you left it. |
 | [Side Chat Settle](patches/frontend/side-chat-settle) | Settle a side chat with the same key that settles threads. |
 | [Side Chat Shortcut](patches/frontend/side-chat-shortcut) | Press Ctrl+Alt+C to ask about the selected text in a side chat. |
 | [Sidebar Tabs](patches/frontend/sidebar-tabs) | Inbox, Working, Snoozed and Settled as tabs above the thread list, with live counts. |

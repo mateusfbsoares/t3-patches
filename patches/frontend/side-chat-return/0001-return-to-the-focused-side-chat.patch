@@ -1,0 +1,270 @@
+diff --git a/apps/web/src/components/ChatView.browser.test.tsx b/apps/web/src/components/ChatView.browser.test.tsx
+index 38db24ffaa..ab1e6ecdcd 100644
+--- a/apps/web/src/components/ChatView.browser.test.tsx
++++ b/apps/web/src/components/ChatView.browser.test.tsx
+@@ -40,6 +40,7 @@ import {
+   readVoiceRecording,
+   saveVoiceRecording,
+ } from "~/lib/voiceRecordingStore";
++import { startWorkspaceFocus } from "~/lib/workspaceFocus";
+ import { useRightPanelStore } from "~/rightPanelStore";
+ import { getRouter } from "~/router";
+ import { buildAskAboutPullRequestHandoff } from "~/components/pullRequest/pullRequestDetail.logic";
+@@ -1394,6 +1395,81 @@ it("clicking the open thread's sidebar row again keeps the composer ready to typ
+   await expect.element(editor).toHaveFocus();
+ });
+ 
++it.each(["row click", "keyboard"] as const)(
++  "returning to a thread focuses the chat that had focus before leaving by %s",
++  async (leaveBy) => {
++    await page.viewport(1400, 900);
++    const slug = leaveBy.replaceAll(" ", "-");
++    const parent = threadWithHistory(`return-parent-${slug}`, 1);
++    const sideChat = { ...threadWithHistory(`return-side-${slug}`, 1), sideChatOf: parent.id };
++    const other = threadWithHistory(`return-other-${slug}`, 1);
++    using _environment = installFakeEnvironment([parent, sideChat, other]);
++    __setClientSettingsForTests({
++      ...DEFAULT_CLIENT_SETTINGS,
++      onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
++    });
++    const router = getRouter(
++      createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${parent.id}`] }),
++    );
++    await router.load();
++    // The app starts this outside AppRoot.
++    using _focus = { [Symbol.dispose]: startWorkspaceFocus(router) };
++    await using _app = await render(<AppRoot router={router} />, {
++      // AppRoot brings its own router.
++      router: false,
++    });
++    await expect.element(page.getByText(`Answer 0 for ${parent.id}.`)).toBeVisible();
++    act(() =>
++      useRightPanelStore
++        .getState()
++        .openThread(scopeThreadRef(ENVIRONMENT_ID, parent.id), sideChat.id),
++    );
++    await expect.element(page.getByText(`Answer 0 for ${sideChat.id}.`)).toBeVisible();
++
++    const open = async (threadId: ThreadId) => {
++      if (leaveBy === "row click") {
++        const key = scopedThreadKey(scopeThreadRef(ENVIRONMENT_ID, threadId));
++        await userEvent.click(
++          document.querySelector(`[role="button"][data-sidebar-row="${key}"]`)!,
++        );
++      } else {
++        // A shortcut leaves focus in the chat until it unmounts.
++        await router.navigate({ to: `/${ENVIRONMENT_ID}/${threadId}` });
++      }
++      await expect.element(page.getByText(`Answer 0 for ${threadId}.`)).toBeVisible();
++    };
++    const mainEditor = page.getByRole("textbox", { name: `Message ${parent.title}`, exact: true });
++    const sideEditor = page.getByRole("textbox", {
++      name: `Message ${sideChat.title}`,
++      exact: true,
++    });
++    const otherEditor = page.getByRole("textbox", { name: `Message ${other.title}`, exact: true });
++
++    for (const editor of [sideEditor, mainEditor, sideEditor]) {
++      await userEvent.click(editor);
++      await open(other.id);
++      await expect.element(otherEditor).toHaveFocus();
++      await open(parent.id);
++      await expect.element(editor).toHaveFocus();
++    }
++
++    // Reading the side chat counts too, and so does a second trip without touching it.
++    await userEvent.click(page.getByText(`Answer 0 for ${sideChat.id}.`));
++    for (let trip = 0; trip < 2; trip += 1) {
++      await open(other.id);
++      await expect.element(otherEditor).toHaveFocus();
++      await open(parent.id);
++      await expect.element(sideEditor).toHaveFocus();
++    }
++
++    // A side chat closed meanwhile leaves the main chat's composer.
++    await open(other.id);
++    act(() => useRightPanelStore.getState().close(scopeThreadRef(ENVIRONMENT_ID, parent.id)));
++    await open(parent.id);
++    await expect.element(mainEditor).toHaveFocus();
++  },
++);
++
+ it("F2 right after clicking the open thread's sidebar row still starts its rename", async () => {
+   await page.viewport(1400, 900);
+   const alpha = threadWithHistory("rename-alpha", 1);
+diff --git a/apps/web/src/components/ChatView.tsx b/apps/web/src/components/ChatView.tsx
+index 467f28b40e..122f790d17 100644
+--- a/apps/web/src/components/ChatView.tsx
++++ b/apps/web/src/components/ChatView.tsx
+@@ -16,7 +16,7 @@ import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
+ import { queuedRunEditBlockedReason } from "@t3tools/client-runtime/queued-run-edit";
+ import { ScrollToEndButton, WorkspaceFileDropOverlay } from "./chat/TimelineOverlays";
+ import { usePasteToFocusComposer } from "./chat/usePasteToFocusComposer";
+-import { useFocusComposerOnThreadOpen } from "./chat/useFocusComposerOnThreadOpen";
++import { focusSideThread, useFocusComposerOnThreadOpen } from "./chat/useFocusComposerOnThreadOpen";
+ import {
+   announcedRun,
+   isDetailBehindShell,
+@@ -2695,6 +2695,7 @@ export default function ChatView(props: ChatViewProps) {
+     !embedded,
+     terminalUiState.terminalOpen,
+     isCoarsePointer ? ignoreComposerFocus : focusComposerStable,
++    isCoarsePointer ? ignoreComposerFocus : focusSideThread,
+   );
+ 
+   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- window focus listener that refocuses the composer after the window regains focus on a fine pointer
+diff --git a/apps/web/src/components/chat/useFocusComposerOnThreadOpen.browser.test.tsx b/apps/web/src/components/chat/useFocusComposerOnThreadOpen.browser.test.tsx
+index 1a822880c0..dd77b6bb0c 100644
+--- a/apps/web/src/components/chat/useFocusComposerOnThreadOpen.browser.test.tsx
++++ b/apps/web/src/components/chat/useFocusComposerOnThreadOpen.browser.test.tsx
+@@ -15,6 +15,7 @@ function ThreadProbe(props: { threadId: string }) {
+     true,
+     false,
+     () => composerRef.current?.focus(),
++    () => {},
+   );
+   return (
+     <div ref={setRoot}>
+diff --git a/apps/web/src/components/chat/useFocusComposerOnThreadOpen.ts b/apps/web/src/components/chat/useFocusComposerOnThreadOpen.ts
+index 9af92ee5d4..d83d19299e 100644
+--- a/apps/web/src/components/chat/useFocusComposerOnThreadOpen.ts
++++ b/apps/web/src/components/chat/useFocusComposerOnThreadOpen.ts
+@@ -1,7 +1,22 @@
+-import type { ScopedThreadRef } from "@t3tools/contracts";
++import type { ScopedThreadRef, ThreadId } from "@t3tools/contracts";
+ import { useEffect } from "react";
+ 
+ import { restoreFocusOnThreadEnter } from "../../lib/terminalFocus";
++import { requestWorkspaceFocus } from "../../lib/workspaceFocus";
++
++/** Focuses a side chat's message input, or its pane when it has none, once the panel mounts it. */
++export function focusSideThread(threadId: ThreadId, hasComposer: boolean, doc: Document) {
++  const pane = `[data-side-chat-pane="${CSS.escape(threadId)}"]`;
++  requestWorkspaceFocus(
++    {
++      area: "panel",
++      selector: hasComposer
++        ? `${pane} [data-workspace-area="composer"] [contenteditable="true"]`
++        : pane,
++    },
++    doc,
++  );
++}
+ 
+ /** Restores thread focus as soon as the composer mounts. */
+ export function useFocusComposerOnThreadOpen(
+@@ -10,17 +25,23 @@ export function useFocusComposerOnThreadOpen(
+   enabled: boolean,
+   terminalOpen: boolean,
+   focusComposer: () => void,
++  focusSideThread: (threadId: ThreadId, hasComposer: boolean, doc: Document) => void,
+ ) {
+   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- restores DOM focus on thread entry and after the drawer opens or closes
+   useEffect(() => {
+     if (!threadRef || !enabled || !root) return;
++    // Keep focus on a sidebar rename input or the draft project picker trigger.
++    const keepsFocus = () =>
++      root.ownerDocument.activeElement?.matches(
++        "[data-sidebar-row] input, [data-draft-project-trigger]",
++      ) ?? false;
+     return restoreFocusOnThreadEnter(threadRef, {
+       root,
+       focusComposer: () => {
+-        // Keep focus on a sidebar rename input or the draft project picker trigger.
+-        const active = root.ownerDocument.activeElement;
+-        if (active?.matches("[data-sidebar-row] input, [data-draft-project-trigger]")) return;
+-        focusComposer();
++        if (!keepsFocus()) focusComposer();
++      },
++      focusSideThread: (threadId, hasComposer) => {
++        if (!keepsFocus()) focusSideThread(threadId, hasComposer, root.ownerDocument);
+       },
+     });
+   }, [
+@@ -30,5 +51,6 @@ export function useFocusComposerOnThreadOpen(
+     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Drawer visibility changes also restore focus after explicit open/close actions.
+     terminalOpen,
+     focusComposer,
++    focusSideThread,
+   ]);
+ }
+diff --git a/apps/web/src/lib/terminalFocus.ts b/apps/web/src/lib/terminalFocus.ts
+index 20973b614d..c619e9a41e 100644
+--- a/apps/web/src/lib/terminalFocus.ts
++++ b/apps/web/src/lib/terminalFocus.ts
+@@ -1,5 +1,5 @@
+ import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+-import type { ScopedThreadRef } from "@t3tools/contracts";
++import type { ScopedThreadRef, ThreadId } from "@t3tools/contracts";
+ 
+ import { selectThreadRightPanelState, useRightPanelStore } from "../rightPanelStore";
+ import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
+@@ -38,7 +38,10 @@ interface TerminalFocusTarget {
+ }
+ 
+ const focusTargets = new Set<TerminalFocusTarget>();
+-const lastThreadFocus = new Map<string, "composer" | { terminalId: string }>();
++const lastThreadFocus = new Map<
++  string,
++  "composer" | { terminalId: string } | { sideThreadId: ThreadId; hasComposer: boolean }
++>();
+ // One request at a time: the newest terminal the user asked for wins, so an
+ // older request never fires later and steals focus.
+ let pendingFocus: { readonly threadKey: string; readonly terminalId: string } | null = null;
+@@ -132,10 +135,24 @@ export function focusTerminalOnNavigation(threadRef: ScopedThreadRef, terminalId
+   focusTerminal(threadRef, terminalId);
+ }
+ 
+-/** Restores composer or terminal focus; explicit terminal navigation takes precedence. */
++/** The side chat or subagent that a thread's open right panel shows, if any. */
++function shownSideThreadId(threadRef: ScopedThreadRef): ThreadId | null {
++  const { isOpen, activeSurfaceId, surfaces } = selectThreadRightPanelState(
++    useRightPanelStore.getState().byThreadKey,
++    threadRef,
++  );
++  const surface = isOpen ? surfaces.find((candidate) => candidate.id === activeSurfaceId) : null;
++  return surface?.kind === "thread" ? surface.threadId : null;
++}
++
++/** Restores composer, side chat or terminal focus; explicit terminal navigation takes precedence. */
+ export function restoreFocusOnThreadEnter(
+   threadRef: ScopedThreadRef,
+-  content: { readonly root: HTMLElement; readonly focusComposer: () => void },
++  content: {
++    readonly root: HTMLElement;
++    readonly focusComposer: () => void;
++    readonly focusSideThread?: (threadId: ThreadId, hasComposer: boolean) => void;
++  },
+ ): () => void {
+   const threadKey = scopedThreadKey(threadRef);
+   const requestedByHandler =
+@@ -152,6 +169,18 @@ export function restoreFocusOnThreadEnter(
+   const remember = () => {
+     const element = content.root.ownerDocument.activeElement;
+     if (!element) return;
++    // A side chat has its own composer, so its pane is checked before the main one.
++    const pane = element.closest<HTMLElement>("[data-side-chat-pane]");
++    if (pane) {
++      const sideThreadId = shownSideThreadId(threadRef);
++      if (sideThreadId !== null && pane.dataset.sideChatPane === sideThreadId) {
++        const hasComposer = pane.querySelector(
++          '[data-workspace-area="composer"] [contenteditable]',
++        );
++        lastThreadFocus.set(threadKey, { sideThreadId, hasComposer: hasComposer !== null });
++      }
++      return;
++    }
+     const terminal = Array.from(focusTargets).find((target) => target.element?.contains(element));
+     if (terminal) {
+       if (scopedThreadKey(terminal.threadRef) === threadKey)
+@@ -208,6 +237,10 @@ export function restoreFocusOnThreadEnter(
+       : null;
+     if (previous === "composer") {
+       content.focusComposer();
++    } else if (previous && "sideThreadId" in previous) {
++      if (content.focusSideThread && shownSideThreadId(threadRef) === previous.sideThreadId) {
++        content.focusSideThread(previous.sideThreadId, previous.hasComposer);
++      } else content.focusComposer();
+     } else if (
+       previous &&
+       ((drawer.terminalOpen &&
