@@ -3,9 +3,9 @@
 Shows what each plan has left right now under the newest response, and marks turns that used a lot of it.
 
 ```text
-  Codex        🕒 100% | 88%         ↻ –      | 4d 2h   2🎟 (9d 4h)
-> Claude       🕒 64% (+12%) | 95%   ↻ 3h 12m | 5d 6h   🎟 (2d 16h)
-  Antigravity  🕒 98% | 100%         ↻ 41m    | 6d 1h
+  Codex        🕒 100%|88%        ↻ –|4d 2h       2🎟 (9d 4h)
+> Claude       🕒 64% (+12%)|95%  ↻ 3h 12m|5d 6h  🎟 (2d 16h)
+  Antigravity  🕒 98%|100%        ↻ 41m|6d 1h
 ```
 
 Each provider has its logo and color. The arrow and bold text mark the one that answered. The clock is the limit left, session | weekly, with this turn's use in red parentheses when it is 10% or more. Smaller amounts are only in the hover. `↻` is the time until each resets by itself, in the same order. `–` marks a value the provider did not report. Older responses show only what their own turn used, and nothing if that was under 10%. On the newest response, the ticket means an unused limit reset, with the time until it expires in parentheses. With several, their number comes first and the time is for the earliest. Hover the rows for exact token counts, cache reads and writes, reasoning tokens and subagent work.

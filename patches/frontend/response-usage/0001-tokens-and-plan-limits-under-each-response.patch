@@ -150,10 +150,10 @@ index 00000000..1de36dcf
 +}
 diff --git a/apps/web/src/components/chat/RunUsageGrid.tsx b/apps/web/src/components/chat/RunUsageGrid.tsx
 new file mode 100644
-index 00000000..1c911ad2
+index 00000000..04d19dc3
 --- /dev/null
 +++ b/apps/web/src/components/chat/RunUsageGrid.tsx
-@@ -0,0 +1,186 @@
+@@ -0,0 +1,185 @@
 +import { PROVIDER_DISPLAY_NAMES, ProviderDriverKind } from "@t3tools/contracts";
 +import { useGT } from "gt-react";
 +import {
@@ -209,7 +209,7 @@ index 00000000..1c911ad2
 +export function RunUsageGrid({ rows }: { readonly rows: ReadonlyArray<RunUsageGridRow> }) {
 +  const gt = useGT();
 +  return (
-+    <span className="grid w-fit grid-cols-[repeat(9,auto)] items-center gap-x-3 gap-y-0.5 text-xs tabular-nums">
++    <span className="grid w-fit grid-cols-[repeat(7,auto)] items-center gap-x-3 gap-y-0.5 text-xs tabular-nums">
 +      {rows.map(({ driver, name, own, session, weekly, tokens, resets }) => {
 +        const driverKind = ProviderDriverKind.make(driver);
 +        return (
@@ -237,31 +237,29 @@ index 00000000..1c911ad2
 +              <span className="sr-only">{name}</span>
 +            </span>
 +            {session || weekly ? (
-+              <>
-+                <Figure icon={ClockIcon} label={gt`Session`} className="col-start-3">
-+                  <Limit limit={session} />
-+                </Figure>
-+                <AfterBar label={gt`Weekly`} className="col-start-4">
-+                  <Limit limit={weekly} />
-+                </AfterBar>
-+              </>
++              <Figure icon={ClockIcon} label={gt`Session`} className="col-start-3">
++                <Pair
++                  session={<Limit limit={session} />}
++                  weeklyLabel={gt`Weekly`}
++                  weekly={<Limit limit={weekly} />}
++                />
++              </Figure>
 +            ) : null}
 +            {session?.resetsIn || weekly?.resetsIn ? (
-+              <>
-+                <Figure
-+                  icon={RotateCwIcon}
-+                  label={gt`Session resets in`}
-+                  className="col-start-5 font-normal"
-+                >
-+                  {session?.resetsIn ?? UNKNOWN}
-+                </Figure>
-+                <AfterBar label={gt`Weekly resets in`} className="col-start-6 font-normal">
-+                  {weekly?.resetsIn ?? UNKNOWN}
-+                </AfterBar>
-+              </>
++              <Figure
++                icon={RotateCwIcon}
++                label={gt`Session resets in`}
++                className="col-start-4 font-normal"
++              >
++                <Pair
++                  session={session?.resetsIn ?? UNKNOWN}
++                  weeklyLabel={gt`Weekly resets in`}
++                  weekly={weekly?.resetsIn ?? UNKNOWN}
++                />
++              </Figure>
 +            ) : null}
 +            {resets ? (
-+              <span className="col-start-7 inline-flex items-center whitespace-nowrap">
++              <span className="col-start-5 inline-flex items-center whitespace-nowrap">
 +                <span className="sr-only">{gt`Resets available`} </span>
 +                <span className={cn(resets.count === 1 && "sr-only")}>{resets.count}</span>
 +                <TicketIcon aria-hidden className="size-3 shrink-0" />
@@ -272,10 +270,10 @@ index 00000000..1c911ad2
 +            ) : null}
 +            {tokens ? (
 +              <>
-+                <Figure icon={ArrowUpIcon} label={gt`Input tokens`} className="col-start-8">
++                <Figure icon={ArrowUpIcon} label={gt`Input tokens`} className="col-start-6">
 +                  {tokens.input}
 +                </Figure>
-+                <Figure icon={ArrowDownIcon} label={gt`Output tokens`} className="col-start-9">
++                <Figure icon={ArrowDownIcon} label={gt`Output tokens`} className="col-start-7">
 +                  {tokens.output}
 +                </Figure>
 +              </>
@@ -294,28 +292,29 @@ index 00000000..1c911ad2
 +  return (
 +    <>
 +      <span className={cn(stale && "opacity-50")}>{left}</span>
-+      {change === null ? null : <span className="text-destructive">({change})</span>}
++      {change === null ? null : <span className="ml-1 text-destructive">({change})</span>}
 +    </>
 +  );
 +}
 +
-+/** The weekly half of a session | weekly pair; its own column, so the bars line up. */
-+function AfterBar({
-+  label,
-+  className,
-+  children,
++/** Session | weekly, close together so they read as one. */
++function Pair({
++  session,
++  weeklyLabel,
++  weekly,
 +}: {
-+  readonly label: string;
-+  readonly className: string;
-+  readonly children: ReactNode;
++  readonly session: ReactNode;
++  readonly weeklyLabel: string;
++  readonly weekly: ReactNode;
 +}) {
 +  return (
-+    <span className={cn("-ml-1.5 inline-flex items-center gap-1 whitespace-nowrap", className)}>
-+      <span aria-hidden className="mr-0.5 font-normal opacity-50">
++    <span>
++      {session}
++      <span aria-hidden className="mx-0.5 font-normal opacity-50">
 +        |
 +      </span>
-+      <span className="sr-only">{label}</span>
-+      {children}
++      <span className="sr-only"> {weeklyLabel} </span>
++      {weekly}
 +    </span>
 +  );
 +}
