@@ -1,25 +1,166 @@
+diff --git a/apps/web/src/components/ChatView.citationReturn.browser.test.tsx b/apps/web/src/components/ChatView.citationReturn.browser.test.tsx
+new file mode 100644
+index 0000000000..72a825b1d0
+--- /dev/null
++++ b/apps/web/src/components/ChatView.citationReturn.browser.test.tsx
+@@ -0,0 +1,119 @@
++import "~/index.css";
++
++import { createMemoryHistory } from "@tanstack/react-router";
++import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
++import type * as Context from "effect/Context";
++import { expect, it, vi } from "vite-plus/test";
++import { page } from "vite-plus/test/browser";
++
++import { AppRoot } from "~/AppRoot";
++// The route loads ChatView lazily; importing it here keeps its transform out of the test's timeout.
++import "~/components/ChatView";
++import { __setClientSettingsForTests } from "~/hooks/useSettings";
++import { assistantCitationNavigation } from "~/lib/assistantCitationNavigation";
++import { getRouter } from "~/router";
++import {
++  ENVIRONMENT_ID,
++  installFakeEnvironment,
++  threadWithHistory,
++  type FakeDriver,
++} from "../../test/fakeEnvironment";
++import { act, render } from "../../test/render";
++
++// The socket is the only fake layer.
++vi.mock("../../../../packages/client-runtime/src/connection/driver.ts", async (importOriginal) => {
++  const [actual, { fakeDriver }, Layer] = await Promise.all([
++    importOriginal<{ readonly ConnectionDriver: Context.Key<unknown, FakeDriver> }>(),
++    import("../../test/fakeEnvironment"),
++    import("effect/Layer"),
++  ]);
++  return { ...actual, layer: Layer.succeed(actual.ConnectionDriver, fakeDriver) };
++});
++
++it("returning to a thread opened through a quote keeps its position instead of replaying the quote", async () => {
++  await page.viewport(1400, 900);
++  const quoted = threadWithHistory("quote-source", 40);
++  const other = threadWithHistory("quote-other", 1);
++  using _environment = installFakeEnvironment([quoted, other]);
++  __setClientSettingsForTests({
++    ...DEFAULT_CLIENT_SETTINGS,
++    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
++  });
++  const router = getRouter(
++    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${other.id}`] }),
++  );
++  await router.load();
++  const container = document.createElement("div");
++  container.style.cssText = "height: 900px; display: flex; flex-direction: column;";
++  await using _app = await render(<AppRoot router={router} />, {
++    container,
++    // AppRoot brings its own router.
++    router: false,
++  });
++  await expect.element(page.getByText("Answer 0 for quote-other.")).toBeVisible();
++  const text = "Answer 20 for quote-source.";
++  const cited = quoted.items.find(
++    (item) => item.type === "assistant_message" && item.text.includes(text),
++  );
++  if (cited?.type !== "assistant_message") throw new Error("expected the quoted answer");
++  const openQuote = () =>
++    act(() =>
++      router.navigate(
++        assistantCitationNavigation(
++          {
++            version: 1,
++            environmentId: ENVIRONMENT_ID,
++            threadId: quoted.id,
++            messageId: cited.messageId,
++            text,
++            start: 0,
++            end: text.length,
++            prefix: "",
++            suffix: "",
++          },
++          null,
++        ),
++      ),
++    );
++  const viewport = () => document.querySelector<HTMLElement>(".messages-timeline-scroll");
++  const landed = () =>
++    vi.waitFor(
++      () =>
++        expect(document.querySelector("[data-citation-highlighted]")?.textContent).toContain(text),
++      { timeout: 5_000 },
++    );
++  const settle = () => new Promise((resolve) => setTimeout(resolve, 500));
++  await openQuote();
++  await landed();
++  await settle();
++  const position = viewport()!.scrollTop;
++  expect(position).toBeGreaterThan(500);
++
++  await act(() => router.navigate({ to: `/${ENVIRONMENT_ID}/${other.id}` }));
++  await expect.element(page.getByText("Answer 0 for quote-other.")).toBeVisible();
++  const tops: number[] = [];
++  let sampling = true;
++  const sample = () => {
++    const node = viewport();
++    if (
++      node?.textContent.includes("for quote-source.") &&
++      getComputedStyle(node).visibility === "visible"
++    ) {
++      tops.push(Math.round(node.scrollTop));
++    }
++    if (sampling) requestAnimationFrame(sample);
++  };
++  sample();
++  await act(async () => router.history.back());
++  await vi.waitFor(() => expect(tops.length).toBeGreaterThan(5));
++  await settle();
++  sampling = false;
++  expect(Math.max(...tops.map((top) => Math.abs(top - position)))).toBeLessThanOrEqual(2);
++  expect(document.querySelector("[data-citation-highlighted]")).toBeNull();
++
++  // Opening the quote again is a new request, so it still goes there.
++  viewport()!.scrollTop = 0;
++  await settle();
++  await openQuote();
++  await landed();
++}, 30_000);
 diff --git a/apps/web/src/components/ChatView.tsx b/apps/web/src/components/ChatView.tsx
-index bbbf60bb7e..4baece3124 100644
+index bbbf60bb7e..3b17683972 100644
 --- a/apps/web/src/components/ChatView.tsx
 +++ b/apps/web/src/components/ChatView.tsx
-@@ -2654,6 +2654,7 @@ export default function ChatView(props: ChatViewProps) {
-     onTimelineFooterGrowStable,
-     onIsAtEndChangeStable,
-     anchorNewTurn,
-+    anchorShownTurnStable,
-     attachTimelineViewport,
-     attachComposerOverlay: attachFollowComposerOverlay,
-   } = useTimelineFollow({
-@@ -4270,6 +4271,7 @@ export default function ChatView(props: ChatViewProps) {
-               <WorkspaceMutationIdContext value={workspaceMutationId}>
-                 <ThreadTimeline
-                   turnNavigationRef={turnNavigationRef}
-+                  onAnchorTurn={anchorShownTurnStable}
-                   pendingApprovals={pendingApprovals}
-                   heldApprovalRequestIds={heldApprovalRequestIds}
-                   respondingRequestIds={respondingRequestIds}
+@@ -483,6 +483,7 @@ import { threadRuntimeIsActive, type ThreadStructure } from "@t3tools/client-run
+ import { resolveUnstartedThreadModelSelection } from "@t3tools/client-runtime/state/unstarted-thread-model";
+ import { useDelayedStatus } from "../hooks/useDelayedStatus";
+ import { useTimelineFollow } from "./chat/useTimelineFollow";
++import { hasCitationLanded } from "./chat/landedCitations";
+ import {
+   type EnvironmentUnavailableState,
+   useSystemComposerBanners,
+@@ -824,8 +825,23 @@ export default function ChatView(props: ChatViewProps) {
+   const citationActivation = poppedOut
+     ? (popoutCitation?.activation ?? "")
+     : (routeCitationKey ?? routeCitationHref ?? "");
++  // Decided when the visit starts, so a quote landing now keeps its highlight.
++  const [citationVisit, setCitationVisit] = useState(() => ({
++    routeThreadKey,
++    citationActivation,
++    landed: hasCitationLanded(citationActivation),
++  }));
++  let citationLandedBefore = citationVisit.landed;
++  if (
++    citationVisit.routeThreadKey !== routeThreadKey ||
++    citationVisit.citationActivation !== citationActivation
++  ) {
++    citationLandedBefore = hasCitationLanded(citationActivation);
++    setCitationVisit({ routeThreadKey, citationActivation, landed: citationLandedBefore });
++  }
+   const citationRequest = (
+     locationCitation &&
++    !citationLandedBefore &&
+     locationCitation.environmentId === environmentId &&
+     locationCitation.threadId === threadId
+       ? { citation: locationCitation, key: citationActivation }
 diff --git a/apps/web/src/components/chat/MessagesTimeline.browser.test.tsx b/apps/web/src/components/chat/MessagesTimeline.browser.test.tsx
-index 84848cf5ac..058e703967 100644
+index acad482979..b6153d67fa 100644
 --- a/apps/web/src/components/chat/MessagesTimeline.browser.test.tsx
 +++ b/apps/web/src/components/chat/MessagesTimeline.browser.test.tsx
 @@ -1167,6 +1167,67 @@ describe("MessagesTimeline messages", () => {
@@ -90,157 +231,10 @@ index 84848cf5ac..058e703967 100644
    it("renders unsafe user HTML as inert source text", async () => {
      const source =
        '<script>globalThis.__t3Xss = 1</script><img src="x" onerror="globalThis.__t3Xss = 2">';
-@@ -1541,12 +1602,13 @@ describe("MessagesTimeline citations", () => {
-           liveFollowEnabled={follow.timelineLiveFollowEnabled}
-           onIsAtEndChange={follow.onIsAtEndChangeStable}
-           onViewportAttach={follow.attachTimelineViewport}
-+          onAnchorTurn={follow.anchorShownTurnStable}
-         />
-       </div>
-     );
-   }
- 
--  it("keeps an anchored prompt in place when the reply collapses and grows again", async () => {
-+  async function renderAnchoredTurn() {
-     setup();
-     const history = Array.from({ length: 10 }, (_, index) => [
-       message(`Question ${index}`, {}, `anchor-user-${index}`),
-@@ -1568,7 +1630,7 @@ describe("MessagesTimeline citations", () => {
-         }}
-       />
-     );
--    await using screen = await renderElement(element(history));
-+    const screen = await renderElement(element(history));
-     const viewport = screen.container.querySelector<HTMLElement>(".messages-timeline-scroll")!;
-     await vi.waitFor(() => expect(viewport.scrollTop).toBeGreaterThan(0));
-     const settle = () => new Promise((resolve) => setTimeout(resolve, 700));
-@@ -1586,6 +1648,22 @@ describe("MessagesTimeline citations", () => {
-     await act(async () => follow.anchorNewTurn("thread", MessageId.make("anchor-prompt")));
-     const anchoredTop = await show();
-     expect(anchoredTop).not.toBeNull();
-+    return {
-+      screen,
-+      viewport,
-+      show,
-+      reply,
-+      settle,
-+      promptTop,
-+      anchoredTop,
-+      currentFollow: () => follow,
-+    };
-+  }
-+
-+  it("keeps an anchored prompt in place when the reply collapses and grows again", async () => {
-+    const { screen, viewport, show, reply, settle, promptTop, anchoredTop, currentFollow } =
-+      await renderAnchoredTurn();
-+    await using _screen = screen;
-     expect(await show(reply(30))).toBe(anchoredTop);
-     expect(await show(reply(1))).toBe(anchoredTop);
-     expect(await show(reply(30))).toBe(anchoredTop);
-@@ -1596,12 +1674,72 @@ describe("MessagesTimeline citations", () => {
-     expect(readerTop).toBeGreaterThan(anchoredTop!);
-     expect(await show(reply(40))).toBe(readerTop);
- 
--    await act(async () => follow.scrollToEnd());
-+    await act(async () => currentFollow().scrollToEnd());
-     await settle();
-     expect(viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop).toBeLessThanOrEqual(
-       2,
-     );
--    expect(follow.timelineLiveFollowEnabled).toBe(true);
-+    expect(currentFollow().timelineLiveFollowEnabled).toBe(true);
-+  });
-+
-+  it("pins the latest prompt from anywhere, then steps back from a prompt already on top", async () => {
-+    const { screen, viewport, show, reply, settle, promptTop, anchoredTop, currentFollow } =
-+      await renderAnchoredTurn();
-+    await using _screen = screen;
-+    await show(reply(30));
-+    await userEvent.wheel(viewport, { delta: { y: -100 } });
-+    await settle();
-+    // Last turn pins the prompt again, from above, from below and from the followed end.
-+    const lastTurn = async () => {
-+      await act(async () => screen.button("Last turn").click());
-+      await settle();
-+      return promptTop();
-+    };
-+    expect(await lastTurn()).toBe(anchoredTop);
-+    await userEvent.wheel(viewport, { delta: { y: 400 } });
-+    await settle();
-+    expect(promptTop()).not.toBe(anchoredTop);
-+    expect(await lastTurn()).toBe(anchoredTop);
-+    await act(async () => currentFollow().scrollToEnd());
-+    await settle();
-+    expect(await lastTurn()).toBe(anchoredTop);
-+    expect(await show(reply(1))).toBe(anchoredTop);
-+    expect(await show(reply(40))).toBe(anchoredTop);
-+
-+    // The narrow test lane covers the button, so send it the events of a real click.
-+    const press = () =>
-+      act(async () => {
-+        const button = screen.button("Last turn");
-+        button.dispatchEvent(
-+          new PointerEvent("pointerdown", { bubbles: true, pointerType: "mouse" }),
-+        );
-+        button.click();
-+      });
-+    // With a prompt already on top, each click steps one further back, even mid-scroll.
-+    const topOf = (id: string) => {
-+      const row = screen.container.querySelector(`[data-timeline-row-id="entry-${id}"]`);
-+      return row
-+        ? Math.round(row.getBoundingClientRect().top - viewport.getBoundingClientRect().top)
-+        : null;
-+    };
-+    await press();
-+    await settle();
-+    expect(topOf("anchor-user-9")).toBe(anchoredTop);
-+    await press();
-+    await press();
-+    await settle();
-+    expect(topOf("anchor-user-7")).toBe(anchoredTop);
-+    // Scrolling away starts over from the latest prompt, also when its reply is short.
-+    await userEvent.wheel(viewport, { delta: { y: 300 } });
-+    await settle();
-+    await show(reply(1));
-+    await press();
-+    await settle();
-+    expect(promptTop()).toBe(anchoredTop);
-+    await press();
-+    await settle();
-+    expect(topOf("anchor-user-9")).toBe(anchoredTop);
-+    await show(reply(40));
-   });
- 
-   it("releases follow when a diagonal wheel over the minimap scrolls the timeline up", async () => {
-@@ -2957,6 +3095,7 @@ it("keeps the selected minimap turn on assistive activation without pointer coor
-         stripMap={new Map()}
-         scrollNode={document.body}
-         onSelect={onSelect}
-+        onStepBack={vi.fn()}
-       />
-     </div>,
-     { router: false },
-@@ -3002,6 +3141,7 @@ it("restores timeline minimap interactivity after mouse release in a thread pop-
-               stripMap={new Map()}
-               scrollNode={popoutWindow.document.body}
-               onSelect={vi.fn()}
-+              onStepBack={vi.fn()}
-             />
-           </div>
-         </PortalContainerContext>
 diff --git a/apps/web/src/components/chat/MessagesTimeline.tsx b/apps/web/src/components/chat/MessagesTimeline.tsx
-index 274de57d7d..225db1f5e6 100644
+index 274de57d7d..6cddf186e1 100644
 --- a/apps/web/src/components/chat/MessagesTimeline.tsx
 +++ b/apps/web/src/components/chat/MessagesTimeline.tsx
-@@ -27,7 +27,7 @@ import { ChatCanvasTimelineContext } from "./ChatCanvasContext";
- import { WorkLogBlock, WorkLogRow } from "./WorkLog";
- import { TimelinePendingApprovalRow } from "./TimelinePendingApprovalRow";
- import type { WorktreeSetupSnapshot } from "@t3tools/contracts";
--import { deriveTimelineMinimapItems } from "./timelineMinimapItems";
-+import { deriveTimelineMinimapItems, type TimelineMinimapItem } from "./timelineMinimapItems";
- import {
-   type AssistantCitation,
-   type EnvironmentId,
 @@ -161,6 +161,8 @@ import {
  import { V2EventTimelineRow } from "./TimelineV2EventRow";
  import {
@@ -250,33 +244,15 @@ index 274de57d7d..225db1f5e6 100644
    resolveTimelineOpeningTarget,
    holdTimelineRowTarget,
    startTimelinePositionRestore,
-@@ -195,6 +197,8 @@ function timelineListStateFor(identity: string): {
+@@ -195,6 +197,7 @@ function timelineListStateFor(identity: string): {
    };
  }
  
-+const PROMPT_AT_TOP_TOLERANCE_PX = 16;
 +const STORED_ROW_LOAD_TIMEOUT_MS = 3_000;
  const TIMELINE_LIST_HEADER = <div className="h-3 sm:h-4" />;
  const TIMELINE_LIST_FADE_HEADER = (
    <div className="h-[var(--workspace-titlebar-scroll-fade-height)]" />
-@@ -384,6 +388,8 @@ interface MessagesTimelineProps {
-   activeFindMatch?: ThreadFindMatch | null;
-   findNavigationId?: number;
-   turnNavigationRef?: Ref<TimelineTurnNavigation>;
-+  /** Anchors an already shown prompt near the top, like a newly sent one. */
-+  onAnchorTurn?: (messageId: MessageId, rowIndex: number) => void;
- }
- 
- export interface TimelineTurnNavigation {
-@@ -451,6 +457,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
-   activeFindMatch = null,
-   findNavigationId = 0,
-   turnNavigationRef,
-+  onAnchorTurn,
-   latestRun,
-   announcedRun = null,
-   detailBehindShell = false,
-@@ -538,7 +545,10 @@ const ConversationTimeline = memo(function ConversationTimeline({
+@@ -538,7 +541,10 @@ const ConversationTimeline = memo(function ConversationTimeline({
    // A list that opens on a thread with find open takes the opening step below,
    // so the restore runs and releases follow once for find.
    const [positionedThreadKey, setPositionedThreadKey] = useState<string | null>(() =>
@@ -288,7 +264,7 @@ index 274de57d7d..225db1f5e6 100644
        ? null
        : listIdentityKey,
    );
-@@ -800,8 +810,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
+@@ -800,8 +806,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
    const rows = useStableRows(rawRows, listIdentityKey);
    // A long turn can page its user message out; that thread opens at the end like any other.
    const anchorLastUserMessage =
@@ -298,66 +274,11 @@ index 274de57d7d..225db1f5e6 100644
      lastUserMessageRowIndex(rows) >= 0;
    const opensAwayFromEnd = rememberedPosition?.atEnd === false || anchorLastUserMessage;
    // A shrinking bottom inset is a layout settle: it can reveal an earlier row whose measured
-@@ -908,7 +917,87 @@ const ConversationTimeline = memo(function ConversationTimeline({
+@@ -908,7 +913,32 @@ const ConversationTimeline = memo(function ConversationTimeline({
    // release follow where nothing listens.
    const [attachedViewport, setAttachedViewport] = useState<TimelineViewport | null>(null);
    const navigateTimeline = () => viewportRef.current?.navigate({ releasesFollow: true });
 -  const restoreReady = restoringThreadPosition && rows.length > 0;
-+  const selectMinimapItem = (item: TimelineMinimapItem) => {
-+    navigateTimeline();
-+    void listRef.current?.scrollToIndex({
-+      index: item.rowIndex,
-+      animated: !window.matchMedia("(prefers-reduced-motion: reduce)").matches,
-+      viewOffset: TIMELINE_MINIMAP_TARGET_OFFSET,
-+    });
-+  };
-+  // Where the last step is heading, so a second click before it lands counts from there.
-+  const steppedToRef = useRef<{ readonly rowId: string; readonly latestId: string } | null>(null);
-+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to the reader's own scrolling, which ends a run of steps
-+  useEffect(
-+    () =>
-+      attachedViewport?.subscribe((navigation) => {
-+        // Pressing the button is a pointer event too; only a scrollbar press moves the list.
-+        if (navigation.source !== "pointer" || navigation.onScrollbar) steppedToRef.current = null;
-+      }),
-+    [attachedViewport],
-+  );
-+  const promptIndexAtTop = () => {
-+    const latestId = minimapItems.at(-1)?.id;
-+    const steppedTo = steppedToRef.current;
-+    if (steppedTo && steppedTo.latestId === latestId) {
-+      return minimapItems.findIndex((item) => item.id === steppedTo.rowId);
-+    }
-+    const list = listRef.current;
-+    const viewportTop = list?.getScrollableNode()?.getBoundingClientRect().top;
-+    if (!list || viewportTop === undefined) return -1;
-+    return minimapItems.findIndex((item) => {
-+      const top = list.getState().elementAtIndex(item.rowIndex)?.getBoundingClientRect().top;
-+      return (
-+        top !== undefined &&
-+        top - viewportTop >= -PROMPT_AT_TOP_TOLERANCE_PX &&
-+        top - viewportTop <= CHAT_TIMELINE_ANCHOR_OFFSET + PROMPT_AT_TOP_TOLERANCE_PX
-+      );
-+    });
-+  };
-+  const stepBackToPrompt = () => {
-+    const atTop = promptIndexAtTop();
-+    const item = minimapItems.at(atTop < 0 ? -1 : Math.max(0, atTop - 1));
-+    const latestId = minimapItems.at(-1)?.id;
-+    if (!item || latestId === undefined) return;
-+    const row = rows[item.rowIndex];
-+    if (onAnchorTurn && row?.kind === "message") {
-+      navigateTimeline();
-+      onAnchorTurn(row.message.id, item.rowIndex);
-+    } else {
-+      selectMinimapItem(item);
-+    }
-+    steppedToRef.current = { rowId: item.id, latestId };
-+    // An anchored prompt pauses scroll loading, so fetch what the next step needs.
-+    if (item === minimapItems[0] && historyControls?.hasMoreHistory && !historyControls.loading) {
-+      historyControls.onLoadEarlier();
-+    }
-+  };
 +  // After a restart only the newest turns are loaded, so a position further back pages in first.
 +  const [stopAwaitingRowIn, setStopAwaitingRowIn] = useState<string | null>(null);
 +  const awaitingStoredRow =
@@ -387,7 +308,7 @@ index 274de57d7d..225db1f5e6 100644
    const reportLeftEnd = useStableCallback(() => onIsAtEndChange(false));
    const [heldOpeningTarget, setHeldOpeningTarget] = useState<{
      readonly identity: string;
-@@ -1163,6 +1252,8 @@ const ConversationTimeline = memo(function ConversationTimeline({
+@@ -1163,6 +1193,8 @@ const ConversationTimeline = memo(function ConversationTimeline({
            offsetWithinRow: element.getBoundingClientRect().top - row.getBoundingClientRect().top,
            scrollOffset: element.scrollTop,
            atEnd: isAtEnd,
@@ -396,106 +317,57 @@ index 274de57d7d..225db1f5e6 100644
            disclosures: {
              runs: paintedExpandedRunIds,
              workGroups: paintedExpandedWorkGroupIds,
-@@ -1969,6 +2060,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
+@@ -1969,8 +2001,9 @@ const ConversationTimeline = memo(function ConversationTimeline({
                  "messages-timeline-scroll scrollbar-gutter-both h-full min-h-0 overflow-x-hidden overscroll-y-contain [overflow-anchor:none]",
                  topFadeEnabled && "topbar-scroll-fade",
                  // Scrolling to an unmeasured row lands a frame late; don't paint the rows it passes.
 +                awaitingStoredRow && "invisible",
                  restoringThreadPosition &&
-                   anchorLastUserMessage &&
+-                  anchorLastUserMessage &&
++                  opensAwayFromEnd &&
                    restoreRowIndex >= 0 &&
-@@ -1986,14 +2078,8 @@ const ConversationTimeline = memo(function ConversationTimeline({
-                 hasPersistentGutter={minimapHasPersistentGutter}
-                 hitStrip={minimapHitStrip}
-                 stripMap={minimapStripMap}
--                onSelect={(item) => {
--                  navigateTimeline();
--                  void listRef.current?.scrollToIndex({
--                    index: item.rowIndex,
--                    animated: !window.matchMedia("(prefers-reduced-motion: reduce)").matches,
--                    viewOffset: TIMELINE_MINIMAP_TARGET_OFFSET,
--                  });
--                }}
-+                onSelect={selectMinimapItem}
-+                onStepBack={stepBackToPrompt}
-               />
-             ) : null}
-           </TooltipScrollDismissArea>
-diff --git a/apps/web/src/components/chat/TimelineMinimap.tsx b/apps/web/src/components/chat/TimelineMinimap.tsx
-index 639f8ace3e..819c1fe5cd 100644
---- a/apps/web/src/components/chat/TimelineMinimap.tsx
-+++ b/apps/web/src/components/chat/TimelineMinimap.tsx
-@@ -43,6 +43,7 @@ export function TimelineMinimap({
-   items,
-   stripMap,
-   onSelect,
-+  onStepBack,
- }: {
-   scrollNode: HTMLElement;
-   hasPersistentGutter: boolean;
-@@ -55,6 +56,8 @@ export function TimelineMinimap({
-   items: ReadonlyArray<TimelineMinimapItem>;
-   stripMap: Map<string, HTMLSpanElement>;
-   onSelect: (item: TimelineMinimapItem) => void;
-+  /** Pins the latest prompt to the top, or the one before a prompt already pinned there. */
-+  onStepBack: () => void;
- }) {
-   const gt = useGT();
-   const [activeIndex, setActiveIndex] = useState<number | null>(null);
-@@ -178,12 +181,10 @@ export function TimelineMinimap({
-           }}
-         >
-           <TimelineMinimapNavigationButton
--            direction="previous"
--            disabled={previousItem === null}
-+            direction="last"
-+            disabled={false}
-             interactive={navigationInteractive}
--            onClick={() => {
--              if (previousItem) onSelect(previousItem);
--            }}
-+            onClick={onStepBack}
-           />
-           <button
-             aria-label={gt`Jump to message: ${{ text: activeItem?.userText ?? gt`User message` }}`}
-@@ -339,15 +340,15 @@ function TimelineMinimapNavigationButton({
-   interactive,
-   onClick,
- }: {
--  direction: "previous" | "next";
-+  direction: "last" | "next";
-   disabled: boolean;
-   interactive: boolean;
-   onClick: () => void;
- }) {
-   const gt = useGT();
--  const previous = direction === "previous";
--  const label = previous ? gt`Previous turn` : gt`Next turn`;
--  const Icon = previous ? ChevronUpIcon : ChevronDownIcon;
-+  const last = direction === "last";
-+  const label = last ? gt`Last turn` : gt`Next turn`;
-+  const Icon = last ? ChevronUpIcon : ChevronDownIcon;
- 
-   return (
-     <Tooltip>
-@@ -357,7 +358,7 @@ function TimelineMinimapNavigationButton({
-             className={cn(
-               "absolute left-1 z-10 inline-flex -translate-x-1/2 opacity-0 transition-opacity duration-150 hover:opacity-100 focus-within:opacity-100",
-               interactive ? "pointer-events-auto" : "pointer-events-none",
--              previous ? "bottom-[calc(100%+6px)]" : "top-[calc(100%+6px)]",
-+              last ? "bottom-[calc(100%+6px)]" : "top-[calc(100%+6px)]",
-             )}
-           />
-         }
-@@ -373,7 +374,7 @@ function TimelineMinimapNavigationButton({
-           <Icon className="size-4 text-foreground/90" />
-         </Button>
-       </TooltipTrigger>
--      <TooltipPopup side={previous ? "top" : "bottom"}>{label}</TooltipPopup>
-+      <TooltipPopup side={last ? "top" : "bottom"}>{label}</TooltipPopup>
-     </Tooltip>
-   );
- }
+                   alignedThreadKey !== listIdentityKey &&
+                   "invisible",
+diff --git a/apps/web/src/components/chat/landedCitations.ts b/apps/web/src/components/chat/landedCitations.ts
+new file mode 100644
+index 0000000000..e7f982cd40
+--- /dev/null
++++ b/apps/web/src/components/chat/landedCitations.ts
+@@ -0,0 +1,34 @@
++const STORAGE_KEY = "t3code:landed-citations:v1";
++const MAX_LANDED_CITATIONS = 200;
++
++/**
++ * Quote activations that already took the reader to their source. The quote
++ * stays in the thread's history entry, which also survives a window reload, so
++ * coming back to that entry must not scroll to it again.
++ */
++const landedCitations = new Set<string>(readStored());
++
++function readStored(): string[] {
++  try {
++    const stored: unknown = JSON.parse(sessionStorage.getItem(STORAGE_KEY) ?? "[]");
++    return Array.isArray(stored) ? stored.filter((key) => typeof key === "string") : [];
++  } catch {
++    return [];
++  }
++}
++
++export const hasCitationLanded = (activation: string) => landedCitations.has(activation);
++
++export function markCitationLanded(activation: string) {
++  if (landedCitations.has(activation)) return;
++  landedCitations.add(activation);
++  const oldest = landedCitations.values().next().value;
++  if (landedCitations.size > MAX_LANDED_CITATIONS && oldest !== undefined) {
++    landedCitations.delete(oldest);
++  }
++  try {
++    sessionStorage.setItem(STORAGE_KEY, JSON.stringify([...landedCitations]));
++  } catch {
++    // Blocked storage only replays the quote after a reload.
++  }
++}
 diff --git a/apps/web/src/components/chat/timelineScrollAnchoring.test.tsx b/apps/web/src/components/chat/timelineScrollAnchoring.test.tsx
 index a0d94a7f4f..df07aad024 100644
 --- a/apps/web/src/components/chat/timelineScrollAnchoring.test.tsx
@@ -700,45 +572,34 @@ index 70f4e63929..c8d0d5170b 100644
 +  unsavedThreadKeys.add(threadKey);
 +  saveTimer ??= setTimeout(saveTimelinePositions, STORAGE_WRITE_DELAY_MS);
  }
-diff --git a/apps/web/src/components/chat/useTimelineFollow.ts b/apps/web/src/components/chat/useTimelineFollow.ts
-index 5227c12537..40b430457f 100644
---- a/apps/web/src/components/chat/useTimelineFollow.ts
-+++ b/apps/web/src/components/chat/useTimelineFollow.ts
-@@ -509,7 +509,7 @@ export function useTimelineFollow(input: TimelineFollowInput) {
-             index: anchorIndex,
-             animated: !window.matchMedia("(prefers-reduced-motion: reduce)").matches,
-             viewPosition: 0,
--            viewOffset: CHAT_LIST_ANCHOR_OFFSET,
-+            viewOffset: CHAT_TIMELINE_ANCHOR_OFFSET,
-           })
-           .then(() => {
-             releaseHold();
-@@ -620,6 +620,17 @@ export function useTimelineFollow(input: TimelineFollowInput) {
-     setTimelineAnchor({ threadKey, messageId });
-   };
+diff --git a/apps/web/src/components/chat/useAssistantCitationTarget.ts b/apps/web/src/components/chat/useAssistantCitationTarget.ts
+index 4be6e5947a..537069f21d 100644
+--- a/apps/web/src/components/chat/useAssistantCitationTarget.ts
++++ b/apps/web/src/components/chat/useAssistantCitationTarget.ts
+@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
+ import { isElementOfAnyWindow, useOwnerWindow } from "../../lib/ownerWindow";
+ import { isInSideChatPane } from "../../lib/sideChatPane";
+ import type { AssistantCitationRequest, AssistantCitationTarget } from "./AssistantCitationSource";
++import { markCitationLanded } from "./landedCitations";
+ import type { CitationPhase } from "./citationProcedure";
  
-+  /** Anchors a prompt the timeline already shows, wherever the reader scrolled to. */
-+  const anchorShownTurn = (messageId: MessageId, rowIndex: number) => {
-+    if (activeThreadKey === null) return;
-+    const alreadyAnchored = timelineAnchorMessageId === messageId;
-+    stopAnchorPositioning(visitScroll());
-+    anchorNewTurn(activeThreadKey, messageId);
-+    // An unchanged anchor keeps its end space, so the list never reports it ready again.
-+    if (alreadyAnchored) onTimelineAnchorReady(messageId, rowIndex);
-+  };
-+  const anchorShownTurnStable = useStableCallback(anchorShownTurn);
-+
-   return {
-     showScrollToBottom,
-     timelineLiveFollowEnabled,
-@@ -632,6 +643,7 @@ export function useTimelineFollow(input: TimelineFollowInput) {
-     onTimelineFooterGrowStable,
-     onIsAtEndChangeStable,
-     anchorNewTurn,
-+    anchorShownTurnStable,
-     attachTimelineViewport,
-     attachComposerOverlay: followStore.attachComposerOverlay,
-   };
+ const CITATION_SCROLL_KEYS = new Set([
+@@ -67,6 +68,7 @@ export function useAssistantCitationTarget({
+       activationRef,
+       onComplete: () => {
+         done = true;
++        markCitationLanded(next.key);
+         // The thread-open follow can run after the scroll started.
+         onManualNavigation();
+         setSettlement({ target, dismissed: false });
+@@ -89,6 +91,7 @@ export function useAssistantCitationTarget({
+         activation.cancelScroll?.();
+         if (!activation.scrolled && !done) onManualNavigation();
+         done = true;
++        markCitationLanded(next.key);
+         setSettlement({ target, dismissed: true });
+         return true;
+       };
 diff --git a/apps/web/src/components/chat/useTimelinePositionRestore.ts b/apps/web/src/components/chat/useTimelinePositionRestore.ts
 index 2f88841b63..4154f0ee0c 100644
 --- a/apps/web/src/components/chat/useTimelinePositionRestore.ts

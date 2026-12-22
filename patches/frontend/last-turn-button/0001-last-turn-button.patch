@@ -1,0 +1,342 @@
+diff --git a/apps/web/src/components/ChatView.tsx b/apps/web/src/components/ChatView.tsx
+index 3b17683972..b1a87eff1a 100644
+--- a/apps/web/src/components/ChatView.tsx
++++ b/apps/web/src/components/ChatView.tsx
+@@ -2670,6 +2670,7 @@ export default function ChatView(props: ChatViewProps) {
+     onTimelineFooterGrowStable,
+     onIsAtEndChangeStable,
+     anchorNewTurn,
++    anchorShownTurnStable,
+     attachTimelineViewport,
+     attachComposerOverlay: attachFollowComposerOverlay,
+   } = useTimelineFollow({
+@@ -4286,6 +4287,7 @@ export default function ChatView(props: ChatViewProps) {
+               <WorkspaceMutationIdContext value={workspaceMutationId}>
+                 <ThreadTimeline
+                   turnNavigationRef={turnNavigationRef}
++                  onAnchorTurn={anchorShownTurnStable}
+                   pendingApprovals={pendingApprovals}
+                   heldApprovalRequestIds={heldApprovalRequestIds}
+                   respondingRequestIds={respondingRequestIds}
+diff --git a/apps/web/src/components/chat/MessagesTimeline.browser.test.tsx b/apps/web/src/components/chat/MessagesTimeline.browser.test.tsx
+index b6153d67fa..058e703967 100644
+--- a/apps/web/src/components/chat/MessagesTimeline.browser.test.tsx
++++ b/apps/web/src/components/chat/MessagesTimeline.browser.test.tsx
+@@ -1602,6 +1602,7 @@ describe("MessagesTimeline citations", () => {
+           liveFollowEnabled={follow.timelineLiveFollowEnabled}
+           onIsAtEndChange={follow.onIsAtEndChangeStable}
+           onViewportAttach={follow.attachTimelineViewport}
++          onAnchorTurn={follow.anchorShownTurnStable}
+         />
+       </div>
+     );
+@@ -1681,6 +1682,66 @@ describe("MessagesTimeline citations", () => {
+     expect(currentFollow().timelineLiveFollowEnabled).toBe(true);
+   });
+ 
++  it("pins the latest prompt from anywhere, then steps back from a prompt already on top", async () => {
++    const { screen, viewport, show, reply, settle, promptTop, anchoredTop, currentFollow } =
++      await renderAnchoredTurn();
++    await using _screen = screen;
++    await show(reply(30));
++    await userEvent.wheel(viewport, { delta: { y: -100 } });
++    await settle();
++    // Last turn pins the prompt again, from above, from below and from the followed end.
++    const lastTurn = async () => {
++      await act(async () => screen.button("Last turn").click());
++      await settle();
++      return promptTop();
++    };
++    expect(await lastTurn()).toBe(anchoredTop);
++    await userEvent.wheel(viewport, { delta: { y: 400 } });
++    await settle();
++    expect(promptTop()).not.toBe(anchoredTop);
++    expect(await lastTurn()).toBe(anchoredTop);
++    await act(async () => currentFollow().scrollToEnd());
++    await settle();
++    expect(await lastTurn()).toBe(anchoredTop);
++    expect(await show(reply(1))).toBe(anchoredTop);
++    expect(await show(reply(40))).toBe(anchoredTop);
++
++    // The narrow test lane covers the button, so send it the events of a real click.
++    const press = () =>
++      act(async () => {
++        const button = screen.button("Last turn");
++        button.dispatchEvent(
++          new PointerEvent("pointerdown", { bubbles: true, pointerType: "mouse" }),
++        );
++        button.click();
++      });
++    // With a prompt already on top, each click steps one further back, even mid-scroll.
++    const topOf = (id: string) => {
++      const row = screen.container.querySelector(`[data-timeline-row-id="entry-${id}"]`);
++      return row
++        ? Math.round(row.getBoundingClientRect().top - viewport.getBoundingClientRect().top)
++        : null;
++    };
++    await press();
++    await settle();
++    expect(topOf("anchor-user-9")).toBe(anchoredTop);
++    await press();
++    await press();
++    await settle();
++    expect(topOf("anchor-user-7")).toBe(anchoredTop);
++    // Scrolling away starts over from the latest prompt, also when its reply is short.
++    await userEvent.wheel(viewport, { delta: { y: 300 } });
++    await settle();
++    await show(reply(1));
++    await press();
++    await settle();
++    expect(promptTop()).toBe(anchoredTop);
++    await press();
++    await settle();
++    expect(topOf("anchor-user-9")).toBe(anchoredTop);
++    await show(reply(40));
++  });
++
+   it("releases follow when a diagonal wheel over the minimap scrolls the timeline up", async () => {
+     setup();
+     const routeThreadKey = `environment-local:thread-wheel-${Math.random().toString(36).slice(2)}`;
+@@ -3034,6 +3095,7 @@ it("keeps the selected minimap turn on assistive activation without pointer coor
+         stripMap={new Map()}
+         scrollNode={document.body}
+         onSelect={onSelect}
++        onStepBack={vi.fn()}
+       />
+     </div>,
+     { router: false },
+@@ -3079,6 +3141,7 @@ it("restores timeline minimap interactivity after mouse release in a thread pop-
+               stripMap={new Map()}
+               scrollNode={popoutWindow.document.body}
+               onSelect={vi.fn()}
++              onStepBack={vi.fn()}
+             />
+           </div>
+         </PortalContainerContext>
+diff --git a/apps/web/src/components/chat/MessagesTimeline.tsx b/apps/web/src/components/chat/MessagesTimeline.tsx
+index 6cddf186e1..5fd431e075 100644
+--- a/apps/web/src/components/chat/MessagesTimeline.tsx
++++ b/apps/web/src/components/chat/MessagesTimeline.tsx
+@@ -27,7 +27,7 @@ import { ChatCanvasTimelineContext } from "./ChatCanvasContext";
+ import { WorkLogBlock, WorkLogRow } from "./WorkLog";
+ import { TimelinePendingApprovalRow } from "./TimelinePendingApprovalRow";
+ import type { WorktreeSetupSnapshot } from "@t3tools/contracts";
+-import { deriveTimelineMinimapItems } from "./timelineMinimapItems";
++import { deriveTimelineMinimapItems, type TimelineMinimapItem } from "./timelineMinimapItems";
+ import {
+   type AssistantCitation,
+   type EnvironmentId,
+@@ -387,8 +387,12 @@ interface MessagesTimelineProps {
+   activeFindMatch?: ThreadFindMatch | null;
+   findNavigationId?: number;
+   turnNavigationRef?: Ref<TimelineTurnNavigation>;
++  /** Anchors an already shown prompt near the top, like a newly sent one. */
++  onAnchorTurn?: (messageId: MessageId, rowIndex: number) => void;
+ }
+ 
++const PROMPT_AT_TOP_TOLERANCE_PX = 16;
++
+ export interface TimelineTurnNavigation {
+   /** Jumps like the minimap arrows; false when there is no turn that way. */
+   step(direction: "previous" | "next"): boolean;
+@@ -454,6 +458,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
+   activeFindMatch = null,
+   findNavigationId = 0,
+   turnNavigationRef,
++  onAnchorTurn,
+   latestRun,
+   announcedRun = null,
+   detailBehindShell = false,
+@@ -1094,6 +1099,61 @@ const ConversationTimeline = memo(function ConversationTimeline({
+     size: true,
+   };
+ 
++  const selectMinimapItem = (item: TimelineMinimapItem) => {
++    navigateTimeline();
++    void listRef.current?.scrollToIndex({
++      index: item.rowIndex,
++      animated: !window.matchMedia("(prefers-reduced-motion: reduce)").matches,
++      viewOffset: TIMELINE_MINIMAP_TARGET_OFFSET,
++    });
++  };
++  // Where the last step is heading, so a second click before it lands counts from there.
++  const steppedToRef = useRef<{ readonly rowId: string; readonly latestId: string } | null>(null);
++  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to the reader's own scrolling, which ends a run of steps
++  useEffect(
++    () =>
++      attachedViewport?.subscribe((navigation) => {
++        // Pressing the button is a pointer event too; only a scrollbar press moves the list.
++        if (navigation.source !== "pointer" || navigation.onScrollbar) steppedToRef.current = null;
++      }),
++    [attachedViewport],
++  );
++  const promptIndexAtTop = () => {
++    const latestId = minimapItems.at(-1)?.id;
++    const steppedTo = steppedToRef.current;
++    if (steppedTo && steppedTo.latestId === latestId) {
++      return minimapItems.findIndex((item) => item.id === steppedTo.rowId);
++    }
++    const list = listRef.current;
++    const viewportTop = list?.getScrollableNode()?.getBoundingClientRect().top;
++    if (!list || viewportTop === undefined) return -1;
++    return minimapItems.findIndex((item) => {
++      const top = list.getState().elementAtIndex(item.rowIndex)?.getBoundingClientRect().top;
++      return (
++        top !== undefined &&
++        top - viewportTop >= -PROMPT_AT_TOP_TOLERANCE_PX &&
++        top - viewportTop <= CHAT_TIMELINE_ANCHOR_OFFSET + PROMPT_AT_TOP_TOLERANCE_PX
++      );
++    });
++  };
++  const stepBackToPrompt = () => {
++    const atTop = promptIndexAtTop();
++    const item = minimapItems.at(atTop < 0 ? -1 : Math.max(0, atTop - 1));
++    const latestId = minimapItems.at(-1)?.id;
++    if (!item || latestId === undefined) return;
++    const row = rows[item.rowIndex];
++    if (onAnchorTurn && row?.kind === "message") {
++      navigateTimeline();
++      onAnchorTurn(row.message.id, item.rowIndex);
++    } else {
++      selectMinimapItem(item);
++    }
++    steppedToRef.current = { rowId: item.id, latestId };
++    // An anchored prompt pauses scroll loading, so fetch what the next step needs.
++    if (item === minimapItems[0] && historyControls?.hasMoreHistory && !historyControls.loading) {
++      historyControls.onLoadEarlier();
++    }
++  };
+   const refreshMinimap = useStableCallback(() => {
+     const state = listRef.current?.getState?.();
+     if (restoringThreadPosition || state?.data !== rows) return;
+@@ -2019,14 +2079,8 @@ const ConversationTimeline = memo(function ConversationTimeline({
+                 hasPersistentGutter={minimapHasPersistentGutter}
+                 hitStrip={minimapHitStrip}
+                 stripMap={minimapStripMap}
+-                onSelect={(item) => {
+-                  navigateTimeline();
+-                  void listRef.current?.scrollToIndex({
+-                    index: item.rowIndex,
+-                    animated: !window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+-                    viewOffset: TIMELINE_MINIMAP_TARGET_OFFSET,
+-                  });
+-                }}
++                onSelect={selectMinimapItem}
++                onStepBack={stepBackToPrompt}
+               />
+             ) : null}
+           </TooltipScrollDismissArea>
+diff --git a/apps/web/src/components/chat/TimelineMinimap.tsx b/apps/web/src/components/chat/TimelineMinimap.tsx
+index 639f8ace3e..819c1fe5cd 100644
+--- a/apps/web/src/components/chat/TimelineMinimap.tsx
++++ b/apps/web/src/components/chat/TimelineMinimap.tsx
+@@ -43,6 +43,7 @@ export function TimelineMinimap({
+   items,
+   stripMap,
+   onSelect,
++  onStepBack,
+ }: {
+   scrollNode: HTMLElement;
+   hasPersistentGutter: boolean;
+@@ -55,6 +56,8 @@ export function TimelineMinimap({
+   items: ReadonlyArray<TimelineMinimapItem>;
+   stripMap: Map<string, HTMLSpanElement>;
+   onSelect: (item: TimelineMinimapItem) => void;
++  /** Pins the latest prompt to the top, or the one before a prompt already pinned there. */
++  onStepBack: () => void;
+ }) {
+   const gt = useGT();
+   const [activeIndex, setActiveIndex] = useState<number | null>(null);
+@@ -178,12 +181,10 @@ export function TimelineMinimap({
+           }}
+         >
+           <TimelineMinimapNavigationButton
+-            direction="previous"
+-            disabled={previousItem === null}
++            direction="last"
++            disabled={false}
+             interactive={navigationInteractive}
+-            onClick={() => {
+-              if (previousItem) onSelect(previousItem);
+-            }}
++            onClick={onStepBack}
+           />
+           <button
+             aria-label={gt`Jump to message: ${{ text: activeItem?.userText ?? gt`User message` }}`}
+@@ -339,15 +340,15 @@ function TimelineMinimapNavigationButton({
+   interactive,
+   onClick,
+ }: {
+-  direction: "previous" | "next";
++  direction: "last" | "next";
+   disabled: boolean;
+   interactive: boolean;
+   onClick: () => void;
+ }) {
+   const gt = useGT();
+-  const previous = direction === "previous";
+-  const label = previous ? gt`Previous turn` : gt`Next turn`;
+-  const Icon = previous ? ChevronUpIcon : ChevronDownIcon;
++  const last = direction === "last";
++  const label = last ? gt`Last turn` : gt`Next turn`;
++  const Icon = last ? ChevronUpIcon : ChevronDownIcon;
+ 
+   return (
+     <Tooltip>
+@@ -357,7 +358,7 @@ function TimelineMinimapNavigationButton({
+             className={cn(
+               "absolute left-1 z-10 inline-flex -translate-x-1/2 opacity-0 transition-opacity duration-150 hover:opacity-100 focus-within:opacity-100",
+               interactive ? "pointer-events-auto" : "pointer-events-none",
+-              previous ? "bottom-[calc(100%+6px)]" : "top-[calc(100%+6px)]",
++              last ? "bottom-[calc(100%+6px)]" : "top-[calc(100%+6px)]",
+             )}
+           />
+         }
+@@ -373,7 +374,7 @@ function TimelineMinimapNavigationButton({
+           <Icon className="size-4 text-foreground/90" />
+         </Button>
+       </TooltipTrigger>
+-      <TooltipPopup side={previous ? "top" : "bottom"}>{label}</TooltipPopup>
++      <TooltipPopup side={last ? "top" : "bottom"}>{label}</TooltipPopup>
+     </Tooltip>
+   );
+ }
+diff --git a/apps/web/src/components/chat/useTimelineFollow.ts b/apps/web/src/components/chat/useTimelineFollow.ts
+index 5227c12537..40b430457f 100644
+--- a/apps/web/src/components/chat/useTimelineFollow.ts
++++ b/apps/web/src/components/chat/useTimelineFollow.ts
+@@ -509,7 +509,7 @@ export function useTimelineFollow(input: TimelineFollowInput) {
+             index: anchorIndex,
+             animated: !window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+             viewPosition: 0,
+-            viewOffset: CHAT_LIST_ANCHOR_OFFSET,
++            viewOffset: CHAT_TIMELINE_ANCHOR_OFFSET,
+           })
+           .then(() => {
+             releaseHold();
+@@ -620,6 +620,17 @@ export function useTimelineFollow(input: TimelineFollowInput) {
+     setTimelineAnchor({ threadKey, messageId });
+   };
+ 
++  /** Anchors a prompt the timeline already shows, wherever the reader scrolled to. */
++  const anchorShownTurn = (messageId: MessageId, rowIndex: number) => {
++    if (activeThreadKey === null) return;
++    const alreadyAnchored = timelineAnchorMessageId === messageId;
++    stopAnchorPositioning(visitScroll());
++    anchorNewTurn(activeThreadKey, messageId);
++    // An unchanged anchor keeps its end space, so the list never reports it ready again.
++    if (alreadyAnchored) onTimelineAnchorReady(messageId, rowIndex);
++  };
++  const anchorShownTurnStable = useStableCallback(anchorShownTurn);
++
+   return {
+     showScrollToBottom,
+     timelineLiveFollowEnabled,
+@@ -632,6 +643,7 @@ export function useTimelineFollow(input: TimelineFollowInput) {
+     onTimelineFooterGrowStable,
+     onIsAtEndChangeStable,
+     anchorNewTurn,
++    anchorShownTurnStable,
+     attachTimelineViewport,
+     attachComposerOverlay: followStore.attachComposerOverlay,
+   };

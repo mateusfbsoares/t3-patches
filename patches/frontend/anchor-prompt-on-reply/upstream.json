@@ -30,27 +30,6 @@
       "from": "  // LegendList never recomputes anchored end-space geometry",
       "to": "  const storedRightPanelState",
       "fingerprint": "89edbb5b97b54ec5"
-    },
-    {
-      "label": "minimap turn buttons",
-      "file": "apps/web/src/components/chat/TimelineMinimap.tsx",
-      "from": "function TimelineMinimapNavigationButton(",
-      "to": "\n}\n",
-      "fingerprint": "d4de743391deacd6"
-    },
-    {
-      "label": "remembered timeline positions",
-      "file": "apps/web/src/components/chat/timelineScrollAnchoring.ts",
-      "from": "export interface RememberedTimelinePosition",
-      "to": "export function rememberTimelinePosition(",
-      "fingerprint": "4c978c9337e20e95"
-    },
-    {
-      "label": "where a thread opens",
-      "file": "apps/web/src/components/chat/useTimelinePositionRestore.ts",
-      "from": "export function resolveTimelineOpeningTarget(",
-      "to": "\n}\n",
-      "fingerprint": "88d9aa22de9c20c9"
     }
   ],
   "reviewed": "v0.1.18-nightly.20261221.6574"

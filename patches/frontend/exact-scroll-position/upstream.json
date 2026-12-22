@@ -1,0 +1,28 @@
+{
+  "title": "Exact Scroll Position",
+  "ends": "An official nightly keeps scroll positions across restarts and stops replaying quotes on return. Then remove the patch, its catalog rows and the fork branch.",
+  "watch": [
+    {
+      "label": "remembered timeline positions",
+      "file": "apps/web/src/components/chat/timelineScrollAnchoring.ts",
+      "from": "export interface RememberedTimelinePosition",
+      "to": "export function rememberTimelinePosition(",
+      "fingerprint": "4c978c9337e20e95"
+    },
+    {
+      "label": "where a thread opens",
+      "file": "apps/web/src/components/chat/useTimelinePositionRestore.ts",
+      "from": "export function resolveTimelineOpeningTarget(",
+      "to": "\n}\n",
+      "fingerprint": "88d9aa22de9c20c9"
+    },
+    {
+      "label": "when a quote is opened",
+      "file": "apps/web/src/components/ChatView.tsx",
+      "from": "  const citationRequest = (",
+      "to": "  useSideChatCitationReveal(",
+      "fingerprint": "61bdc845a8d6a538"
+    }
+  ],
+  "reviewed": "v0.1.18-nightly.20261221.6574"
+}

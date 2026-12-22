@@ -29,10 +29,10 @@ index 467f28b40e..bbbf60bb7e 100644
      selectThreadRightPanelState(state.byThreadKey, activeThreadRef),
    );
 diff --git a/apps/web/src/components/chat/MessagesTimeline.browser.test.tsx b/apps/web/src/components/chat/MessagesTimeline.browser.test.tsx
-index 8418036ec3..84848cf5ac 100644
+index 8418036ec3..acad482979 100644
 --- a/apps/web/src/components/chat/MessagesTimeline.browser.test.tsx
 +++ b/apps/web/src/components/chat/MessagesTimeline.browser.test.tsx
-@@ -1500,6 +1500,110 @@ describe("MessagesTimeline citations", () => {
+@@ -1500,6 +1500,126 @@ describe("MessagesTimeline citations", () => {
      );
    }
  
@@ -82,7 +82,7 @@ index 8418036ec3..84848cf5ac 100644
 +    );
 +  }
 +
-+  it("keeps an anchored prompt in place when the reply collapses and grows again", async () => {
++  async function renderAnchoredTurn() {
 +    setup();
 +    const history = Array.from({ length: 10 }, (_, index) => [
 +      message(`Question ${index}`, {}, `anchor-user-${index}`),
@@ -104,7 +104,7 @@ index 8418036ec3..84848cf5ac 100644
 +        }}
 +      />
 +    );
-+    await using screen = await renderElement(element(history));
++    const screen = await renderElement(element(history));
 +    const viewport = screen.container.querySelector<HTMLElement>(".messages-timeline-scroll")!;
 +    await vi.waitFor(() => expect(viewport.scrollTop).toBeGreaterThan(0));
 +    const settle = () => new Promise((resolve) => setTimeout(resolve, 700));
@@ -122,6 +122,22 @@ index 8418036ec3..84848cf5ac 100644
 +    await act(async () => follow.anchorNewTurn("thread", MessageId.make("anchor-prompt")));
 +    const anchoredTop = await show();
 +    expect(anchoredTop).not.toBeNull();
++    return {
++      screen,
++      viewport,
++      show,
++      reply,
++      settle,
++      promptTop,
++      anchoredTop,
++      currentFollow: () => follow,
++    };
++  }
++
++  it("keeps an anchored prompt in place when the reply collapses and grows again", async () => {
++    const { screen, viewport, show, reply, settle, promptTop, anchoredTop, currentFollow } =
++      await renderAnchoredTurn();
++    await using _screen = screen;
 +    expect(await show(reply(30))).toBe(anchoredTop);
 +    expect(await show(reply(1))).toBe(anchoredTop);
 +    expect(await show(reply(30))).toBe(anchoredTop);
@@ -132,12 +148,12 @@ index 8418036ec3..84848cf5ac 100644
 +    expect(readerTop).toBeGreaterThan(anchoredTop!);
 +    expect(await show(reply(40))).toBe(readerTop);
 +
-+    await act(async () => follow.scrollToEnd());
++    await act(async () => currentFollow().scrollToEnd());
 +    await settle();
 +    expect(viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop).toBeLessThanOrEqual(
 +      2,
 +    );
-+    expect(follow.timelineLiveFollowEnabled).toBe(true);
++    expect(currentFollow().timelineLiveFollowEnabled).toBe(true);
 +  });
 +
    it("releases follow when a diagonal wheel over the minimap scrolls the timeline up", async () => {
