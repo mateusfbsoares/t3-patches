@@ -150,7 +150,7 @@ index 00000000..1de36dcf
 +}
 diff --git a/apps/web/src/components/chat/RunUsageGrid.tsx b/apps/web/src/components/chat/RunUsageGrid.tsx
 new file mode 100644
-index 00000000..f83258eb
+index 00000000..a86913e5
 --- /dev/null
 +++ b/apps/web/src/components/chat/RunUsageGrid.tsx
 @@ -0,0 +1,157 @@
@@ -183,7 +183,7 @@ index 00000000..f83258eb
 +}
 +
 +interface LimitCell {
-+  /** What the run used; null when unknown or on another provider. */
++  /** What the run used, when it was a lot; null otherwise. */
 +  readonly change: string | null;
 +  /** What the plan has left now; null on older responses. */
 +  readonly left: string | null;
@@ -251,20 +251,20 @@ index 00000000..f83258eb
 +                <Limit {...weekly} />
 +              </Figure>
 +            ) : null}
++            {resets ? (
++              <Figure icon={TicketIcon} label={gt`Resets available`} className="col-start-5">
++                {resets.timeLeft === null ? resets.count : `${resets.count} · ${resets.timeLeft}`}
++              </Figure>
++            ) : null}
 +            {tokens ? (
 +              <>
-+                <Figure icon={ArrowUpIcon} label={gt`Input tokens`} className="col-start-5">
++                <Figure icon={ArrowUpIcon} label={gt`Input tokens`} className="col-start-6">
 +                  {tokens.input}
 +                </Figure>
-+                <Figure icon={ArrowDownIcon} label={gt`Output tokens`} className="col-start-6">
++                <Figure icon={ArrowDownIcon} label={gt`Output tokens`} className="col-start-7">
 +                  {tokens.output}
 +                </Figure>
 +              </>
-+            ) : null}
-+            {resets ? (
-+              <Figure icon={TicketIcon} label={gt`Resets available`} className="col-start-7">
-+                {resets.timeLeft === null ? resets.count : `${resets.count} · ${resets.timeLeft}`}
-+              </Figure>
 +            ) : null}
 +          </span>
 +        );
@@ -275,11 +275,11 @@ index 00000000..f83258eb
 +
 +function Limit({ change, left, resetsIn, stale }: LimitCell) {
 +  const gt = useGT();
-+  if (left === null) return <span>{change}</span>;
++  if (left === null) return <span className="text-destructive">{change}</span>;
 +  return (
 +    <>
 +      <span className={cn(stale && "opacity-50")}>{left}</span>
-+      {change === null ? null : <span className="font-normal opacity-80">({change})</span>}
++      {change === null ? null : <span className="text-destructive">({change})</span>}
 +      {resetsIn === null ? null : (
 +        <span className="font-normal opacity-80">
 +          <span aria-hidden>↻ </span>
@@ -313,10 +313,10 @@ index 00000000..f83258eb
 +}
 diff --git a/apps/web/src/components/chat/RunUsageLine.tsx b/apps/web/src/components/chat/RunUsageLine.tsx
 new file mode 100644
-index 00000000..234eb826
+index 00000000..1e40714d
 --- /dev/null
 +++ b/apps/web/src/components/chat/RunUsageLine.tsx
-@@ -0,0 +1,206 @@
+@@ -0,0 +1,212 @@
 +import type { RunId, ScopedThreadRef } from "@t3tools/contracts";
 +import { useAtomValue } from "@effect/atom-react";
 +import { formatDuration } from "@t3tools/shared/usageLimitsCopy";
@@ -335,9 +335,11 @@ index 00000000..234eb826
 +  formatRunPercent,
 +  limitKind,
 +  limitsAreStale,
++  NOTABLE_CHANGE,
 +  liveProviderRows,
 +  runLimitChanges,
 +  runTokens,
++  SHOW_TOKENS,
 +  splitLimitChanges,
 +  type ProviderRow,
 +} from "./runUsage.logic";
@@ -405,6 +407,7 @@ index 00000000..234eb826
 +  const changes = limits.map((limit) => ({
 +    kind: limitKind(limit),
 +    label: limit.label,
++    notable: limit.change !== null && limit.change >= NOTABLE_CHANGE,
 +    change:
 +      limit.change === null
 +        ? null
@@ -480,8 +483,8 @@ index 00000000..234eb826
 +    const cell = (kind: "session" | "weekly") => {
 +      const value = row[kind];
 +      const resetsAt = row[`${kind}ResetsAt`];
-+      const change =
-+        (row.own ? changes.find((entry) => entry.kind === kind)?.change : undefined) ?? null;
++      const used = row.own ? changes.find((entry) => entry.kind === kind) : undefined;
++      const change = used?.notable ? used.change : null;
 +      if (value === undefined && change === null) return undefined;
 +      return {
 +        left: value === undefined ? null : percent(Math.round(value)),
@@ -498,7 +501,7 @@ index 00000000..234eb826
 +      session: cell("session"),
 +      weekly: cell("weekly"),
 +      tokens:
-+        row.own && tokens
++        SHOW_TOKENS && row.own && tokens
 +          ? { input: atLeast + short(tokens.input), output: atLeast + short(tokens.output) }
 +          : undefined,
 +      resets: reset && {
@@ -507,6 +510,9 @@ index 00000000..234eb826
 +      },
 +    };
 +  });
++
++  // An older response that used little of the plan has nothing to show.
++  if (!gridRows.some(({ session, weekly, tokens }) => session || weekly || tokens)) return null;
 +
 +  return (
 +    <SharedTooltipTrigger
@@ -962,10 +968,10 @@ index 00000000..958e1759
 +});
 diff --git a/apps/web/src/components/chat/runUsage.logic.ts b/apps/web/src/components/chat/runUsage.logic.ts
 new file mode 100644
-index 00000000..da7a08a5
+index 00000000..4a428895
 --- /dev/null
 +++ b/apps/web/src/components/chat/runUsage.logic.ts
-@@ -0,0 +1,416 @@
+@@ -0,0 +1,422 @@
 +import type {
 +  OrchestrationV2ProviderTurn,
 +  OrchestrationV2RunAttempt,
@@ -1353,6 +1359,12 @@ index 00000000..da7a08a5
 +    return { id: end.id, kind: end.kind, label: end.label, used: end.used, change };
 +  });
 +}
++
++/** Whether the rows list input and output tokens. The hover has them either way. */
++export const SHOW_TOKENS: boolean = false;
++
++/** A turn's plan use is only worth showing in the rows from here on; the hover has every amount. */
++export const NOTABLE_CHANGE = 10;
 +
 +/** Whole numbers from Claude and Codex, one decimal from providers that report fractions. */
 +export function formatRunPercent(value: number, locale: string | undefined): string {

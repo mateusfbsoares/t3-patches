@@ -1,17 +1,17 @@
 # Response Usage
 
-Shows what each prompt and its response used under the response. The newest response also shows what each plan has left right now.
+Shows what each plan has left right now under the newest response, and marks turns that used a lot of it.
 
 ```text
   Codex        🕒 100%                📅 88% ↻ 4d 2h
-> Claude       🕒 76% (+1%) ↻ 3h 12m  📅 95% (<1%) ↻ 5d 6h   ↑ 752k   ↓ 5.1k   🎟 1 · 2d 18h
+> Claude       🕒 64% (+12%) ↻ 3h 12m 📅 95% ↻ 5d 6h   🎟 1 · 2d 18h
   Antigravity  🕒 98% ↻ 41m           📅 100% ↻ 6d 1h
 ```
 
-Each provider has its logo and color. The arrow and bold text mark the one that answered. The clock is the session limit left and the calendar the weekly limit left, with this turn's use in parentheses. `↻` is the time until that limit resets by itself. Older responses show only their own turn: what it used and its tokens. The up and down arrows are input and output tokens. On the newest response, the ticket shows a provider's unused limit resets and the time until the first one expires. Hover the rows for exact token counts, cache reads and writes, reasoning tokens and subagent work.
+Each provider has its logo and color. The arrow and bold text mark the one that answered. The clock is the session limit left and the calendar the weekly limit left, with this turn's use in red parentheses when it is 10% or more. Smaller amounts are only in the hover. `↻` is the time until that limit resets by itself. Older responses show only what their own turn used, and nothing if that was under 10%. On the newest response, the ticket shows a provider's unused limit resets and the time until the first one expires. Hover the rows for exact token counts, cache reads and writes, reasoning tokens and subagent work.
 
-- **Tokens** come from the per-turn totals T3 Code already stores, so past responses show them too. Input counts every model call in the turn, and each call resends the conversation. Most of it is usually cached.
-- **Plan limits** are not stored per turn. The patch reads the provider's limits when a run settles, and when one starts if the last reading no longer holds. It keeps both readings in this app's local storage for the latest 1,500 runs. Responses from before the patch, or from while the app was closed, show tokens only.
+- **Tokens** are only in the hover. To list input (↑) and output (↓) in the rows too, set `SHOW_TOKENS` to `true` in `runUsage.logic.ts`; `NOTABLE_CHANGE` there is the 10%. They come from the per-turn totals T3 Code already stores, so with the switch on, past responses show them too. Input counts every model call in the turn, and each call resends the conversation. Most of it is usually cached.
+- **Plan limits** are not stored per turn. The patch reads the provider's limits when a run settles, and when one starts if the last reading no longer holds. It keeps both readings in this app's local storage for the latest 1,500 runs. Responses from before the patch, or from while the app was closed, have only tokens.
 - Claude and Codex report whole percentages, so `<1%` means the number did not move and `+1%` can be a small step across a rounding edge. Antigravity reports fractions.
 - `≈` marks a turn that overlapped others on the same account. Providers report one number per account, so the patch measures the change from the first overlapping start to the last end and gives each turn its part by token cost. Costs use the model's own prices from T3 Code's usage history, or typical price ratios when every turn ran the same model. It is an estimate: providers do not publish how tokens count toward a plan.
 - `≤` appears while an overlapping turn is still running, or when one reported no tokens or started before the app opened. The number then includes the other turns.
