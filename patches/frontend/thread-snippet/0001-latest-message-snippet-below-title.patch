@@ -12,7 +12,7 @@ index 8a5c4a338c..759b2e5292 100644
        >
          {title}
 diff --git a/apps/web/src/components/sidebar/SidebarThreadRow.tsx b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
-index d00f9ef567..0ae73ecc69 100644
+index d00f9ef567..e246d50cad 100644
 --- a/apps/web/src/components/sidebar/SidebarThreadRow.tsx
 +++ b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
 @@ -173,6 +173,7 @@ import { ActivityShimmerOverlay } from "../chat/TimelineRowParts";
@@ -217,6 +217,15 @@ index d00f9ef567..0ae73ecc69 100644
        ) : null}
      </span>
    );
+@@ -1665,7 +1768,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+         ) : (
+           <span
+             className={cn(
+-              "flex items-center gap-1.5 text-secondary-label text-xs",
++              "flex items-center gap-1 text-3xs text-secondary-label [&_svg]:size-3",
+               sidebarRowItemFlexClassName(token, titleStretches),
+             )}
+           >
 @@ -1749,13 +1852,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
        .filter((item) => item.node !== null)
        .map((item) => <Fragment key={item.token.key}>{item.node}</Fragment>);
@@ -395,14 +404,14 @@ index d00f9ef567..0ae73ecc69 100644
              {isRegeneratingTitle ? (
                <span role="status" className="sr-only">
                  <T>Regenerating title</T>
-@@ -2157,6 +2288,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -2156,6 +2287,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+             )}
              {props.sweepAction !== null ? dragDestination : null}
            </div>
-           {multiline ? metaLine : null}
 +          {threadLines}
+           {multiline ? metaLine : null}
          </ThreadHoverCardTrigger>
        </li>
-     );
 @@ -2175,7 +2307,10 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
          sortable?.isDragging && "relative z-20",
          props.dragInGroup && "ps-5",
@@ -426,14 +435,14 @@ index d00f9ef567..0ae73ecc69 100644
            )}
            style={{ "--sidebar-card-height": cardHeight } as CSSProperties}
          >
-@@ -2346,6 +2483,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -2345,6 +2482,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+               {titleLineItems}
              </div>
            )}
-           {metaLine}
 +          {threadLines}
+           {metaLine}
          </div>
        </ThreadHoverCardTrigger>
-     </li>
 @@ -2457,6 +2595,7 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
      },
      addFolders: () => {},
