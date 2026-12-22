@@ -14,9 +14,10 @@ All current changes target the desktop frontend. The updater reads only [patches
 ## Maintaining a feature
 
 1. Check upstream Ideas and link the relevant discussion in the feature README. Once a nightly ships the change, retire the feature: delete its folder, its rows here and in the README, and its fork branch.
-2. Work from a clean upstream tag. Save only the relevant diff in a numbered patch, add the feature README and update this table. The patch files are authoritative. No submodules are needed.
-3. Run `bin/selected-patches` to list the available paths. Build the feature alone and with the full set using the [installer](README.md). Check the status for skipped patches.
-4. To reproduce a feature in a separate upstream clone with the tag fetched, run the example below. The helper creates a local branch using a temporary index. It refuses to overwrite existing branches and never pushes. Review the diff before publishing it to your fork.
+2. To hear when upstream changes the code a patch replaces, whichever pull request does it, add an `upstream.json` like [this one](patches/frontend/enter-finishes-dictation/upstream.json). Each rebuild for a new version compares it with the official source and sends one notification per change. After reviewing a change that does not replace the patch, run `bin/upstream-check --accept <clone> <tag> <feature>`.
+3. Work from a clean upstream tag. Save only the relevant diff in a numbered patch, add the feature README and update this table. The patch files are authoritative. No submodules are needed.
+4. Run `bin/selected-patches` to list the available paths. Build the feature alone and with the full set using the [installer](README.md). Check the status for skipped patches.
+5. To reproduce a feature in a separate upstream clone with the tag fetched, run the example below. The helper creates a local branch using a temporary index. It refuses to overwrite existing branches and never pushes. Review the diff before publishing it to your fork.
 
 ```bash
 bin/feature-branch /path/to/clone v0.1.17-nightly.20261217.6347 quiet-details

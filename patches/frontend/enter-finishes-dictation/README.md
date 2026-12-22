@@ -15,6 +15,6 @@ If you press Enter again before the transcript is ready, the message is sent onc
 
 Run `./install.sh enter-finishes-dictation` from the repository root, then [activate the frontend](../../../README.md#activate-once).
 
-**Retire when** the upstream PR is in a nightly release.
+**Retire when** an official nightly does this, through that PR or any other change. Every rebuild for a new version compares the official dictation keys, settings and docs with the ones listed in [upstream.json](upstream.json), and notifies when they change.
 
 [Upstream PR](https://github.com/pingdotgg/t3code/pull/49331) · [Fork branch](https://github.com/mateusfbsoares/t3code/tree/enter-finishes-dictation)

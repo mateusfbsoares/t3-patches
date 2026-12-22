@@ -1,0 +1,89 @@
+#!/usr/bin/env node
+// Reports when the official code a patch replaces has changed, whichever pull request did it.
+// Each feature may have patches/frontend/<feature>/upstream.json listing what to compare.
+// It reads the official files from git, so applied patches never affect the result. No network, no AI.
+//
+//   upstream-check <t3code clone> <tag> <state file> [feature...]    compare, print new changes
+//   upstream-check --accept <t3code clone> <tag> <feature>           record the tag as reviewed
+const { execFileSync } = require("node:child_process");
+const { createHash } = require("node:crypto");
+const fs = require("node:fs");
+const path = require("node:path");
+
+const args = process.argv.slice(2);
+const accept = args[0] === "--accept";
+if (accept) args.shift();
+const [clone, tag, third, ...rest] = args;
+if (!clone || !tag || !third) {
+  console.error("Usage: upstream-check [--accept] <clone> <tag> <state file | feature> [feature...]");
+  process.exit(2);
+}
+const features = accept ? [third] : rest;
+const root = path.join(path.dirname(fs.realpathSync(__filename)), "..", "patches", "frontend");
+
+execFileSync("git", ["-C", clone, "rev-parse", "--verify", "-q", `${tag}^{commit}`]);
+function officialFile(file) {
+  if (!execFileSync("git", ["-C", clone, "ls-tree", tag, "--", file], { encoding: "utf8" })) return null;
+  return execFileSync("git", ["-C", clone, "show", `${tag}:${file}`], {
+    encoding: "utf8",
+    maxBuffer: 64 * 1024 * 1024,
+  });
+}
+
+/** The whole file, the text between two markers, or the lines matching a pattern. */
+function excerpt({ file, from, to, lines }) {
+  const text = officialFile(file);
+  if (text === null) return null;
+  if (lines) return text.split("\n").filter((line) => new RegExp(lines).test(line)).join("\n");
+  if (!from) return text;
+  const start = text.indexOf(from);
+  if (start < 0) return null;
+  const end = text.indexOf(to, start + from.length);
+  return text.slice(start, end < 0 ? undefined : end);
+}
+
+function fingerprint(watch) {
+  const text = excerpt(watch);
+  return text === null ? "missing" : createHash("sha256").update(text).digest("hex").slice(0, 16);
+}
+
+const write = (file, value) => {
+  fs.writeFileSync(`${file}.tmp`, `${JSON.stringify(value, null, 2)}\n`);
+  fs.renameSync(`${file}.tmp`, file);
+};
+
+let state = {};
+if (!accept) {
+  try {
+    state = JSON.parse(fs.readFileSync(third, "utf8"));
+  } catch {}
+}
+const next = {};
+for (const feature of features) {
+  const file = path.join(root, feature, "upstream.json");
+  if (!fs.existsSync(file)) continue;
+  const config = JSON.parse(fs.readFileSync(file, "utf8"));
+  if (accept) {
+    for (const watch of config.watch) {
+      watch.fingerprint = fingerprint(watch);
+      if (watch.fingerprint === "missing") console.error(`Not found in ${tag}: ${watch.label}`);
+    }
+    config.reviewed = tag;
+    write(file, config);
+    continue;
+  }
+  const current = config.watch.map((watch) => [watch.label, fingerprint(watch), watch.fingerprint]);
+  const changed = current.filter(([, now, reviewed]) => now !== reviewed);
+  const key = changed.map(([label, now]) => `${label}=${now}`).join(";");
+  next[feature] = {
+    tag,
+    checkedAt: new Date().toISOString(),
+    changed: changed.map(([label]) => label),
+    key,
+  };
+  // Announce each distinct change once. The state file keeps showing it until it is reviewed.
+  if (key && key !== state[feature]?.key) {
+    console.log(`${config.title}: the official version changed (${next[feature].changed.join(", ")}). Check if the patch is still needed.`);
+  }
+}
+if (!accept) write(third, next);

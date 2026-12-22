@@ -150,10 +150,10 @@ index 00000000..1de36dcf
 +}
 diff --git a/apps/web/src/components/chat/RunUsageGrid.tsx b/apps/web/src/components/chat/RunUsageGrid.tsx
 new file mode 100644
-index 00000000..407e37ce
+index 00000000..36649e92
 --- /dev/null
 +++ b/apps/web/src/components/chat/RunUsageGrid.tsx
-@@ -0,0 +1,158 @@
+@@ -0,0 +1,157 @@
 +import { PROVIDER_DISPLAY_NAMES, ProviderDriverKind } from "@t3tools/contracts";
 +import { useGT } from "gt-react";
 +import {
@@ -180,7 +180,7 @@ index 00000000..407e37ce
 +  readonly resets?: { readonly count: number; readonly timeLeft: string | null } | undefined;
 +}
 +
-+/** Holds the place of a missing half, so the other is not mistaken for it. */
++/** Holds the place of a missing session limit, so the weekly one is not mistaken for it. */
 +const UNKNOWN = "–";
 +
 +interface LimitCell {
@@ -207,7 +207,7 @@ index 00000000..407e37ce
 +export function RunUsageGrid({ rows }: { readonly rows: ReadonlyArray<RunUsageGridRow> }) {
 +  const gt = useGT();
 +  return (
-+    <span className="grid w-fit grid-cols-[repeat(6,auto)] items-center gap-x-3 gap-y-0.5 text-xs tabular-nums">
++    <span className="grid w-fit grid-cols-[repeat(7,auto)] items-center gap-x-3 gap-y-0.5 text-xs tabular-nums">
 +      {rows.map(({ driver, name, own, session, weekly, tokens, resets }) => {
 +        const driverKind = ProviderDriverKind.make(driver);
 +        return (
@@ -237,16 +237,17 @@ index 00000000..407e37ce
 +            {session || weekly ? (
 +              <span className="col-start-3 whitespace-nowrap">
 +                <span className="sr-only">{gt`Session`} </span>
-+                <Limit limit={session} />
-+                <span aria-hidden className="mx-1.5 font-normal opacity-50">
-+                  |
-+                </span>
-+                <span className="sr-only"> {gt`Weekly`} </span>
-+                <Limit limit={weekly} />
++                {session ? <Limit {...session} /> : UNKNOWN}
++              </span>
++            ) : null}
++            {weekly ? (
++              <span className="col-start-4 ml-3 whitespace-nowrap">
++                <span className="sr-only">{gt`Weekly`} </span>
++                <Limit {...weekly} />
 +              </span>
 +            ) : null}
 +            {resets ? (
-+              <span className="col-start-4 inline-flex items-center whitespace-nowrap">
++              <span className="col-start-5 ml-3 inline-flex items-center whitespace-nowrap">
 +                <span className="sr-only">{gt`Resets available`} </span>
 +                <span className={cn(resets.count === 1 && "sr-only")}>{resets.count}</span>
 +                <TicketIcon aria-hidden className="size-3 shrink-0" />
@@ -257,10 +258,10 @@ index 00000000..407e37ce
 +            ) : null}
 +            {tokens ? (
 +              <>
-+                <Figure icon={ArrowUpIcon} label={gt`Input tokens`} className="col-start-5">
++                <Figure icon={ArrowUpIcon} label={gt`Input tokens`} className="col-start-6">
 +                  {tokens.input}
 +                </Figure>
-+                <Figure icon={ArrowDownIcon} label={gt`Output tokens`} className="col-start-6">
++                <Figure icon={ArrowDownIcon} label={gt`Output tokens`} className="col-start-7">
 +                  {tokens.output}
 +                </Figure>
 +              </>
@@ -273,10 +274,8 @@ index 00000000..407e37ce
 +}
 +
 +/** What is left, then the time until it refills. */
-+function Limit({ limit }: { readonly limit: LimitCell | undefined }) {
++function Limit({ change, left, resetsIn, stale }: LimitCell) {
 +  const gt = useGT();
-+  if (!limit) return UNKNOWN;
-+  const { change, left, resetsIn, stale } = limit;
 +  if (left === null) return <span className="text-destructive">{change}</span>;
 +  return (
 +    <>

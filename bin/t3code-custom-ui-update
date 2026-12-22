@@ -93,6 +93,14 @@ git -C "$SRC" clean -fdq
 git -C "$SRC" reflog expire --expire=now --all
 git -C "$SRC" gc -q --prune=now
 
+# Say when the official code behind a patch changed, so a patch the app no longer needs is noticed.
+mapfile -t features < <(printf '%s\n' "${PATCHES[@]%%/*}" | sort -u)
+if changes=$("$ROOT/bin/upstream-check" "$SRC" "$tag" "$STATE/upstream.json" "${features[@]}"); then
+  while IFS= read -r line; do [[ -z $line ]] || notify "$line"; done <<<"$changes"
+else
+  notify "Could not check whether the official version changed what the patches replace."
+fi
+
 # Skip incompatible patches individually and report partial builds.
 patched=all
 for p in "${PATCHES[@]}"; do
