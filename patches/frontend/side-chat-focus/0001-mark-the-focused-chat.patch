@@ -31,18 +31,66 @@ index 467f28b40e..9d1937aa9f 100644
              ref={threadPanelPopoverAnchorRef}
 diff --git a/apps/web/src/components/chat/KeyboardChatLine.tsx b/apps/web/src/components/chat/KeyboardChatLine.tsx
 new file mode 100644
-index 0000000000..ce23a88d6d
+index 0000000000..f5757ac899
 --- /dev/null
 +++ b/apps/web/src/components/chat/KeyboardChatLine.tsx
-@@ -0,0 +1,44 @@
+@@ -0,0 +1,81 @@
 +import { useSyncExternalStore } from "react";
 +
-+import { useOwnerWindow } from "../../lib/ownerWindow";
++import { isElementOfAnyWindow, useOwnerWindow } from "../../lib/ownerWindow";
 +import { cn } from "../../lib/utils";
 +import { focusedSideChatPane } from "./useChatShortcuts";
 +
-+// Removing the focused element fires no focus event, so a key press checks again.
-+const FOCUS_EVENTS = ["focusin", "focusout", "pointerdown", "keydown"] as const;
++const FOCUS_EVENTS = ["focusin", "focusout", "pointerdown", "pointerup", "keydown"] as const;
++/** How long a click on a thread row may take to open that thread. */
++const OPEN_THREAD_MS = 500;
++
++/**
++ * Pressing a thread row focuses it before the click opens that thread. Until then the line stays
++ * on the chat it marked, instead of jumping to the main one for the length of the press.
++ */
++let press: { readonly doc: Document; readonly sideThreadId: string | null } | null = null;
++
++const isInThreadRow = (target: EventTarget | null) =>
++  isElementOfAnyWindow(target) && target.closest("[data-sidebar-row]") !== null;
++
++/** The marked side chat's thread id, or null for the main chat. */
++function markedSideThreadId(doc: Document): string | null {
++  if (press?.doc === doc && (doc.activeElement === doc.body || isInThreadRow(doc.activeElement)))
++    return press.sideThreadId;
++  return focusedSideChatPane(doc)?.getAttribute("data-side-chat-pane") ?? null;
++}
++
++function subscribeToMarkedChat(doc: Document, onChange: () => void) {
++  let timer: ReturnType<typeof setTimeout> | undefined;
++  const release = () => {
++    clearTimeout(timer);
++    if (press?.doc === doc) press = null;
++  };
++  const onEvent = (event: Event) => {
++    if (event.type === "pointerdown") {
++      const sideThreadId = markedSideThreadId(doc);
++      release();
++      if (isInThreadRow(event.target)) press = { doc, sideThreadId };
++    } else if (event.type === "pointerup") {
++      clearTimeout(timer);
++      timer = setTimeout(() => {
++        release();
++        onChange();
++      }, OPEN_THREAD_MS);
++    } else if (event.type === "keydown") {
++      // Keys go to the main chat from a row. This also catches a focused element that was removed,
++      // which fires no focus event.
++      release();
++    }
++    onChange();
++  };
++  for (const type of FOCUS_EVENTS) doc.addEventListener(type, onEvent, true);
++  return () => {
++    release();
++    for (const type of FOCUS_EVENTS) doc.removeEventListener(type, onEvent, true);
++  };
++}
 +
 +/**
 + * Marks the chat that receives keyboard shortcuts while a side thread shows beside the main one.
@@ -51,19 +99,8 @@ index 0000000000..ce23a88d6d
 +export function KeyboardChatLine(props: { readonly sideThreadId?: string }) {
 +  const view = useOwnerWindow();
 +  const active = useSyncExternalStore(
-+    (onChange) => {
-+      const { document } = view;
-+      for (const type of FOCUS_EVENTS) document.addEventListener(type, onChange, true);
-+      return () => {
-+        for (const type of FOCUS_EVENTS) document.removeEventListener(type, onChange, true);
-+      };
-+    },
-+    () => {
-+      const pane = focusedSideChatPane(view.document);
-+      return props.sideThreadId === undefined
-+        ? pane === null
-+        : pane?.getAttribute("data-side-chat-pane") === props.sideThreadId;
-+    },
++    (onChange) => subscribeToMarkedChat(view.document, onChange),
++    () => markedSideThreadId(view.document) === (props.sideThreadId ?? null),
 +  );
 +  return (
 +    <span
@@ -123,7 +160,7 @@ index 7205dadf3b..51bfb9f338 100644
      case "linked-thread":
        return (
 diff --git a/apps/web/src/components/chat/useChatShortcuts.browser.test.tsx b/apps/web/src/components/chat/useChatShortcuts.browser.test.tsx
-index 2ee73f31fb..ad9169e5ab 100644
+index 2ee73f31fb..642517c588 100644
 --- a/apps/web/src/components/chat/useChatShortcuts.browser.test.tsx
 +++ b/apps/web/src/components/chat/useChatShortcuts.browser.test.tsx
 @@ -26,6 +26,7 @@ import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
@@ -134,7 +171,7 @@ index 2ee73f31fb..ad9169e5ab 100644
  import { ThreadFindBar } from "./ThreadFindBar";
  import { useAssistantCitationTarget } from "./useAssistantCitationTarget";
  import { useChatShortcuts } from "./useChatShortcuts";
-@@ -438,6 +439,34 @@ it("runs right panel commands from inside a side chat pane, but not thread comma
+@@ -438,6 +439,51 @@ it("runs right panel commands from inside a side chat pane, but not thread comma
    expect(ran).toEqual(["toggle", "close", "toggle"]);
  });
  
@@ -150,6 +187,7 @@ index 2ee73f31fb..ad9169e5ab 100644
 +      <KeyboardChatLine />
 +      <KeyboardChatLine sideThreadId="true" />
 +      <SideChat toggles={[]} stops={[]} copied={copied} />
++      <button data-sidebar-row="thread:other">Other thread</button>
 +    </>,
 +    options,
 +  );
@@ -162,6 +200,22 @@ index 2ee73f31fb..ad9169e5ab 100644
 +  }
 +  expect(copied).toEqual(["side", "main", "side"]);
 +
++  // Pressing a thread row focuses it before the click opens the thread, so the line waits.
++  const row = screen.getByRole("button", { name: "Other thread" });
++  const pressed: ReturnType<typeof marked>[] = [];
++  row.element().addEventListener("pointerup", () => void pressed.push(marked()));
++  await userEvent.click(row, { delay: 50 });
++  await expect.element(row).toHaveFocus();
++  expect(pressed).toEqual([["side"]]);
++  // A key pressed on the row goes to the main chat.
++  await userEvent.keyboard("{Shift}");
++  await expect.poll(marked).toEqual(["main"]);
++  // So does everything else when the click opened nothing.
++  await userEvent.click(screen.getByLabelText("Side chat composer"));
++  await userEvent.click(row);
++  await expect.poll(marked).toEqual(["main"]);
++
++  await userEvent.click(screen.getByLabelText("Side chat composer"));
 +  (document.activeElement as HTMLElement).blur();
 +  await expect.poll(marked).toEqual(["main"]);
 +});
