@@ -22,12 +22,12 @@ A model without reasoning levels shows none, and a very short window hides the r
 
 ## Switch every thread at once
 
-Click a provider's row — under the newest response, in a new chat, or in the sidebar — and every active thread moves to that provider (defaulting to **Medium** reasoning when supported), except the locked ones. It also updates the **Default Model** setting to that provider (at Medium reasoning) on every connected environment that has it, and marks the default provider with a small star (`★`) beside its logo. A notice says how many switched and offers **Undo** for ten seconds.
+Click a provider's row — under the newest response, in a new chat, or in the sidebar — and every active thread moves to that provider's model at **Medium** reasoning (when supported), except the locked ones. Threads already on that provider take the same model too. It also updates the **Default Model** setting to that provider (at Medium reasoning) on every connected environment that has it, and marks the default provider with a small star (`★`) beside its logo. A notice says how many switched and offers **Undo** for ten seconds.
 
 - The switch is the same as picking a model in each thread by hand: it applies from that thread's next message, so nothing that is running stops. The arrow and bold text immediately move to the selected provider in both the chat and the sidebar, while the star marks the global default even inside a locked thread.
-- Each thread gets the model you last used on that provider (or its default) at **Medium** reasoning when the model supports it.
+- The model is Claude Opus 5.5 for Claude and GPT-6.2 Sol for Codex. For other providers, or if that model is not available, it is the one you last used there, or the provider's default. To change them, edit `PREFERRED_MODEL_BY_DRIVER` in `useSwitchProvider.ts`.
 - Active means not settled, snoozed or archived. The open thread always counts, and so do chats you have not sent yet. A new chat with several models selected is left alone.
-- To keep a thread where it is, click the lock to the left of the model in the message box. Its model picker then offers only that provider's models, and its usage rows show a lock beside the provider's logo. Click either lock to unlock.
+- To keep a thread on its model, for example Opus 5.6, click the lock to the left of the model in the message box. Its model picker then offers only that provider's models, and its usage rows show a lock beside the provider's logo. Click either lock to unlock.
 - Locks are stored in this app, so other devices do not see them.
 
 ## How the numbers work

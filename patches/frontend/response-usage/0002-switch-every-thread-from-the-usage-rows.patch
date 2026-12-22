@@ -1,8 +1,8 @@
 diff --git a/apps/web/src/components/ChatView.tsx b/apps/web/src/components/ChatView.tsx
-index 902f56f17f..e420415104 100644
+index f16719c7a7d..9bb503930e5 100644
 --- a/apps/web/src/components/ChatView.tsx
 +++ b/apps/web/src/components/ChatView.tsx
-@@ -4455,6 +4455,7 @@ export default function ChatView(props: ChatViewProps) {
+@@ -4467,6 +4467,7 @@ export default function ChatView(props: ChatViewProps) {
                            activeProjectTitle={activeProject?.title ?? null}
                          />
                          <DraftHeroUsage
@@ -11,7 +11,7 @@ index 902f56f17f..e420415104 100644
                            providerStatuses={providerStatuses as ServerProvider[]}
                            settings={settings}
 diff --git a/apps/web/src/components/chat/ComposerControlsBar.tsx b/apps/web/src/components/chat/ComposerControlsBar.tsx
-index a155da887a..12c4827c23 100644
+index a155da887a8..12c4827c23d 100644
 --- a/apps/web/src/components/chat/ComposerControlsBar.tsx
 +++ b/apps/web/src/components/chat/ComposerControlsBar.tsx
 @@ -6,6 +6,8 @@ import { useGT, useMessages } from "gt-react";
@@ -56,7 +56,7 @@ index a155da887a..12c4827c23 100644
  
        <>
 diff --git a/apps/web/src/components/chat/DraftHeroUsage.tsx b/apps/web/src/components/chat/DraftHeroUsage.tsx
-index caf92131c2..d4bbb7acbe 100644
+index caf92131c2a..d4bbb7acbe6 100644
 --- a/apps/web/src/components/chat/DraftHeroUsage.tsx
 +++ b/apps/web/src/components/chat/DraftHeroUsage.tsx
 @@ -1,4 +1,4 @@
@@ -87,7 +87,7 @@ index caf92131c2..d4bbb7acbe 100644
          driver={selectedProvider}
 diff --git a/apps/web/src/components/chat/ProviderLockButton.tsx b/apps/web/src/components/chat/ProviderLockButton.tsx
 new file mode 100644
-index 0000000000..905e551d5d
+index 00000000000..905e551d5d4
 --- /dev/null
 +++ b/apps/web/src/components/chat/ProviderLockButton.tsx
 @@ -0,0 +1,48 @@
@@ -140,7 +140,7 @@ index 0000000000..905e551d5d
 +  );
 +}
 diff --git a/apps/web/src/components/chat/RunUsageGrid.tsx b/apps/web/src/components/chat/RunUsageGrid.tsx
-index 1b194fc420..d91439cdb0 100644
+index 1b194fc420c..d91439cdb03 100644
 --- a/apps/web/src/components/chat/RunUsageGrid.tsx
 +++ b/apps/web/src/components/chat/RunUsageGrid.tsx
 @@ -4,6 +4,8 @@ import {
@@ -394,7 +394,7 @@ index 1b194fc420..d91439cdb0 100644
  function Limit({ change, left, resetsIn, stale }: LimitCell) {
    const gt = useGT();
 diff --git a/apps/web/src/components/chat/RunUsageLine.tsx b/apps/web/src/components/chat/RunUsageLine.tsx
-index 96c07d3e55..e4dab9982e 100644
+index 96c07d3e559..e4dab9982e4 100644
 --- a/apps/web/src/components/chat/RunUsageLine.tsx
 +++ b/apps/web/src/components/chat/RunUsageLine.tsx
 @@ -4,18 +4,25 @@ import type {
@@ -873,7 +873,7 @@ index 96c07d3e55..e4dab9982e 100644
  }
 diff --git a/apps/web/src/components/chat/providerLocks.ts b/apps/web/src/components/chat/providerLocks.ts
 new file mode 100644
-index 0000000000..606904d405
+index 00000000000..606904d4052
 --- /dev/null
 +++ b/apps/web/src/components/chat/providerLocks.ts
 @@ -0,0 +1,55 @@
@@ -933,7 +933,7 @@ index 0000000000..606904d405
 +  );
 +}
 diff --git a/apps/web/src/components/chat/restingComposerControlsMeasurement.ts b/apps/web/src/components/chat/restingComposerControlsMeasurement.ts
-index 474df488a6..6de7be1461 100644
+index 474df488a6c..6de7be14617 100644
 --- a/apps/web/src/components/chat/restingComposerControlsMeasurement.ts
 +++ b/apps/web/src/components/chat/restingComposerControlsMeasurement.ts
 @@ -83,6 +83,8 @@ export function measureRestingComposerControls(
@@ -958,7 +958,7 @@ index 474df488a6..6de7be1461 100644
      blockWidths: widths.map((width) => width.natural),
      iconOnlyBlockWidths: widths.map((width) => width.iconOnly),
 diff --git a/apps/web/src/components/chat/runUsage.logic.ts b/apps/web/src/components/chat/runUsage.logic.ts
-index bd85d7e819..fe7a45202f 100644
+index bd85d7e8192..fe7a45202fe 100644
 --- a/apps/web/src/components/chat/runUsage.logic.ts
 +++ b/apps/web/src/components/chat/runUsage.logic.ts
 @@ -171,10 +171,12 @@ export function liveProviderRows(
@@ -996,15 +996,15 @@ index bd85d7e819..fe7a45202f 100644
  }
 diff --git a/apps/web/src/components/chat/switchProvider.logic.test.ts b/apps/web/src/components/chat/switchProvider.logic.test.ts
 new file mode 100644
-index 0000000000..148090272d
+index 00000000000..cd11f56acbb
 --- /dev/null
 +++ b/apps/web/src/components/chat/switchProvider.logic.test.ts
 @@ -0,0 +1,51 @@
 +import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-+import { ProviderDriverKind, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
++import { type ModelSelection, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
 +import { describe, expect, it } from "vite-plus/test";
 +
-+import { activeThreads, switchStep } from "./switchProvider.logic";
++import { activeThreads, sameSelection } from "./switchProvider.logic";
 +
 +const now = "2026-12-22T18:00:00.000Z";
 +const thread = (id: string, fields: Partial<EnvironmentThreadShell> = {}) =>
@@ -1034,29 +1034,29 @@ index 0000000000..148090272d
 +  });
 +});
 +
-+describe("switchStep", () => {
-+  const claude = ProviderDriverKind.make("claudeAgent");
-+  const codexModel = { instanceId: ProviderInstanceId.make("codex"), model: "gpt" };
-+  const claudeModel = { instanceId: ProviderInstanceId.make("claudeAgent"), model: "opus" };
-+  const step = (...picks: [typeof codexModel | null, typeof codexModel | null]) =>
-+    switchStep(claude, ({ instanceId }) => instanceId, ...picks);
-+
-+  it("changes only a thread that shows another provider", () => {
-+    expect(step(codexModel, null)).toEqual({ type: "pick" });
-+    expect(step(claudeModel, null)).toEqual({ type: "none" });
-+    expect(step(codexModel, claudeModel)).toEqual({ type: "none" });
++describe("sameSelection", () => {
++  const pick = (model: string, options?: ModelSelection["options"]): ModelSelection => ({
++    instanceId: ProviderInstanceId.make("claudeAgent"),
++    model,
++    ...(options ? { options } : {}),
 +  });
++  const effort = { id: "effort", value: "medium" };
++  const thinking = { id: "thinking", value: true };
 +
-+  it("returns a thread to its own model when only an unsent pick moved it away", () => {
-+    expect(step(claudeModel, codexModel)).toEqual({ type: "restore", selection: claudeModel });
++  it("tells apart models and options of one provider, whatever the option order", () => {
++    expect(sameSelection(pick("opus-new"), pick("opus-old"))).toBe(false);
++    expect(sameSelection(pick("opus", [effort]), pick("opus"))).toBe(false);
++    expect(sameSelection(pick("opus", [effort, thinking]), pick("opus", [thinking, effort]))).toBe(
++      true,
++    );
 +  });
 +});
 diff --git a/apps/web/src/components/chat/switchProvider.logic.ts b/apps/web/src/components/chat/switchProvider.logic.ts
 new file mode 100644
-index 0000000000..96622ab29a
+index 00000000000..7b045b6adbc
 --- /dev/null
 +++ b/apps/web/src/components/chat/switchProvider.logic.ts
-@@ -0,0 +1,62 @@
+@@ -0,0 +1,55 @@
 +import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 +import { effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
 +import type {
@@ -1100,31 +1100,24 @@ index 0000000000..96622ab29a
 +  return enabled.find(({ usageLimits }) => usageLimits?.windows.length) ?? enabled[0];
 +}
 +
-+export type SwitchStep =
-+  /** Already on the provider. */
-+  | { readonly type: "none" }
-+  /** The thread itself runs on the provider, so dropping an unsent pick is enough. */
-+  | { readonly type: "restore"; readonly selection: ModelSelection }
-+  | { readonly type: "pick" };
-+
-+/** What brings one thread to `driver`, given its own model and the composer's unsent pick. */
-+export function switchStep(
-+  driver: ProviderDriverKind,
-+  driverOf: (selection: ModelSelection) => string | undefined,
-+  own: ModelSelection | null,
-+  picked: ModelSelection | null,
-+): SwitchStep {
-+  const shown = picked ?? own;
-+  if (shown && driverOf(shown) === driver) return { type: "none" };
-+  if (own && driverOf(own) === driver) return { type: "restore", selection: own };
-+  return { type: "pick" };
++/** Whether two picks run the same way: account, model and options, in any order. */
++export function sameSelection(a: ModelSelection, b: ModelSelection): boolean {
++  const key = ({ instanceId, model, options }: ModelSelection) =>
++    JSON.stringify([
++      instanceId,
++      model,
++      (options ?? [])
++        .map(({ id, value }) => [id, value])
++        .toSorted(([x], [y]) => (x! < y! ? -1 : 1)),
++    ]);
++  return key(a) === key(b);
 +}
 diff --git a/apps/web/src/components/chat/useSwitchProvider.ts b/apps/web/src/components/chat/useSwitchProvider.ts
 new file mode 100644
-index 0000000000..68cf4b8f1c
+index 00000000000..448b08bd973
 --- /dev/null
 +++ b/apps/web/src/components/chat/useSwitchProvider.ts
-@@ -0,0 +1,335 @@
+@@ -0,0 +1,329 @@
 +import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 +import { isReasoningSelect } from "@t3tools/client-runtime/model-traits";
 +import {
@@ -1159,13 +1152,13 @@ index 0000000000..68cf4b8f1c
 +import { serverEnvironment } from "../../state/server";
 +import { stackedThreadToast, toastManager } from "../ui/toast";
 +import { readProviderLocks } from "./providerLocks";
-+import { activeThreads, switchStep, switchTarget } from "./switchProvider.logic";
++import { activeThreads, sameSelection, switchTarget } from "./switchProvider.logic";
 +
 +const NO_PROVIDERS: ReadonlyArray<ServerProvider> = [];
 +const UNDO_MS = 10_000;
 +
 +/** Preferred model slug when switching to a provider via the usage rows, if available. */
-+const PREFERRED_MODEL_BY_DRIVER: Readonly<Partial<Record<ProviderDriverKind, string>>> = {
++const PREFERRED_MODEL_BY_DRIVER: Readonly<Record<string, string>> = {
 +  claudeAgent: "claude-opus-5-5",
 +  codex: "gpt-6.2-sol",
 +};
@@ -1252,8 +1245,9 @@ index 0000000000..68cf4b8f1c
 +}
 +
 +/**
-+ * Selects a provider in the composer of every unlocked active thread and new chat. Like a pick in
-+ * the model picker, it applies from each thread's next message, so running work is not interrupted.
++ * Selects a provider and its model in the composer of every unlocked active thread and new chat.
++ * Like a pick in the model picker, it applies from each thread's next message, so running work is
++ * not interrupted.
 + */
 +export function useSwitchProvider(
 +  openThreadId: ThreadId | null,
@@ -1294,21 +1288,14 @@ index 0000000000..68cf4b8f1c
 +          ? (before.modelSelectionByProvider[before.activeProvider] ?? null)
 +          : null;
 +      const providers = readProviders(environmentId);
-+      const step = switchStep(
-+        driver,
-+        ({ instanceId }) => providers.find((entry) => entry.instanceId === instanceId)?.driver,
-+        own,
-+        picked,
-+      );
-+      if (step.type === "none") return "none";
-+      const provider = switchTarget(providers, driver);
-+      const selection =
-+        step.type === "restore"
-+          ? step.selection
-+          : provider
-+            ? modelFor(environmentId, providers, provider)
-+            : null;
++      const shown = picked ?? own;
++      const current = providers.find((entry) => entry.instanceId === shown?.instanceId);
++      // A thread already on the provider keeps its account and only takes the model.
++      const provider =
++        current?.driver === driver && current.enabled ? current : switchTarget(providers, driver);
++      const selection = provider ? modelFor(environmentId, providers, provider) : null;
 +      if (!selection) return "unavailable";
++      if (shown && sameSelection(shown, selection)) return "none";
 +      store.setModelSelection(target, selection, { explicit: true, replaceOptions: true });
 +      changed.set(key, { before, after: useComposerDraftStore.getState().draftsByThreadKey[key] });
 +      return "switched";
@@ -1461,7 +1448,7 @@ index 0000000000..68cf4b8f1c
 +  };
 +}
 diff --git a/apps/web/src/components/sidebar/SidebarThreadHeader.tsx b/apps/web/src/components/sidebar/SidebarThreadHeader.tsx
-index 675cef461b..03c94b72ae 100644
+index 675cef461b3..03c94b72aed 100644
 --- a/apps/web/src/components/sidebar/SidebarThreadHeader.tsx
 +++ b/apps/web/src/components/sidebar/SidebarThreadHeader.tsx
 @@ -9,6 +9,7 @@ import {
