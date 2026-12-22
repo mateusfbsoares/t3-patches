@@ -1,6 +1,6 @@
 # Response Usage
 
-Shows what each plan has left right now under the newest response and in a new chat, and marks turns that used a lot of it.
+Shows what each plan has left right now under the newest response and in a new chat, and marks turns that used a lot of it. Click a provider there to move every active thread to it.
 
 ```text
   Codex        100%                88% 4d 2h     2🎟 (9d 4h)
@@ -19,6 +19,18 @@ A new chat shows the same rows between the headline and the message box, before 
 ```
 
 A model without reasoning levels shows none, and a very short window hides the rows.
+
+## Switch every thread at once
+
+Click a provider's row, under the newest response or in a new chat, and every active thread moves to that provider, except the locked ones. A notice says how many switched and offers **Undo** for ten seconds.
+
+- The switch is the same as picking a model in each thread by hand: it applies from that thread's next message, so nothing that is running stops. Until then, the arrow under a response still marks who answered it.
+- Each thread gets the model you last used on that provider, or its default one.
+- Active means not settled, snoozed or archived. The open thread always counts, and so do chats you have not sent yet. A new chat with several models selected is left alone.
+- To keep a thread where it is, click the lock to the left of the model in the message box. Its model picker then offers only that provider's models, and its usage rows show a lock beside the provider's logo. Click either lock to unlock.
+- Locks are stored in this app, so other devices do not see them.
+
+## How the numbers work
 
 - **Tokens** are only in the hover. To list input (↑) and output (↓) in the rows too, set `SHOW_TOKENS` to `true` in `runUsage.logic.ts`; `NOTABLE_CHANGE` there is the 10%. They come from the per-turn totals T3 Code already stores, so with the switch on, past responses show them too. Input counts every model call in the turn, and each call resends the conversation. Most of it is usually cached.
 - **Plan limits** are not stored per turn. The patch reads the provider's limits when a run settles, and when one starts if the last reading no longer holds. It keeps both readings in this app's local storage for the latest 1,500 runs. Responses from before the patch, or from while the app was closed, have only tokens.
