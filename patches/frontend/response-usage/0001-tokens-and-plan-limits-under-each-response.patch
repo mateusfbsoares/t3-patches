@@ -105,13 +105,20 @@ index 00000000..bf245786
 +}
 diff --git a/apps/web/src/components/chat/RunUsageLine.tsx b/apps/web/src/components/chat/RunUsageLine.tsx
 new file mode 100644
-index 00000000..8c238a23
+index 00000000..5d28a61c
 --- /dev/null
 +++ b/apps/web/src/components/chat/RunUsageLine.tsx
-@@ -0,0 +1,126 @@
+@@ -0,0 +1,172 @@
 +import type { RunId } from "@t3tools/contracts";
 +import { useGT } from "gt-react";
-+import { use } from "react";
++import {
++  ArrowDownIcon,
++  ArrowUpIcon,
++  CalendarDaysIcon,
++  ClockIcon,
++  type LucideIcon,
++} from "lucide-react";
++import { use, type ReactNode } from "react";
 +
 +import { useFormattingLocale } from "../../i18n/I18nProvider";
 +import { formatContextWindowTokens } from "../../lib/contextWindow";
@@ -148,24 +155,28 @@ index 00000000..8c238a23
 +  const percent = (value: number) => formatRunPercent(value, locale);
 +  const atLeast = tokens?.partial ? "≥" : "";
 +  const shared = readings?.shared === true;
-+  const parts = [
-+    ...(tokens
-+      ? [gt`${atLeast + short(tokens.input)} in`, gt`${atLeast + short(tokens.output)} out`]
-+      : []),
-+    ...limits.map(({ id, kind, label, change, used, group }) => {
-+      // A model's own weekly limit is not part of the total, so only the first of a kind shows it.
-+      const total =
-+        kind !== undefined && limits.find((limit) => limit.kind === kind)?.id === id
-+          ? sumLeft(readings?.left, kind)
-+          : null;
-+      const left = total
-+        ? gt`${percent(total.left)} of ${percent(total.of)} left`
-+        : gt`${percent(100 - used)} left`;
-+      return change === null
-+        ? `${label} ${left}`
-+        : `${label} ${formatRunChange({ change, used, shared, ...(group === undefined ? {} : { group }) }, locale)} (${left})`;
-+    }),
-+  ];
++  const rows = limits.map(({ id, kind: stored, label, change, used, group }) => {
++    // Runs stored before the combined total have no kind.
++    const kind = stored ?? (/session/i.test(label) ? "session" : "weekly");
++    // A model's own weekly limit is not part of the total, so only the first of a kind shows it.
++    const first = limits.find((limit) => limit.kind === stored)?.id === id;
++    const total = stored !== undefined && first ? sumLeft(readings?.left, kind) : null;
++    return {
++      id,
++      kind,
++      label,
++      inLine: stored === undefined || first,
++      left: total?.left ?? 100 - used,
++      of: total?.of ?? 100,
++      change:
++        change === null
++          ? null
++          : formatRunChange(
++              { change, used, shared, ...(group === undefined ? {} : { group }) },
++              locale,
++            ),
++    };
++  });
 +  const kinds = [
 +    { kind: "session", label: gt`Session` },
 +    { kind: "weekly", label: gt`Weekly` },
@@ -183,18 +194,17 @@ index 00000000..8c238a23
 +          ...(tokens.partial ? [gt`The provider reported only part of this turn.`] : []),
 +        ]
 +      : []),
++    ...rows.map(({ label, change, left, of }) =>
++      change === null
++        ? gt`${label}: ${percent(left)} of ${percent(of)} left`
++        : gt`${label}: ${change} this turn, ${percent(left)} of ${percent(of)} left`,
++    ),
 +    ...(readings?.left ?? []).map((provider) => {
 +      const values = kinds.flatMap(({ kind, label }) => {
 +        const value = provider[kind];
 +        return value === undefined ? [] : [`${label} ${percent(value)}`];
 +      });
 +      return gt`${provider.name} left: ${values.join(", ")}`;
-+    }),
-+    ...kinds.flatMap(({ kind, label }) => {
-+      const total = sumLeft(readings?.left, kind);
-+      return total
-+        ? [gt`${label} used in total: ${percent(total.of - total.left)} of ${percent(total.of)}`]
-+        : [];
 +    }),
 +    ...(limits.length > 0
 +      ? split
@@ -220,7 +230,7 @@ index 00000000..8c238a23
 +      render={
 +        <p
 +          data-run-usage=""
-+          className="mt-1 w-fit max-w-full text-muted-foreground text-xs tabular-nums"
++          className="mt-1 flex w-fit max-w-full flex-wrap items-center gap-x-3 text-muted-foreground text-xs tabular-nums"
 +        />
 +      }
 +      label={
@@ -231,8 +241,44 @@ index 00000000..8c238a23
 +        </span>
 +      }
 +    >
-+      {parts.join(" · ")}
++      {tokens ? (
++        <>
++          <Figure icon={ArrowUpIcon} label={gt`Input tokens`}>
++            {atLeast + short(tokens.input)}
++          </Figure>
++          <Figure icon={ArrowDownIcon} label={gt`Output tokens`}>
++            {atLeast + short(tokens.output)}
++          </Figure>
++        </>
++      ) : null}
++      {rows
++        .filter(({ inLine }) => inLine)
++        .map(({ id, kind, label, change, left }) => (
++          <Figure key={id} icon={kind === "session" ? ClockIcon : CalendarDaysIcon} label={label}>
++            {change === null ? null : <span className="text-foreground">{change}</span>}
++            <span>{percent(Math.round(left))}</span>
++          </Figure>
++        ))}
 +    </SharedTooltipTrigger>
++  );
++}
++
++/** A number told apart by its icon; the label is for screen readers. */
++function Figure({
++  icon: Icon,
++  label,
++  children,
++}: {
++  readonly icon: LucideIcon;
++  readonly label: string;
++  readonly children: ReactNode;
++}) {
++  return (
++    <span className="inline-flex items-center gap-1">
++      <Icon aria-hidden className="size-3 shrink-0 opacity-70" />
++      <span className="sr-only">{label}</span>
++      {children}
++    </span>
 +  );
 +}
 diff --git a/apps/web/src/components/chat/TimelineAssistantRows.tsx b/apps/web/src/components/chat/TimelineAssistantRows.tsx
