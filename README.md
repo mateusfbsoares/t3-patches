@@ -11,6 +11,7 @@ Unofficial patches for the T3 Code desktop app. This project is independent of T
 | [Exact Scroll Position](patches/frontend/exact-scroll-position) | Reopens threads exactly where you left them after a reload or restart, and stops replaying a quote when you come back to its thread. |
 | [Last Turn Button](patches/frontend/last-turn-button) | The up arrow above the minimap pins your latest prompt, then steps back one prompt per click. Requires Anchor Prompt on Reply. |
 | [Panel Focus Shortcuts](patches/frontend/panel-focus-shortcuts) | Jump to the main chat (Ctrl+Shift+H) or side panel (Ctrl+Shift+L), and cycle right-panel tabs with Ctrl+Tab. |
+| [Persistent Navigation History](patches/frontend/persistent-navigation-history) | Keep up to 15 thread visits and resume Back and Forward where you left off after a restart. |
 | [Quiet Details](patches/frontend/quiet-details) | Start new threads with details closed. Keep typing in the composer when opening details. |
 | [Quote File Previews](patches/frontend/quote-file-previews) | Quote selected text from rendered sidebar previews, including page numbers for PDFs. |
 | [Read From Here Shortcut](patches/frontend/read-from-here-shortcut) | Press Ctrl+Shift+R to read a reply aloud from the selection, or from the word closest to the mouse. Esc stops, and F5 reloads the app instead. |

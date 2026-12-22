@@ -1,0 +1,222 @@
+diff --git a/apps/web/src/appInit.tsx b/apps/web/src/appInit.tsx
+index 338906cc880..0b6f3f21b7a 100644
+--- a/apps/web/src/appInit.tsx
++++ b/apps/web/src/appInit.tsx
+@@ -58,6 +58,7 @@ import {
+   syncDocumentWindowControlsOverlayClass,
+ } from "./lib/windowControlsOverlay";
+ import { startProviderAuthDelivery } from "./providerAuthDelivery";
++import { startDesktopNavigationPersistence } from "./desktopNavigationPersistence";
+ import { getRouter, type AppRouter } from "./router";
+ import { useThreadPopoutStore } from "./threadPopoutStore";
+ import { appAtomRegistry } from "./rpc/atomRegistry";
+@@ -278,9 +279,10 @@ function startThreadOverlayRetention(router: AppRouter): void {
+  * Starts every app-lifetime service once, before the first render, and returns the router.
+  * They run for the life of the page, so their disposers are dropped here.
+  */
+-export function startAppServices(): AppRouter {
++export async function startAppServices(): Promise<AppRouter> {
+   // Ahead of the history: the provider auth code must leave the address before anything reads it.
+   startProviderAuthDelivery();
++  if (isElectron) await startDesktopNavigationPersistence();
+ 
+   // Electron loads the app from a file-backed shell, so hash history avoids path resolution issues.
+   const router = getRouter(isElectron ? createHashHistory() : createBrowserHistory());
+diff --git a/apps/web/src/desktopNavigationPersistence.ts b/apps/web/src/desktopNavigationPersistence.ts
+new file mode 100644
+index 00000000000..15fa1bd7921
+--- /dev/null
++++ b/apps/web/src/desktopNavigationPersistence.ts
+@@ -0,0 +1,99 @@
++const STORAGE_KEY = "t3code:desktop-thread-navigation:v1";
++const ENTRY_LIMIT = 15;
++
++interface SavedNavigation {
++  readonly paths: string[];
++  readonly index: number;
++}
++
++function isThreadPath(path: unknown): path is string {
++  return (
++    typeof path === "string" &&
++    /^(?:\/[^/?#]+\/[^/?#]+|\/linked\/[^/?#]+\/[^/?#]+\/[^/?#]+)\/?$/.test(path) &&
++    !/^\/(?:settings|projects)\//.test(path)
++  );
++}
++
++function readSavedNavigation(): SavedNavigation | null {
++  try {
++    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "null");
++    if (
++      Array.isArray(saved?.paths) &&
++      saved.paths.length <= ENTRY_LIMIT &&
++      saved.paths.every(isThreadPath) &&
++      Number.isInteger(saved.index) &&
++      saved.index >= 0 &&
++      saved.index < saved.paths.length
++    ) {
++      return { paths: saved.paths, index: saved.index };
++    }
++  } catch {
++    // Storage may be unavailable or contain an invalid record.
++  }
++  return null;
++}
++
++function saveNavigation(): void {
++  const current = window.navigation.currentEntry;
++  if (!current) return;
++
++  const paths: string[] = [];
++  let index = -1;
++  for (const entry of window.navigation.entries()) {
++    // Only keep main-window thread paths. Search parameters and citation anchors are transient.
++    const path = entry.url?.split("#", 3)[1]?.split("?", 1)[0];
++    if (isThreadPath(path) && paths.at(-1) !== path) paths.push(path);
++    if (entry.index <= current.index) index = paths.length - 1;
++  }
++  if (index < 0) return;
++
++  const start = Math.max(
++    0,
++    Math.min(index - Math.floor(ENTRY_LIMIT / 2), paths.length - ENTRY_LIMIT),
++  );
++  const saved: SavedNavigation = {
++    paths: paths.slice(start, start + ENTRY_LIMIT),
++    index: index - start,
++  };
++  try {
++    localStorage.setItem(STORAGE_KEY, JSON.stringify(saved));
++  } catch {
++    // Navigation still works when storage is unavailable.
++  }
++}
++
++/** Seed native entries before TanStack Router reads the desktop URL and history index. */
++export async function startDesktopNavigationPersistence(): Promise<void> {
++  const navigation = window.navigation;
++  if (
++    !navigation ||
++    window.location.pathname !== "/" ||
++    window.location.search ||
++    /^#\/threads\//.test(window.location.hash)
++  ) {
++    return;
++  }
++
++  const initialEntry = navigation.currentEntry;
++  if (initialEntry && !window.location.hash && navigation.entries().length === 1) {
++    const saved = readSavedNavigation();
++    if (saved) {
++      try {
++        saved.paths.forEach((path, index) => {
++          const key = `restored-${initialEntry.key}-${index}`;
++          const state = { __TSR_index: index, __TSR_key: key, key };
++          if (index === 0) window.history.replaceState(state, "", `#${path}`);
++          else window.history.pushState(state, "", `#${path}`);
++        });
++        const destination = navigation.entries()[saved.index];
++        if (destination && destination.key !== navigation.currentEntry?.key) {
++          const { committed, finished } = navigation.traverseTo(destination.key);
++          await Promise.all([committed, finished]);
++        }
++      } catch {
++        // A failed restore leaves the native history available.
++      }
++    }
++  }
++  navigation.addEventListener("currententrychange", saveNavigation);
++}
+diff --git a/apps/web/src/main.tsx b/apps/web/src/main.tsx
+index 21a4ca668d9..f61f670ce1f 100644
+--- a/apps/web/src/main.tsx
++++ b/apps/web/src/main.tsx
+@@ -16,49 +16,49 @@ import { chunkLoadState } from "./lib/chunkReloadGuard";
+ const stopTrackingKeyboardLayout = trackKeyboardLayout();
+ import.meta.hot?.dispose(stopTrackingKeyboardLayout);
+ 
+-const router = startAppServices();
+-
+ const cloudConfig = resolveCloudPublicConfig();
+ const { clerkPublishableKey } = cloudConfig;
+ 
+-const app = <AppRoot router={router} />;
++export const startup = Promise.resolve(startAppServices()).then((router) => {
++  const app = <AppRoot router={router} />;
+ 
+-// Split by runtime to keep Clerk out of local startup and clerk-js out of browser builds.
+-const managedAuthShellModule = hasCloudPublicConfig(cloudConfig)
+-  ? isElectron
+-    ? import("./components/clerk/ElectronManagedAuthShell")
+-    : import("./components/clerk/BrowserManagedAuthShell")
+-  : null;
++  // Split by runtime to keep Clerk out of local startup and clerk-js out of browser builds.
++  const managedAuthShellModule = hasCloudPublicConfig(cloudConfig)
++    ? isElectron
++      ? import("./components/clerk/ElectronManagedAuthShell")
++      : import("./components/clerk/BrowserManagedAuthShell")
++    : null;
+ 
+-const initialRouteLoad = router.load();
+-if (isElectron) {
+-  // Preload the /_chat route chunk while Electron's root auth check waits on the local server.
+-  const chatRoute = router.routesById["/_chat"];
+-  const { matchedRoutes } = router.getMatchedRoutes(router.state.location.pathname);
+-  if (matchedRoutes.includes(chatRoute)) {
+-    void router.loadRouteChunk(chatRoute)?.catch(() => undefined);
++  const initialRouteLoad = router.load();
++  if (isElectron) {
++    // Preload the /_chat route chunk while Electron's root auth check waits on the local server.
++    const chatRoute = router.routesById["/_chat"];
++    const { matchedRoutes } = router.getMatchedRoutes(router.state.location.pathname);
++    if (matchedRoutes.includes(chatRoute)) {
++      void router.loadRouteChunk(chatRoute)?.catch(() => undefined);
++    }
+   }
+-}
+ 
+-export const startup = Promise.all([
+-  managedAuthShellModule?.then((module) => module.default) ?? null,
+-  // Chained so settings have usually hydrated; English resolves without a chunk load.
+-  initialRouteLoad.then(whenLocaleReady),
+-])
+-  .then(([ManagedAuthShell]) => {
+-    // Route chunk failures resolve router.load() and surface later through the error boundary.
+-    if (chunkLoadState.reloadScheduled) return;
+-    ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
+-      <React.StrictMode>
+-        {ManagedAuthShell && clerkPublishableKey ? (
+-          <ManagedAuthShell publishableKey={clerkPublishableKey}>{app}</ManagedAuthShell>
+-        ) : (
+-          app
+-        )}
+-      </React.StrictMode>,
+-    );
+-  })
+-  .catch((error: unknown) => {
+-    if (chunkLoadState.reloadScheduled) return;
+-    throw error;
+-  });
++  return Promise.all([
++    managedAuthShellModule?.then((module) => module.default) ?? null,
++    // Chained so settings have usually hydrated; English resolves without a chunk load.
++    initialRouteLoad.then(whenLocaleReady),
++  ])
++    .then(([ManagedAuthShell]) => {
++      // Route chunk failures resolve router.load() and surface later through the error boundary.
++      if (chunkLoadState.reloadScheduled) return;
++      ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
++        <React.StrictMode>
++          {ManagedAuthShell && clerkPublishableKey ? (
++            <ManagedAuthShell publishableKey={clerkPublishableKey}>{app}</ManagedAuthShell>
++          ) : (
++            app
++          )}
++        </React.StrictMode>,
++      );
++    })
++    .catch((error: unknown) => {
++      if (chunkLoadState.reloadScheduled) return;
++      throw error;
++    });
++});
