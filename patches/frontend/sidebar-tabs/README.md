@@ -7,8 +7,9 @@ Search                            ≡  ✎
 [Inbox 12]  Working 3  Snoozed 2  Settled 120
 ```
 
-- **Hover a tab** to see its first ten threads without switching to it. Click one to open it. The tab already open has no preview, since its threads are listed below.
-- **Counts are live** and always show. Working is always written out, in blue with its count. It counts running threads and threads waiting on a subagent, a background task or a watched pull request, across the projects the sidebar is showing.
+- **Hover a tab** to see its first ten threads without switching to it, in a popup wide enough to show full titles. Click one to open it. The tab already open has no preview, since its threads are listed below.
+- **Counts are live** and always show. **Working** shows the working icon and turns blue while one or more threads are running, and counts running threads plus threads waiting on a subagent, a background task or a watched pull request, across the projects the sidebar is showing.
+- **Snoozed** shows the snooze clock icon; **Snoozed** and **Settled** are fainter when inactive.
 - **Inbox** holds unsent drafts, pinned threads and active threads. **Working** also lists pinned and grouped threads that are running. They keep their place in the inbox too, so the two counts can overlap.
 - The open thread shows only in its own tab. When you send a message, an unpinned, ungrouped thread moves from Inbox to Working and comes back when it finishes.
 - **Search** still covers every tab, and hides the tabs while you type.

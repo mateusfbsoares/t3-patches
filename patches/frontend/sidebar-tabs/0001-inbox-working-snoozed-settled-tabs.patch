@@ -1,9 +1,9 @@
 diff --git a/apps/web/src/components/Sidebar.tabs.browser.test.tsx b/apps/web/src/components/Sidebar.tabs.browser.test.tsx
 new file mode 100644
-index 00000000..561c67f3
+index 0000000000..814f79b802
 --- /dev/null
 +++ b/apps/web/src/components/Sidebar.tabs.browser.test.tsx
-@@ -0,0 +1,165 @@
+@@ -0,0 +1,170 @@
 +// oxlint-disable t3code/no-mock-soup-in-tests -- Drives the whole sidebar, like Sidebar.browser.test.tsx.
 +import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 +import { EnvironmentId, ProjectId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
@@ -117,9 +117,14 @@ index 00000000..561c67f3
 +  await expect.poll(shown).toEqual(["Old"]);
 +
 +  await tab("Working 2").click();
++  await expect.element(tab("Working 2")).toHaveClass("text-info-foreground");
++  expect(tab("Working 2").element().querySelector("svg")).not.toBeNull();
++  expect(tab("Snoozed 1").element().querySelector("svg")).not.toBeNull();
 +  vi.mocked(useQuietThreadShells).mockReturnValue([threads[0]!, threads[3]!, settled]);
 +  await screen.rerender(ui(304));
 +  await expect.element(tab("Working 0")).toBeInTheDocument();
++  await expect.element(tab("Working 0")).not.toHaveClass("text-info-foreground");
++  expect(tab("Working 0").element().querySelector("svg")).toBeNull();
 +  await expect.element(screen.getByText("No threads are working")).toBeVisible();
 +});
 +
@@ -170,7 +175,7 @@ index 00000000..561c67f3
 +  }
 +});
 diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
-index 17d771e7..b874e74b 100644
+index 17d771e777..b874e74b01 100644
 --- a/apps/web/src/components/Sidebar.tsx
 +++ b/apps/web/src/components/Sidebar.tsx
 @@ -13,7 +13,6 @@ import { requestCustomSnooze } from "./customSnoozeDialogStore";
@@ -688,7 +693,7 @@ index 17d771e7..b874e74b 100644
                          onClick={() => {
                            if (olderSettledShelf.loading) return;
 diff --git a/apps/web/src/components/sidebar/SidebarThreadGroup.tsx b/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
-index 2d8e2534..cbc125ec 100644
+index 2d8e253434..cbc125ecc2 100644
 --- a/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
 +++ b/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
 @@ -383,9 +383,6 @@ export function SidebarThreadGroup(props: {
@@ -703,10 +708,10 @@ index 2d8e2534..cbc125ec 100644
          className={cn(
 diff --git a/apps/web/src/components/sidebar/SidebarThreadTabs.tsx b/apps/web/src/components/sidebar/SidebarThreadTabs.tsx
 new file mode 100644
-index 00000000..eedd5e28
+index 0000000000..a182949c12
 --- /dev/null
 +++ b/apps/web/src/components/sidebar/SidebarThreadTabs.tsx
-@@ -0,0 +1,182 @@
+@@ -0,0 +1,195 @@
 +import { Tabs } from "@base-ui/react/tabs";
 +import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 +import { resolveThreadListRowStatus } from "@t3tools/client-runtime/state/thread-status";
@@ -756,34 +761,40 @@ index 00000000..eedd5e28
 +      Icon: InboxIcon,
 +      iconClass: "hidden @max-3xs:block",
 +      labelClass: "@max-3xs:hidden",
++      faint: false,
 +    },
 +    {
 +      value: "working",
 +      label: gt({ context: "sidebar section" })`Working`,
 +      Icon: CircleDashedIcon,
-+      iconClass: "hidden",
++      iconClass: "-translate-y-[0.5px] @max-[13.5rem]:hidden",
 +      labelClass: "",
++      faint: false,
 +    },
 +    {
 +      value: "snoozed",
 +      label: gt({ context: "sidebar section" })`Snoozed`,
 +      Icon: ClockIcon,
-+      iconClass: "hidden @max-2xs:block",
-+      labelClass: "@max-2xs:hidden",
++      iconClass: "",
++      labelClass: "@max-[19rem]:hidden",
++      faint: true,
 +    },
 +    {
 +      value: "settled",
 +      label: gt({ context: "sidebar section" })`Settled`,
 +      Icon: CircleCheckIcon,
-+      iconClass: "hidden @max-xs:block",
-+      labelClass: "@max-xs:hidden",
++      iconClass: "hidden @max-[21rem]:block",
++      labelClass: "@max-[21rem]:hidden",
++      faint: true,
 +    },
 +  ] as const;
 +  return (
 +    <Tabs.Root className="@container mt-2" value={tab}>
 +      <Tabs.List aria-label={gt`Threads`} className="flex items-center justify-between">
-+        {entries.map(({ value, label, Icon, iconClass, labelClass }) => {
++        {entries.map(({ value, label, Icon, iconClass, labelClass, faint }) => {
 +          const { count, threads } = tabs[value];
++          const isWorkingActive = value === "working" && count > 0;
++          const showIcon = value !== "working" || isWorkingActive;
 +          // The open tab's threads are already listed right below.
 +          const canPreview = value !== tab && threads.length > 0;
 +          return (
@@ -809,17 +820,24 @@ index 00000000..eedd5e28
 +                      "flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-md px-1.5 text-xs font-medium outline-hidden ring-ring focus-visible:ring-2 focus-visible:ring-inset @max-3xs:gap-0.5 @max-3xs:px-1",
 +                      value === tab
 +                        ? "bg-sidebar-row-active text-sidebar-foreground"
-+                        : "text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground",
-+                      value === "working" && "text-info-foreground hover:text-info-foreground",
++                        : faint
++                          ? "text-sidebar-muted-foreground/60 hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
++                          : "text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground",
++                      isWorkingActive && "text-info-foreground hover:text-info-foreground",
 +                    )}
 +                  />
 +                }
 +              >
-+                <Icon aria-hidden className={cn("size-3.5", iconClass)} />
++                {showIcon ? (
++                  <Icon aria-hidden className={cn("size-3.5 shrink-0", iconClass)} />
++                ) : null}
 +                <span className={labelClass}>{label}</span>
 +                <span className="tabular-nums">{count}</span>
 +              </PreviewCardTrigger>
-+              <PreviewCardPopup side="bottom" className="w-72">
++              <PreviewCardPopup
++                side="bottom"
++                className="w-max min-w-72 max-w-[min(42rem,calc(100vw-2rem))]"
++              >
 +                <div className="p-1">
 +                  <p className="px-2 py-1 text-xs font-medium text-muted-foreground">
 +                    {label} <span className="tabular-nums">{count}</span>
@@ -873,7 +891,7 @@ index 00000000..eedd5e28
 +    <button
 +      type="button"
 +      onClick={onOpen}
-+      className="flex h-7 w-full cursor-pointer items-center gap-2 rounded-md px-2 text-left text-xs outline-hidden ring-ring hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset"
++      className="flex h-7 w-full cursor-pointer items-center gap-3 rounded-md px-2 text-left text-xs outline-hidden ring-ring hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset"
 +    >
 +      {status ? (
 +        <span role="img" aria-label={status.label} className={status.className}>
@@ -884,7 +902,7 @@ index 00000000..eedd5e28
 +        {thread.title}
 +      </span>
 +      {projectName ? (
-+        <span className="max-w-24 shrink-0 truncate text-muted-foreground">{projectName}</span>
++        <span className="max-w-48 shrink-0 truncate text-muted-foreground">{projectName}</span>
 +      ) : null}
 +    </button>
 +  );
