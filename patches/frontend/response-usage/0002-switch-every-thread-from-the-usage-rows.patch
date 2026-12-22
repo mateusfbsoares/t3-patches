@@ -394,25 +394,15 @@ index 1b194fc420..d91439cdb0 100644
  function Limit({ change, left, resetsIn, stale }: LimitCell) {
    const gt = useGT();
 diff --git a/apps/web/src/components/chat/RunUsageLine.tsx b/apps/web/src/components/chat/RunUsageLine.tsx
-index 96c07d3e55..6588756fef 100644
+index 96c07d3e55..e4dab9982e 100644
 --- a/apps/web/src/components/chat/RunUsageLine.tsx
 +++ b/apps/web/src/components/chat/RunUsageLine.tsx
-@@ -1,20 +1,29 @@
--import type {
--  EnvironmentId,
--  ProviderDriverKind,
--  ProviderInstanceId,
--  RunId,
--  ScopedThreadRef,
-+import {
-+  PROVIDER_DISPLAY_NAMES,
-+  type EnvironmentId,
-+  type ProviderDriverKind,
-+  type ProviderInstanceId,
-+  type RunId,
-+  type ScopedThreadRef,
-+  type ServerProvider,
-+  type ThreadId,
+@@ -4,18 +4,25 @@ import type {
+   ProviderInstanceId,
+   RunId,
+   ScopedThreadRef,
++  ServerProvider,
++  ThreadId,
  } from "@t3tools/contracts";
  import { useAtomValue } from "@effect/atom-react";
  import { formatDuration } from "@t3tools/shared/usageLimitsCopy";
@@ -430,11 +420,12 @@ index 96c07d3e55..6588756fef 100644
 +import { useQuietThreadProjection, useQuietThreadShell } from "../../state/entities";
 +import { usePrimaryEnvironmentId } from "../../state/environments";
  import { serverEnvironment } from "../../state/server";
+-import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 +import { resolveActiveThreadRouteRef } from "../../threadRoutes";
- import { SharedTooltipTrigger } from "../ui/shared-tooltip";
  import { usableResets, useKnownResets, type KnownResets } from "./resetCredits";
  import {
-@@ -30,8 +39,10 @@ import {
+   formatRunChange,
+@@ -30,8 +37,10 @@ import {
    splitLimitChanges,
    type ProviderRow,
  } from "./runUsage.logic";
@@ -445,10 +436,53 @@ index 96c07d3e55..6588756fef 100644
  import { TimelineRowCtx } from "./timelineRowContext";
  
  /**
-@@ -98,14 +109,32 @@ function usePlanText(now: number) {
-   return { leftDetails, resetDetail, cell, resetFigure };
+@@ -44,37 +53,13 @@ export function RunUsageLine({ runId }: { readonly runId: RunId | null }) {
+   return <RunUsage threadRef={threadRef} runId={runId} />;
  }
  
+-/** How the rows and their hover write what a provider has left. */
++/** How the rows write what a provider has left. */
+ function usePlanText(now: number) {
+-  const gt = useGT();
+   const m = useMessages();
+   const locale = useFormattingLocale();
+   const percent = (value: number) => formatRunPercent(value, locale);
+   const timeLeft = (until: string) => formatDuration(Date.parse(until) - now, m);
+-  const kinds = [
+-    { kind: "session", label: gt`Session` },
+-    { kind: "weekly", label: gt`Weekly` },
+-  ] as const;
+ 
+-  const leftDetails = (row: ProviderRow): ReadonlyArray<string> => {
+-    const values = kinds.flatMap(({ kind, label }) => {
+-      const value = row[kind];
+-      if (value === undefined) return [];
+-      const resetsAt = row[`${kind}ResetsAt`];
+-      const amount = `${label} ${percent(value)}`;
+-      return [resetsAt ? gt`${amount} (resets in ${timeLeft(resetsAt)})` : amount];
+-    });
+-    if (values.length === 0) return [];
+-    const left = gt`${row.name} left now: ${values.join(", ")}`;
+-    const age = row.checkedAt === undefined ? 0 : now - Date.parse(row.checkedAt);
+-    return [age < 60_000 ? left : gt`${left} (checked ${formatDuration(age, m)} ago)`];
+-  };
+-  const resetDetail = ({ name, count, labels, expiresAt }: KnownResets) => {
+-    const kind = labels.length > 0 ? labels.join(", ") : gt`Limit reset`;
+-    return expiresAt
+-      ? gt`${name}: ${kind} × ${count}, expires in ${timeLeft(expiresAt)}`
+-      : gt`${name}: ${kind} × ${count}`;
+-  };
+   const cell = (row: ProviderRow, kind: "session" | "weekly", change: string | null) => {
+     const value = row[kind];
+     const resetsAt = row[`${kind}ResetsAt`];
+@@ -95,17 +80,35 @@ function usePlanText(now: number) {
+       }
+     );
+   };
+-  return { leftDetails, resetDetail, cell, resetFigure };
++  return { cell, resetFigure };
++}
++
 +/** The global default provider for new chats and unlocked threads. */
 +function useDefaultDriver(
 +  environmentId: EnvironmentId,
@@ -463,8 +497,8 @@ index 96c07d3e55..6588756fef 100644
 +  if (!instanceId) return null;
 +  const provider = providers?.find((entry) => entry.instanceId === instanceId);
 +  return provider?.driver ?? null;
-+}
-+
+ }
+ 
  /** What each provider's plan has left before a new chat starts, marking the selected one. */
  export function NewChatUsage({
 +  threadId,
@@ -478,7 +512,7 @@ index 96c07d3e55..6588756fef 100644
    readonly environmentId: EnvironmentId;
    readonly instanceId: ProviderInstanceId;
    readonly driver: ProviderDriverKind;
-@@ -114,6 +143,7 @@ export function NewChatUsage({
+@@ -114,6 +117,7 @@ export function NewChatUsage({
  }) {
    const gt = useGT();
    const providers = useAtomValue(serverEnvironment.providersValueAtom(environmentId));
@@ -486,24 +520,14 @@ index 96c07d3e55..6588756fef 100644
    const knownResets = useKnownResets(environmentId);
    const now = Date.parse(`${useNowMinute()}:00Z`);
    const text = usePlanText(now);
-@@ -127,14 +157,24 @@ export function NewChatUsage({
-     return null;
-   }
+@@ -129,12 +133,14 @@ export function NewChatUsage({
    const resets = usableResets(knownResets, now);
-+  const defaultName = defaultDriver
-+    ? (PROVIDER_DISPLAY_NAMES[defaultDriver] ?? defaultDriver)
-+    : null;
    return (
      <UsageRows
 +      threadId={threadId}
 +      environmentId={environmentId}
        ownLabel={gt`Selected for this chat`}
 -      details={[...rows.flatMap(text.leftDetails), ...resets.map(text.resetDetail)]}
-+      details={[
-+        ...rows.flatMap(text.leftDetails),
-+        ...resets.map(text.resetDetail),
-+        ...(defaultName ? [gt`Default provider: ${{ name: defaultName }}`] : []),
-+      ]}
        rows={rows.map((row) => ({
          driver: row.driver,
          name: row.name,
@@ -512,7 +536,7 @@ index 96c07d3e55..6588756fef 100644
          effort: row.own ? effort : null,
          session: text.cell(row, "session", null),
          weekly: text.cell(row, "weekly", null),
-@@ -145,30 +185,221 @@ export function NewChatUsage({
+@@ -145,27 +151,190 @@ export function NewChatUsage({
  }
  
  function UsageRows({
@@ -523,7 +547,7 @@ index 96c07d3e55..6588756fef 100644
 +  className,
    rows,
    ownLabel,
-   details,
+-  details,
  }: {
 +  /** The open thread for locking/unlocking; null on older responses or when no thread is open. */
 +  readonly threadId: ThreadId | null;
@@ -534,30 +558,22 @@ index 96c07d3e55..6588756fef 100644
 +  readonly className?: string | undefined;
    readonly rows: ReadonlyArray<RunUsageGridRow>;
    readonly ownLabel: string;
-   readonly details: ReadonlyArray<string>;
+-  readonly details: ReadonlyArray<string>;
  }) {
-+  const gt = useGT();
    return (
-     <SharedTooltipTrigger
+-    <SharedTooltipTrigger
 -      render={<div data-run-usage="" className="mt-1 w-fit max-w-full overflow-x-auto" />}
-+      render={
-+        <div
-+          data-run-usage=""
-+          className={cn("mt-1 w-fit max-w-full overflow-hidden", className)}
-+        />
-+      }
-       label={
-         <span className="flex flex-col">
-           {details.map((detail) => (
-             <span key={detail}>{detail}</span>
-           ))}
-+          {interactive ? (
-+            <span>{gt`Click a provider to use it in every active thread that is not locked.`}</span>
-+          ) : null}
-         </span>
-       }
-     >
+-      label={
+-        <span className="flex flex-col">
+-          {details.map((detail) => (
+-            <span key={detail}>{detail}</span>
+-          ))}
+-        </span>
+-      }
+-    >
 -      <RunUsageGrid rows={rows} ownLabel={ownLabel} />
+-    </SharedTooltipTrigger>
++    <div data-run-usage="" className={cn("mt-1 w-fit max-w-full overflow-hidden", className)}>
 +      {interactive ? (
 +        <SwitchableGrid
 +          threadId={threadId}
@@ -569,10 +585,10 @@ index 96c07d3e55..6588756fef 100644
 +      ) : (
 +        <RunUsageGrid rows={rows} ownLabel={ownLabel} compact={compact} />
 +      )}
-     </SharedTooltipTrigger>
-   );
- }
- 
++    </div>
++  );
++}
++
 +function SwitchableGrid({
 +  threadId,
 +  environmentId,
@@ -704,9 +720,6 @@ index 96c07d3e55..6588756fef 100644
 +    return null;
 +  }
 +  const resets = usableResets(knownResets, now);
-+  const defaultName = defaultDriver
-+    ? (PROVIDER_DISPLAY_NAMES[defaultDriver] ?? defaultDriver)
-+    : null;
 +  return (
 +    <UsageRows
 +      threadId={openThreadId}
@@ -715,11 +728,6 @@ index 96c07d3e55..6588756fef 100644
 +      compact
 +      className="mx-auto mt-1.5 px-0.5"
 +      ownLabel={gt`Selected provider`}
-+      details={[
-+        ...rows.flatMap(text.leftDetails),
-+        ...resets.map(text.resetDetail),
-+        ...(defaultName ? [gt`Default provider: ${{ name: defaultName }}`] : []),
-+      ]}
 +      rows={rows.map((row) => ({
 +        driver: row.driver,
 +        name: row.name,
@@ -730,13 +738,10 @@ index 96c07d3e55..6588756fef 100644
 +        resets: text.resetFigure(resets, row.driver),
 +      }))}
 +    />
-+  );
-+}
-+
- function RunUsage({
-   threadRef,
-   runId,
-@@ -179,7 +410,10 @@ function RunUsage({
+   );
+ }
+ 
+@@ -179,7 +348,10 @@ function RunUsage({
    const gt = useGT();
    const locale = useFormattingLocale();
    const thread = useQuietThreadProjection(threadRef);
@@ -747,7 +752,7 @@ index 96c07d3e55..6588756fef 100644
    const stored = useRunLimits();
    const knownResets = useKnownResets(threadRef.environmentId);
    const now = Date.parse(`${useNowMinute()}:00Z`);
-@@ -201,11 +435,27 @@ function RunUsage({
+@@ -201,22 +373,36 @@ function RunUsage({
        ({ completedAt, status }) => completedAt !== null && status !== "rolled_back",
      )?.id === runId;
    const resets = newest ? usableResets(knownResets, now) : [];
@@ -776,25 +781,57 @@ index 96c07d3e55..6588756fef 100644
          now,
        )
      : [{ ...own, own: true }];
-@@ -231,6 +481,8 @@ function RunUsage({
+ 
+   const short = (value: number) => formatContextWindowTokens(value, locale);
+-  const exact = (value: number) => new Intl.NumberFormat(locale).format(value);
+   const atLeast = tokens?.partial ? "≥" : "";
+   const shared = readings?.shared === true;
+   const changes = limits.map((limit) => ({
+     kind: limitKind(limit),
+-    label: limit.label,
+     notable: limit.change !== null && limit.change >= NOTABLE_CHANGE,
+     change:
+       limit.change === null
+@@ -231,56 +417,22 @@ function RunUsage({
              locale,
            ),
    }));
-+  const defaultName =
-+    newest && defaultDriver ? (PROVIDER_DISPLAY_NAMES[defaultDriver] ?? defaultDriver) : null;
-   const details = [
-     ...(tokens
-       ? [
-@@ -249,6 +501,7 @@ function RunUsage({
-     ),
-     ...rows.flatMap(text.leftDetails),
-     ...resets.map(text.resetDetail),
-+    ...(defaultName ? [gt`Default provider: ${{ name: defaultName }}`] : []),
-     ...(limits.length > 0
-       ? split
-         ? [
-@@ -269,18 +522,20 @@ function RunUsage({
-   ];
+-  const details = [
+-    ...(tokens
+-      ? [
+-          gt`Input: ${exact(tokens.input)} tokens, summed over every model call`,
+-          gt`From cache: ${exact(tokens.cachedInput)}`,
+-          gt`Written to cache: ${exact(tokens.cacheWrite)}`,
+-          gt`Output: ${exact(tokens.output)}, of which ${exact(tokens.reasoning)} reasoning`,
+-          ...(tokens.other > 0
+-            ? [gt`Subagents and compaction, included above: ${exact(tokens.other)}`]
+-            : []),
+-          ...(tokens.partial ? [gt`The provider reported only part of this turn.`] : []),
+-        ]
+-      : []),
+-    ...changes.flatMap(({ label, change }) =>
+-      change === null ? [] : [gt`${label}: ${change} this turn`],
+-    ),
+-    ...rows.flatMap(text.leftDetails),
+-    ...resets.map(text.resetDetail),
+-    ...(limits.length > 0
+-      ? split
+-        ? [
+-            gt`Other turns used this account meanwhile. Together they moved:`,
+-            ...split.map(
+-              ({ label, group }) =>
+-                `${label} ${group == null ? "?" : formatRunChange({ change: group, used: Math.round(group), shared: false }, locale)}`,
+-            ),
+-            gt`This turn's part is estimated from what its tokens cost.`,
+-          ]
+-        : [
+-            gt`Plan limits compare the account before and after this turn.`,
+-            ...(shared
+-              ? [gt`Another turn used this account meanwhile, and its part could not be separated.`]
+-              : []),
+-          ]
+-      : []),
+-  ];
  
    const gridRows = rows.map((row) => {
 +    const isRunProvider = row.driver === driver;
@@ -816,7 +853,7 @@ index 96c07d3e55..6588756fef 100644
            ? { input: atLeast + short(tokens.input), output: atLeast + short(tokens.output) }
            : undefined,
        resets: text.resetFigure(resets, row.driver),
-@@ -290,5 +545,17 @@ function RunUsage({
+@@ -290,5 +442,16 @@ function RunUsage({
    // An older response that used little of the plan has nothing to show.
    if (!gridRows.some(({ session, weekly, tokens }) => session || weekly || tokens)) return null;
  
@@ -831,7 +868,6 @@ index 96c07d3e55..6588756fef 100644
 +          ? gt`Selected for next message`
 +          : gt`Used for this response`
 +      }
-+      details={details}
 +    />
 +  );
  }
