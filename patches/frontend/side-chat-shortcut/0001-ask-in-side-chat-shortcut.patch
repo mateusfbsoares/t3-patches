@@ -204,10 +204,10 @@ index 937d91b14d..b1f4320d7b 100644
    "modelPicker.toggle": msg("Model Picker: Toggle"),
    "modelPicker.previousProvider": msg("Model Picker: Previous Provider"),
 diff --git a/apps/web/src/state/server.test.ts b/apps/web/src/state/server.test.ts
-index 54dac8d4ef..89bf75dbce 100644
+index 54dac8d4ef..28a0c0341f 100644
 --- a/apps/web/src/state/server.test.ts
 +++ b/apps/web/src/state/server.test.ts
-@@ -171,6 +171,22 @@ describe("createShortcutKeybindingsAtom", () => {
+@@ -171,6 +171,40 @@ describe("createShortcutKeybindingsAtom", () => {
      expect(harness.cmdN()).toBe("chat.newLocal");
    });
  
@@ -227,18 +227,36 @@ index 54dac8d4ef..89bf75dbce 100644
 +    ).toBe("chat.askInSideChat");
 +  });
 +
++  it("gives Ctrl+Shift+S to side chats only once Settle uses another key", () => {
++    const withSettle = (key: string) =>
++      resolveShortcutCommand(
++        { key: "s", metaKey: false, ctrlKey: true, shiftKey: true, altKey: false },
++        makeHarness({
++          primaryEnvironmentId: PRIMARY,
++          primaryConfig: config(
++            DEFAULT_KEYBINDINGS.filter((rule) => rule.command !== "chat.askInSideChat").map(
++              (rule) => (rule.command === "thread.settle" ? { ...rule, key } : rule),
++            ),
++          ),
++        }).keybindings(),
++        { platform: "Linux" },
++      );
++    expect(withSettle("mod+shift+s")).toBe("thread.settle");
++    expect(withSettle("mod+shift+backspace")).toBe("chat.askInSideChat");
++  });
++
    it("produces identical shortcuts for overrides-only defaults, custom bindings, and unbinds", () => {
      const emptyOverrides = makeHarness({
        primaryEnvironmentId: PRIMARY,
 diff --git a/docs/user/keybindings.md b/docs/user/keybindings.md
-index fd9aaeed17..94aec9df31 100644
+index fd9aaeed17..e261f9c6b3 100644
 --- a/docs/user/keybindings.md
 +++ b/docs/user/keybindings.md
 @@ -88,6 +88,7 @@ The last matching rule in `keybindings.json` wins, even across different command
  - `thread.previousTurn` / `thread.nextTurn` (unbound by default): Jumps to the previous or next prompt in the open thread, like the minimap arrows.
  - `thread.toggleRead` (unbound by default): Marks the focused thread's latest result read or unread.
  - `chat.citeSelection`: Cites the text selected in an assistant message, like clicking **Cite** (unbound by default).
-+- `chat.askInSideChat` (`mod+alt+c`): Opens a side chat citing the text selected in an assistant message, like clicking **Ask in side chat**.
++- `chat.askInSideChat` (`mod+alt+c`, and `mod+shift+s` once `thread.settle` uses another key): Opens a side chat citing the text selected in an assistant message, like clicking **Ask in side chat**.
  - `thread.undo` (`mod+z`): Undoes recent sidebar actions (unpin, settle, snooze, archive, discard draft) within 5 seconds, including consecutive actions of the same kind.
  - `navigation.back` (`mod+[`) / `navigation.forward` (`mod+]`): Moves through visited pages.
  - On desktop, `Ctrl+Tab` (`thread.next`) and `Ctrl+Shift+Tab` (`thread.previous`) cycle through the sidebar in the same order as `mod+1` through `mod+9`. Browsers reserve these shortcuts for tabs.
@@ -268,13 +286,15 @@ index 1b5636653f..9beb284164 100644
    "usage.cost",
    "usage.tokens",
 diff --git a/packages/shared/src/keybindings.ts b/packages/shared/src/keybindings.ts
-index 093c9ea23a..3bb13c4ad3 100644
+index 093c9ea23a..03a41d485e 100644
 --- a/packages/shared/src/keybindings.ts
 +++ b/packages/shared/src/keybindings.ts
-@@ -138,6 +138,7 @@ export const DEFAULT_KEYBINDINGS: ReadonlyArray<KeybindingRule> = [
+@@ -138,6 +138,9 @@ export const DEFAULT_KEYBINDINGS: ReadonlyArray<KeybindingRule> = [
    { key: "mod+shift+n", command: "chat.newLocal", when: "!terminalFocus" },
    { key: "mod+alt+n", command: "chat.newWithoutProject", when: "!terminalFocus" },
    { key: "mod+f", command: "chat.find", when: "!terminalFocus && !previewFocus" },
++  // Listed before thread.settle, which keeps mod+shift+s until it is moved to another key.
++  { key: "mod+shift+s", command: "chat.askInSideChat", when: "!terminalFocus" },
 +  { key: "mod+alt+c", command: "chat.askInSideChat", when: "!terminalFocus" },
    { key: "mod+shift+m", command: "modelPicker.toggle", when: "!terminalFocus" },
    { key: "mod+shift+h", command: "composer.host", when: "!terminalFocus" },
