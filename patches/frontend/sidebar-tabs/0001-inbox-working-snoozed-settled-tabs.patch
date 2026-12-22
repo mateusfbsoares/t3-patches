@@ -711,10 +711,10 @@ index 2d8e253434..cbc125ecc2 100644
          className={cn(
 diff --git a/apps/web/src/components/sidebar/SidebarThreadTabs.tsx b/apps/web/src/components/sidebar/SidebarThreadTabs.tsx
 new file mode 100644
-index 0000000000..4e62521c09
+index 0000000000..51a1bd7a5b
 --- /dev/null
 +++ b/apps/web/src/components/sidebar/SidebarThreadTabs.tsx
-@@ -0,0 +1,208 @@
+@@ -0,0 +1,210 @@
 +import { Tabs } from "@base-ui/react/tabs";
 +import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 +import { resolveThreadListRowStatus } from "@t3tools/client-runtime/state/thread-status";
@@ -906,17 +906,19 @@ index 0000000000..4e62521c09
 +          <TopStatusIcon icon={status.icon} />
 +        </span>
 +      ) : null}
-+      <span className="min-w-0 flex-1 truncate" dir={textDirection(thread.title) ?? "auto"}>
-+        {thread.title}
-+      </span>
-+      {environmentLabel ? (
-+        <span
-+          className="max-w-36 shrink-0 truncate text-muted-foreground/60"
-+          dir={textDirection(environmentLabel) ?? "auto"}
-+        >
-+          {environmentLabel}
++      <span className="flex min-w-0 flex-1 items-center gap-1.5">
++        <span className="min-w-0 truncate" dir={textDirection(thread.title) ?? "auto"}>
++          {thread.title}
 +        </span>
-+      ) : null}
++        {environmentLabel ? (
++          <span
++            className="max-w-36 shrink-0 truncate text-muted-foreground/60"
++            dir={textDirection(environmentLabel) ?? "auto"}
++          >
++            {environmentLabel}
++          </span>
++        ) : null}
++      </span>
 +      {projectName ? (
 +        <span className="max-w-48 shrink-0 truncate text-muted-foreground">{projectName}</span>
 +      ) : null}
