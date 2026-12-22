@@ -140,18 +140,31 @@ index 0000000000..905e551d5d
 +  );
 +}
 diff --git a/apps/web/src/components/chat/RunUsageGrid.tsx b/apps/web/src/components/chat/RunUsageGrid.tsx
-index 1b194fc420..34d61f50fe 100644
+index 1b194fc420..990975399a 100644
 --- a/apps/web/src/components/chat/RunUsageGrid.tsx
 +++ b/apps/web/src/components/chat/RunUsageGrid.tsx
-@@ -4,6 +4,7 @@ import {
+@@ -4,6 +4,8 @@ import {
    ArrowDownIcon,
    ArrowUpIcon,
    ChevronRightIcon,
 +  LockIcon,
++  StarIcon,
    TicketIcon,
    type LucideIcon,
  } from "lucide-react";
-@@ -49,77 +50,90 @@ function rowColor(driver: string): string {
+@@ -16,8 +18,10 @@ import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
+ export interface RunUsageGridRow {
+   readonly driver: string;
+   readonly name: string;
+-  /** The run used this provider, or the new chat will. */
++  /** The run used this provider, or the chat will. */
+   readonly own: boolean;
++  /** The global default provider for new chats and unlocked threads. */
++  readonly isDefault?: boolean | undefined;
+   /** The reasoning level a new chat will use. */
+   readonly effort?: string | null | undefined;
+   readonly session?: LimitCell | undefined;
+@@ -49,77 +53,91 @@ function rowColor(driver: string): string {
    );
  }
  
@@ -196,6 +209,7 @@ index 1b194fc420..34d61f50fe 100644
              data-run-usage-provider={driver}
              data-own={own || undefined}
 -            className={cn("contents", own && "font-semibold")}
++            data-default={row.isDefault || undefined}
 +            className={cn(
 +              "col-span-full grid grid-cols-subgrid items-center",
 +              own && "font-semibold",
@@ -285,7 +299,7 @@ index 1b194fc420..34d61f50fe 100644
            </span>
          );
        })}
-@@ -127,6 +141,61 @@ export function RunUsageGrid({
+@@ -127,6 +145,67 @@ export function RunUsageGrid({
    );
  }
  
@@ -294,7 +308,7 @@ index 1b194fc420..34d61f50fe 100644
 +
 +function RowCells({ row, compact }: { readonly row: RunUsageGridRow; readonly compact: boolean }) {
 +  const gt = useGT();
-+  const { driver, name, effort, session, weekly, tokens, resets } = row;
++  const { driver, name, isDefault, effort, session, weekly, tokens, resets } = row;
 +  const driverKind = ProviderDriverKind.make(driver);
 +  const gap = compact ? "ml-1.5" : "ml-3";
 +  return (
@@ -306,6 +320,12 @@ index 1b194fc420..34d61f50fe 100644
 +          iconClassName="size-3"
 +        />
 +        <span className="sr-only">{name}</span>
++        {isDefault ? (
++          <>
++            <StarIcon aria-hidden className="size-2.5 shrink-0 fill-current opacity-85" />
++            <span className="sr-only">{gt`Default provider`}</span>
++          </>
++        ) : null}
 +        {effort ? <span>{effort}</span> : null}
 +      </span>
 +      {session || weekly ? (
@@ -348,14 +368,25 @@ index 1b194fc420..34d61f50fe 100644
  function Limit({ change, left, resetsIn, stale }: LimitCell) {
    const gt = useGT();
 diff --git a/apps/web/src/components/chat/RunUsageLine.tsx b/apps/web/src/components/chat/RunUsageLine.tsx
-index 96c07d3e55..0c6475a301 100644
+index 96c07d3e55..9873a37359 100644
 --- a/apps/web/src/components/chat/RunUsageLine.tsx
 +++ b/apps/web/src/components/chat/RunUsageLine.tsx
-@@ -4,17 +4,23 @@ import type {
-   ProviderInstanceId,
-   RunId,
-   ScopedThreadRef,
-+  ThreadId,
+@@ -1,20 +1,29 @@
+-import type {
+-  EnvironmentId,
+-  ProviderDriverKind,
+-  ProviderInstanceId,
+-  RunId,
+-  ScopedThreadRef,
++import {
++  PROVIDER_DISPLAY_NAMES,
++  type EnvironmentId,
++  type ProviderDriverKind,
++  type ProviderInstanceId,
++  type RunId,
++  type ScopedThreadRef,
++  type ServerProvider,
++  type ThreadId,
  } from "@t3tools/contracts";
  import { useAtomValue } from "@effect/atom-react";
  import { formatDuration } from "@t3tools/shared/usageLimitsCopy";
@@ -364,6 +395,7 @@ index 96c07d3e55..0c6475a301 100644
  
 +import { useComposerDraftStore } from "../../composerDraftStore";
  import { useNowMinute } from "../../hooks/useNowMinute";
++import { useEnvironmentSettings } from "../../hooks/useSettings";
 +import { useShownThreadRouteTarget } from "../../hooks/useShownThreadRouteTarget";
  import { useFormattingLocale } from "../../i18n/I18nProvider";
  import { formatContextWindowTokens } from "../../lib/contextWindow";
@@ -376,7 +408,7 @@ index 96c07d3e55..0c6475a301 100644
  import { SharedTooltipTrigger } from "../ui/shared-tooltip";
  import { usableResets, useKnownResets, type KnownResets } from "./resetCredits";
  import {
-@@ -30,8 +36,10 @@ import {
+@@ -30,8 +39,10 @@ import {
    splitLimitChanges,
    type ProviderRow,
  } from "./runUsage.logic";
@@ -387,8 +419,26 @@ index 96c07d3e55..0c6475a301 100644
  import { TimelineRowCtx } from "./timelineRowContext";
  
  /**
-@@ -100,12 +108,14 @@ function usePlanText(now: number) {
+@@ -98,14 +109,32 @@ function usePlanText(now: number) {
+   return { leftDetails, resetDetail, cell, resetFigure };
+ }
  
++/** The global default provider for new chats and unlocked threads. */
++function useDefaultDriver(
++  environmentId: EnvironmentId,
++  providers: ReadonlyArray<ServerProvider> | null | undefined,
++): ProviderDriverKind | null {
++  const defaultModelSelection = useEnvironmentSettings(
++    environmentId,
++    (settings) => settings.defaultModelSelection,
++  );
++  const stickyActiveProvider = useComposerDraftStore((store) => store.stickyActiveProvider);
++  const instanceId = defaultModelSelection?.instanceId ?? stickyActiveProvider;
++  if (!instanceId) return null;
++  const provider = providers?.find((entry) => entry.instanceId === instanceId);
++  return provider?.driver ?? null;
++}
++
  /** What each provider's plan has left before a new chat starts, marking the selected one. */
  export function NewChatUsage({
 +  threadId,
@@ -402,15 +452,41 @@ index 96c07d3e55..0c6475a301 100644
    readonly environmentId: EnvironmentId;
    readonly instanceId: ProviderInstanceId;
    readonly driver: ProviderDriverKind;
-@@ -129,6 +139,7 @@ export function NewChatUsage({
+@@ -114,6 +143,7 @@ export function NewChatUsage({
+ }) {
+   const gt = useGT();
+   const providers = useAtomValue(serverEnvironment.providersValueAtom(environmentId));
++  const defaultDriver = useDefaultDriver(environmentId, providers);
+   const knownResets = useKnownResets(environmentId);
+   const now = Date.parse(`${useNowMinute()}:00Z`);
+   const text = usePlanText(now);
+@@ -127,14 +157,24 @@ export function NewChatUsage({
+     return null;
+   }
    const resets = usableResets(knownResets, now);
++  const defaultName = defaultDriver
++    ? (PROVIDER_DISPLAY_NAMES[defaultDriver] ?? defaultDriver)
++    : null;
    return (
      <UsageRows
 +      threadId={threadId}
++      environmentId={environmentId}
        ownLabel={gt`Selected for this chat`}
-       details={[...rows.flatMap(text.leftDetails), ...resets.map(text.resetDetail)]}
+-      details={[...rows.flatMap(text.leftDetails), ...resets.map(text.resetDetail)]}
++      details={[
++        ...rows.flatMap(text.leftDetails),
++        ...resets.map(text.resetDetail),
++        ...(defaultName ? [gt`Default provider: ${{ name: defaultName }}`] : []),
++      ]}
        rows={rows.map((row) => ({
-@@ -145,30 +156,212 @@ export function NewChatUsage({
+         driver: row.driver,
+         name: row.name,
+         own: row.own,
++        isDefault: row.driver === defaultDriver,
+         effort: row.own ? effort : null,
+         session: text.cell(row, "session", null),
+         weekly: text.cell(row, "weekly", null),
+@@ -145,30 +185,221 @@ export function NewChatUsage({
  }
  
  function UsageRows({
@@ -579,6 +655,7 @@ index 96c07d3e55..0c6475a301 100644
 +}) {
 +  const gt = useGT();
 +  const providers = useAtomValue(serverEnvironment.providersValueAtom(environmentId));
++  const defaultDriver = useDefaultDriver(environmentId, providers);
 +  const knownResets = useKnownResets(environmentId);
 +  const now = Date.parse(`${useNowMinute()}:00Z`);
 +  const text = usePlanText(now);
@@ -601,6 +678,9 @@ index 96c07d3e55..0c6475a301 100644
 +    return null;
 +  }
 +  const resets = usableResets(knownResets, now);
++  const defaultName = defaultDriver
++    ? (PROVIDER_DISPLAY_NAMES[defaultDriver] ?? defaultDriver)
++    : null;
 +  return (
 +    <UsageRows
 +      threadId={openThreadId}
@@ -609,11 +689,16 @@ index 96c07d3e55..0c6475a301 100644
 +      compact
 +      className="mt-1.5 px-0.5"
 +      ownLabel={gt`Selected provider`}
-+      details={[...rows.flatMap(text.leftDetails), ...resets.map(text.resetDetail)]}
++      details={[
++        ...rows.flatMap(text.leftDetails),
++        ...resets.map(text.resetDetail),
++        ...(defaultName ? [gt`Default provider: ${{ name: defaultName }}`] : []),
++      ]}
 +      rows={rows.map((row) => ({
 +        driver: row.driver,
 +        name: row.name,
 +        own: row.own,
++        isDefault: row.driver === defaultDriver,
 +        session: text.cell(row, "session", null),
 +        weekly: text.cell(row, "weekly", null),
 +        resets: text.resetFigure(resets, row.driver),
@@ -625,16 +710,18 @@ index 96c07d3e55..0c6475a301 100644
  function RunUsage({
    threadRef,
    runId,
-@@ -179,6 +372,8 @@ function RunUsage({
+@@ -179,7 +410,10 @@ function RunUsage({
    const gt = useGT();
    const locale = useFormattingLocale();
    const thread = useQuietThreadProjection(threadRef);
 +  const threadShell = useQuietThreadShell(threadRef);
 +  const composerDraft = useComposerDraftStore((store) => store.getComposerDraft(threadRef));
    const providers = useAtomValue(serverEnvironment.providersValueAtom(threadRef.environmentId));
++  const defaultDriver = useDefaultDriver(threadRef.environmentId, providers);
    const stored = useRunLimits();
    const knownResets = useKnownResets(threadRef.environmentId);
-@@ -201,11 +396,27 @@ function RunUsage({
+   const now = Date.parse(`${useNowMinute()}:00Z`);
+@@ -201,11 +435,27 @@ function RunUsage({
        ({ completedAt, status }) => completedAt !== null && status !== "rolled_back",
      )?.id === runId;
    const resets = newest ? usableResets(knownResets, now) : [];
@@ -663,7 +750,24 @@ index 96c07d3e55..0c6475a301 100644
          now,
        )
      : [{ ...own, own: true }];
-@@ -269,8 +480,9 @@ function RunUsage({
+@@ -231,6 +481,8 @@ function RunUsage({
+             locale,
+           ),
+   }));
++  const defaultName =
++    newest && defaultDriver ? (PROVIDER_DISPLAY_NAMES[defaultDriver] ?? defaultDriver) : null;
+   const details = [
+     ...(tokens
+       ? [
+@@ -249,6 +501,7 @@ function RunUsage({
+     ),
+     ...rows.flatMap(text.leftDetails),
+     ...resets.map(text.resetDetail),
++    ...(defaultName ? [gt`Default provider: ${{ name: defaultName }}`] : []),
+     ...(limits.length > 0
+       ? split
+         ? [
+@@ -269,18 +522,20 @@ function RunUsage({
    ];
  
    const gridRows = rows.map((row) => {
@@ -674,7 +778,10 @@ index 96c07d3e55..0c6475a301 100644
        return text.cell(row, kind, used?.notable ? used.change : null);
      };
      return {
-@@ -280,7 +492,7 @@ function RunUsage({
+       driver: row.driver,
+       name: row.name,
+       own: row.own,
++      isDefault: newest && row.driver === defaultDriver,
        session: cell("session"),
        weekly: cell("weekly"),
        tokens:
@@ -683,7 +790,7 @@ index 96c07d3e55..0c6475a301 100644
            ? { input: atLeast + short(tokens.input), output: atLeast + short(tokens.output) }
            : undefined,
        resets: text.resetFigure(resets, row.driver),
-@@ -290,5 +502,17 @@ function RunUsage({
+@@ -290,5 +545,17 @@ function RunUsage({
    // An older response that used little of the plan has nothing to show.
    if (!gridRows.some(({ session, weekly, tokens }) => session || weekly || tokens)) return null;
  
@@ -952,20 +1059,26 @@ index 0000000000..96622ab29a
 +}
 diff --git a/apps/web/src/components/chat/useSwitchProvider.ts b/apps/web/src/components/chat/useSwitchProvider.ts
 new file mode 100644
-index 0000000000..4c2efcd9ad
+index 0000000000..1064cd52d3
 --- /dev/null
 +++ b/apps/web/src/components/chat/useSwitchProvider.ts
-@@ -0,0 +1,250 @@
+@@ -0,0 +1,303 @@
 +import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
++import { isReasoningSelect } from "@t3tools/client-runtime/model-traits";
 +import {
 +  PROVIDER_DISPLAY_NAMES,
 +  type EnvironmentId,
 +  type ModelSelection,
 +  type ProviderDriverKind,
++  type ProviderOptionSelection,
 +  type ServerProvider,
 +  type ThreadId,
 +} from "@t3tools/contracts";
-+import { createModelSelection, normalizeSelectionOptions } from "@t3tools/shared/model";
++import {
++  createModelSelection,
++  getProviderOptionDescriptors,
++  normalizeSelectionOptions,
++} from "@t3tools/shared/model";
 +import { part, plural, useGT } from "gt-react";
 +
 +import {
@@ -974,8 +1087,9 @@ index 0000000000..4c2efcd9ad
 +  DraftId,
 +  useComposerDraftStore,
 +} from "../../composerDraftStore";
-+import { readEnvironmentSettings } from "../../hooks/useSettings";
++import { readEnvironmentSettings, useUpdateEnvironmentSettings } from "../../hooks/useSettings";
 +import { resolveAppModelSelectionForInstance } from "../../modelSelection";
++import { getProviderModelCapabilities } from "../../providerModels";
 +import { appAtomRegistry } from "../../rpc/atomRegistry";
 +import { readVisibleThreadShells } from "../../state/entities";
 +import { serverEnvironment } from "../../state/server";
@@ -989,7 +1103,26 @@ index 0000000000..4c2efcd9ad
 +const readProviders = (environmentId: EnvironmentId) =>
 +  appAtomRegistry.get(serverEnvironment.providersValueAtom(environmentId)) ?? NO_PROVIDERS;
 +
-+/** The model last used on the provider, with its options, else the provider's default. */
++/** Sets the model's reasoning/thinking option to Medium when the model offers one. */
++function withMediumReasoning(
++  target: ServerProvider,
++  model: string,
++  options: ReadonlyArray<ProviderOptionSelection> | undefined,
++): ReadonlyArray<ProviderOptionSelection> | undefined {
++  const caps = getProviderModelCapabilities(target.models, model, target.driver);
++  const reasoning = getProviderOptionDescriptors({ caps, selections: options }).find(
++    (entry) => entry.type === "select" && isReasoningSelect(entry),
++  );
++  if (!reasoning) return options;
++  const medium = reasoning.options.find(
++    (choice) => choice.id.toLowerCase() === "medium" || choice.label.toLowerCase() === "medium",
++  );
++  if (!medium) return options;
++  const others = (options ?? []).filter((entry) => entry.id !== reasoning.id);
++  return [...others, { id: reasoning.id, value: medium.id }];
++}
++
++/** The model last used on the provider, else its default, with Medium reasoning when supported. */
 +function modelFor(
 +  environmentId: EnvironmentId,
 +  providers: ReadonlyArray<ServerProvider>,
@@ -1005,9 +1138,10 @@ index 0000000000..4c2efcd9ad
 +    last?.model,
 +  );
 +  if (!model) return null;
-+  const options =
++  const baseOptions =
 +    stickyOptionsByModelByProvider[target.instanceId]?.[model] ??
 +    (last?.model === model ? last.options : undefined);
++  const options = withMediumReasoning(target, model, baseOptions);
 +  return normalizeSelectionOptions(
 +    createModelSelection(target.instanceId, model, options),
 +    target.driver,
@@ -1053,6 +1187,7 @@ index 0000000000..4c2efcd9ad
 +  fallbackEnvironmentId?: EnvironmentId | null,
 +) {
 +  const gt = useGT();
++  const updateEnvironmentSettings = useUpdateEnvironmentSettings(fallbackEnvironmentId ?? null);
 +  return (driver: ProviderDriverKind) => {
 +    const store = useComposerDraftStore.getState();
 +    const sticky = {
@@ -1128,7 +1263,7 @@ index 0000000000..4c2efcd9ad
 +      // Other unsent chats are out of sight, so only the open one counts.
 +      if (result === "switched" && draft.threadId === openThreadId) switched += 1;
 +    }
-+    // Later new chats start on it too, as after a pick in the model picker.
++    // Update the environment's default model (and sticky fallback) so new threads start here at Medium reasoning.
 +    const openEnvironmentId =
 +      (openThreadId === null
 +        ? undefined
@@ -1138,12 +1273,28 @@ index 0000000000..4c2efcd9ad
 +          )?.environmentId)) ??
 +      fallbackEnvironmentId ??
 +      undefined;
++    let defaultChanged = false;
++    let previousDefaultModelSelection: ModelSelection | null | undefined;
 +    if (openEnvironmentId !== undefined) {
 +      const providers = readProviders(openEnvironmentId);
 +      const provider = switchTarget(providers, driver);
-+      store.setStickyModelSelection(
-+        provider ? modelFor(openEnvironmentId, providers, provider) : null,
-+      );
++      const defaultSelection = provider ? modelFor(openEnvironmentId, providers, provider) : null;
++      store.setStickyModelSelection(defaultSelection);
++      if (defaultSelection !== null && openEnvironmentId === fallbackEnvironmentId) {
++        const currentDefault =
++          appAtomRegistry.get(serverEnvironment.settingsValueAtom(openEnvironmentId))
++            ?.defaultModelSelection ?? null;
++        if (
++          currentDefault?.instanceId !== defaultSelection.instanceId ||
++          currentDefault?.model !== defaultSelection.model ||
++          JSON.stringify(currentDefault?.options ?? null) !==
++            JSON.stringify(defaultSelection.options ?? null)
++        ) {
++          previousDefaultModelSelection = currentDefault;
++          defaultChanged = true;
++          updateEnvironmentSettings({ defaultModelSelection: defaultSelection });
++        }
++      }
 +    }
 +
 +    const name = PROVIDER_DISPLAY_NAMES[driver] ?? driver;
@@ -1171,12 +1322,15 @@ index 0000000000..4c2efcd9ad
 +          ]
 +        : []),
 +    ];
++    const canUndo = changed.size > 0 || defaultChanged;
 +    const toastId = toastManager.add(
 +      stackedThreadToast({
 +        type: "success",
 +        title:
 +          switched === 0
-+            ? gt`No thread to switch to ${{ name }}`
++            ? defaultChanged
++              ? gt`Default provider set to ${{ name }}`
++              : gt`No thread to switch to ${{ name }}`
 +            : gt`${plural(
 +                { count: switched },
 +                {
@@ -1186,10 +1340,11 @@ index 0000000000..4c2efcd9ad
 +              )}`,
 +        description: [
 +          ...(switched > 0 ? [gt`It applies from each thread's next message.`] : []),
++          ...(defaultChanged && switched > 0 ? [gt`Default model updated.`] : []),
 +          ...notes,
 +        ].join(" "),
 +        timeout: UNDO_MS,
-+        ...(changed.size > 0
++        ...(canUndo
 +          ? {
 +              actionProps: {
 +                children: gt`Undo`,
@@ -1197,6 +1352,11 @@ index 0000000000..4c2efcd9ad
 +                  toastManager.close(toastId);
 +                  restorePicks(changed);
 +                  useComposerDraftStore.setState(sticky);
++                  if (defaultChanged) {
++                    updateEnvironmentSettings({
++                      defaultModelSelection: previousDefaultModelSelection ?? null,
++                    });
++                  }
 +                },
 +              },
 +            }
