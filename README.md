@@ -19,6 +19,7 @@ Unofficial patches for the T3 Code desktop app. This project is independent of T
 | [Settle Only Key](patches/frontend/settle-only-key) | The settle key never un-settles. On a settled thread it opens an active one. |
 | [Shift Hover Select](patches/frontend/shift-hover-select) | Highlight text by moving the mouse with Shift held, without clicking. Tap Shift to clear it. |
 | [Side Chat Focus](patches/frontend/side-chat-focus) | Show with a line whether the main thread or the side chat gets your shortcuts. |
+| [Side Chats in Pop-outs](patches/frontend/side-chat-popouts) | Start and use side chats in a thread's pop-out window instead of only in the main window. |
 | [Side Chat Return](patches/frontend/side-chat-return) | Come back to a thread with focus still in its side chat, if that is where you left it. |
 | [Side Chat Settle](patches/frontend/side-chat-settle) | Settle a side chat with the same key that settles threads. |
 | [Side Chat Shortcut](patches/frontend/side-chat-shortcut) | Press Ctrl+Alt+C to ask about the selected text in a side chat. |

@@ -1,0 +1,29 @@
+{
+  "title": "Side Chats in Pop-outs",
+  "ends": "An official nightly offers side chats in thread pop-out windows. Then remove the patch, its catalog row and the fork branch.",
+  "link": "https://github.com/pingdotgg/t3code/discussions/55676",
+  "watch": [
+    {
+      "label": "when side chats are offered",
+      "file": "apps/web/src/components/ChatView.tsx",
+      "from": "  const sideChatsOffered =",
+      "to": ";\n",
+      "fingerprint": "5a5af541f2af2332"
+    },
+    {
+      "label": "pop-out panel without conversation tabs",
+      "file": "apps/web/src/rightPanelStore.ts",
+      "from": "function isConversationSurface(",
+      "to": "\nexport function selectThreadRightPanelState(",
+      "fingerprint": "1bc4be33e99d2414"
+    },
+    {
+      "label": "where a side chat opens",
+      "file": "apps/web/src/lib/sideChatPane.ts",
+      "from": "export function resolveThreadOpenRoute(",
+      "to": "\n}",
+      "fingerprint": "a939475924d79e6d"
+    }
+  ],
+  "reviewed": "v0.1.18-nightly.20261221.6574"
+}
