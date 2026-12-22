@@ -1,22 +1,162 @@
+diff --git a/apps/web/src/components/ComposerPromptEditorTiptap.tsx b/apps/web/src/components/ComposerPromptEditorTiptap.tsx
+index a773b89461..5feba2ca60 100644
+--- a/apps/web/src/components/ComposerPromptEditorTiptap.tsx
++++ b/apps/web/src/components/ComposerPromptEditorTiptap.tsx
+@@ -70,6 +70,7 @@ import {
+ } from "react";
+ import { EditorContent, useEditor } from "@tiptap/react";
+ 
++import { citationDictationKey, type CitedComment } from "../speech/dictationTakes";
+ import {
+   clampCollapsedComposerCursor,
+   collapseExpandedComposerCursor,
+@@ -207,6 +208,8 @@ export interface ComposerPromptEditorHandle {
+   waitForComposition: (signal: AbortSignal) => Promise<void> | undefined;
+   requestSelectionRange: (value: string, range: { start: number; end: number }) => void;
+   requestCitationComment: (request: ComposerCitationCommentRequest) => void;
++  /** Opens the comment of a citation already in the draft, or returns false when it is gone. */
++  openCitationComment: (cited: CitedComment) => boolean;
+   readSnapshot: () => {
+     value: string;
+     cursor: number;
+@@ -626,12 +629,10 @@ function ComposerCitationNodeView({ node, editor, getPos }: NodeViewProps) {
+   const speechTarget: AssistantCitationSpeechTarget | undefined =
+     voiceIdentity && citationVoiceDraft
+       ? {
+-          ownerKey: JSON.stringify([
+-            "citation",
++          ownerKey: citationDictationKey(
+             citationVoiceDraft.ownerScope ?? commentContext.draftKey,
+-            voiceIdentity.baseHref,
+-            voiceIdentity.index,
+-          ]),
++            voiceIdentity,
++          ),
+           label: citationVoiceDraft.label,
+           persistentDraft: {
+             readStoredText: () => {
+@@ -2647,6 +2648,27 @@ function ComposerPromptEditorTiptapInner(
+           });
+         }
+       },
++      openCitationComment: (cited) => {
++        if (!editor) return false;
++        const map = serializeEditorDoc(editor.state.doc);
++        for (const run of map.runs) {
++          if (run.kind !== "token" || run.nodeName !== "composer-citation") continue;
++          const attrs = editor.state.doc.nodeAt(run.pmPos)?.attrs as
++            | { citeKey?: string; citation?: AssistantCitation }
++            | undefined;
++          const voiceIdentity = resolveCitationVoiceIdentityAtRun(map, run, attrs?.citation);
++          if (
++            !attrs?.citeKey ||
++            voiceIdentity?.baseHref !== cited.baseHref ||
++            voiceIdentity.index !== cited.index
++          )
++            continue;
++          const key = attrs.citeKey;
++          setOpenCitation((current) => (current?.key === key ? current : { key, voiceIdentity }));
++          return true;
++        }
++        return false;
++      },
+       readSnapshot,
+       isCaretOnVisualEdge: (edge) => {
+         const snapshot = readSnapshot();
+diff --git a/apps/web/src/components/chat/AssistantCitationCommentEditor.tsx b/apps/web/src/components/chat/AssistantCitationCommentEditor.tsx
+index da4e035aa8..3ae1d884b4 100644
+--- a/apps/web/src/components/chat/AssistantCitationCommentEditor.tsx
++++ b/apps/web/src/components/chat/AssistantCitationCommentEditor.tsx
+@@ -14,6 +14,7 @@ import { flushSync } from "react-dom";
+ import { useFormattingLocale } from "~/i18n/I18nProvider";
+ import { isMacPlatform } from "~/lib/utils";
+ import type { VoiceInputPersistentDraft } from "~/speech/useEnvironmentSpeechInput";
++import { useRequestedDictationRecovery } from "./ComposerDictationRecovery";
+ import {
+   TextFieldDictationCover,
+   TextFieldSpeechControls,
+@@ -103,6 +104,7 @@ export function AssistantCitationCommentEditor({
+     textareaRef,
+     onTextChange: updateComment,
+   });
++  useRequestedDictationRecovery(speech);
+   const setupOpen = speech.setup.open;
+   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the citation popover open while the voice setup dialog owns focus
+   useEffect(() => {
 diff --git a/apps/web/src/components/chat/ChatComposer.tsx b/apps/web/src/components/chat/ChatComposer.tsx
-index e752e25e7c..c0438595df 100644
+index e752e25e7c..865f5bd05a 100644
 --- a/apps/web/src/components/chat/ChatComposer.tsx
 +++ b/apps/web/src/components/chat/ChatComposer.tsx
-@@ -2447,7 +2447,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
-     isNewThread: routeKind === "draft" || activeThread?.latestUserMessageAt === null,
-     busy: voiceInputActive || speechInput.busyElsewhere,
-     canRecover: speechInput.canRecover && !dictationDisabled,
--    onRecover: (takeId) => void speechInput.recover(takeId),
-+    canContinue: speechInput.canContinue,
-+    onRecover: (saved) => void speechInput.recover(saved),
+@@ -4,7 +4,7 @@ import { voiceMessageDuration } from "@t3tools/shared/speech";
+ import { recordingFile } from "../files/voiceWaveform";
+ import { readVoiceRecording, saveVoiceRecording } from "../../lib/voiceRecordingStore";
+ import { VoiceInputSetup } from "./VoiceInputSetup";
+-import { useDictationRecoveryBanner } from "./ComposerDictationRecovery";
++import { ComposerDictationRecovery } from "./ComposerDictationRecovery";
+ import { useComposerTypingGuard } from "./useComposerTypingGuard";
+ import { insertAttachmentReferencesForDraft } from "./composerAttachmentReferences";
+ import type { ComposerAttachmentInsertion } from "@t3tools/client-runtime/composer-editor/attachment-insertion";
+@@ -2442,13 +2442,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+     },
    });
+   const { blocksSubmission: voiceInputActive, submitAfterDictation } = speechInput;
+-  const dictationRecoveryBanner = useDictationRecoveryBanner({
+-    ownerKey: questionAttachmentTarget ?? composerDraftTargetKey,
+-    isNewThread: routeKind === "draft" || activeThread?.latestUserMessageAt === null,
+-    busy: voiceInputActive || speechInput.busyElsewhere,
+-    canRecover: speechInput.canRecover && !dictationDisabled,
+-    onRecover: (takeId) => void speechInput.recover(takeId),
+-  });
    // Another question in the same card may still be recording or transcribing while on the last question.
    const otherQuestionVoiceActive =
+     speechInput.busyElsewhere &&
+@@ -3570,17 +3563,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+                 }),
+           },
+         ];
+-  const shelfItems = [
+-    ...(hasBlockingComposerTopDrawer
+-      ? bannerItems.filter(
+-          (item) =>
+-            item.id === HELD_COMPOSER_SEND_BANNER_ID ||
+-            (item.group === "environment" &&
+-              (item.variant === "error" || item.variant === "warning")),
+-        )
+-      : bannerItems),
+-    ...(dictationRecoveryBanner ? [dictationRecoveryBanner] : []),
+-  ];
++  const shelfItems = hasBlockingComposerTopDrawer
++    ? bannerItems.filter(
++        (item) =>
++          item.id === HELD_COMPOSER_SEND_BANNER_ID ||
++          (item.group === "environment" &&
++            (item.variant === "error" || item.variant === "warning")),
++      )
++    : bannerItems;
+ 
+   const acceptsComposerText =
+     !activePendingIsResponding &&
+@@ -5087,6 +5077,15 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+             </ComposerBanner.Attachment>
+           ) : null}
+         </ComposerBanner.Column>
++        <ComposerDictationRecovery
++          ownerKey={questionAttachmentTarget ?? composerDraftTargetKey}
++          isNewThread={routeKind === "draft" || activeThread?.latestUserMessageAt === null}
++          busy={voiceInputActive || speechInput.busyElsewhere}
++          canRecover={speechInput.canRecover && !dictationDisabled}
++          canContinue={speechInput.canContinue}
++          onRecover={(saved) => void speechInput.recover(saved)}
++          onOpenCitation={(cited) => composerEditorRef.current?.openCitationComment(cited) ?? false}
++        />
+         <ComposerStashBadge
+           count={stashQueue.length}
+           menuOpen={isStashMenuOpen}
 diff --git a/apps/web/src/components/chat/ComposerDictationRecovery.tsx b/apps/web/src/components/chat/ComposerDictationRecovery.tsx
-index 5e5393a485..422817bc56 100644
+index 5e5393a485..acf10bef12 100644
 --- a/apps/web/src/components/chat/ComposerDictationRecovery.tsx
 +++ b/apps/web/src/components/chat/ComposerDictationRecovery.tsx
-@@ -3,13 +3,25 @@ import { formatDuration } from "@t3tools/shared/orchestrationTimingCopy";
+@@ -3,53 +3,74 @@ import { formatDuration } from "@t3tools/shared/orchestrationTimingCopy";
  import { useNavigate } from "@tanstack/react-router";
  import { useGT, useMessages } from "gt-react";
  import { MicIcon } from "lucide-react";
@@ -31,46 +171,65 @@ index 5e5393a485..422817bc56 100644
 +import { useStableCallback } from "../../hooks/useStableCallback";
 +import {
 +  awaitsContinuation,
++  dictationDraft,
    discardDictationTake,
 +  isFoundOnOpening,
 +  markContinued,
++  requestedRecovery,
++  requestRecovery,
 +  useContinuesDictations,
    useRecoverableDictations,
 +  wasJustInterrupted,
++  type CitedComment,
    type DictationTake,
++  type SavedDictation,
  } from "../../speech/dictationTakes";
-+import type { SavedDictation } from "../../speech/voiceInputSession";
  import { useAllEnvironmentShellsBootstrapped, useThreadShell } from "../../state/entities";
  import { buildDraftThreadRouteParams, buildThreadRouteParams } from "../../threadRoutes";
  import { Button } from "../ui/button";
-@@ -18,7 +30,7 @@ import type { ComposerBannerStackItem } from "./ComposerBannerStack";
+-import type { ComposerBannerStackItem } from "./ComposerBannerStack";
++import { RelativeTime } from "../RelativeTime";
++import { ComposerBanner } from "./ComposerBanner";
+ 
  /**
   * Offers back a dictation that ended before its transcript reached the draft. A new thread is where
   * the app opens, so its composer also points to the dictations of other drafts, and takes over
 - * those whose draft is gone.
-+ * those whose draft is gone. With automatic continuation it does all that by itself, once per take.
++ * those whose draft is gone. With automatic continuation it does
++ * all that by itself, once, when the interruption just happened.
   */
- export function useDictationRecoveryBanner(input: {
+-export function useDictationRecoveryBanner(input: {
++export function ComposerDictationRecovery(input: {
    readonly ownerKey: string;
-@@ -26,13 +38,16 @@ export function useDictationRecoveryBanner(input: {
+   readonly isNewThread: boolean;
    /** A dictation is already running, or another one holds the microphone. */
    readonly busy: boolean;
    readonly canRecover: boolean;
 -  readonly onRecover: (takeId: string) => void;
+-}): ComposerBannerStackItem | null {
 +  /** Recovering needs no further choice from the user, and this composer is on screen. */
 +  readonly canContinue: boolean;
 +  readonly onRecover: (saved: SavedDictation) => void;
- }): ComposerBannerStackItem | null {
++  readonly onOpenCitation: (citation: CitedComment) => boolean;
++}) {
    const gt = useGT();
    const m = useMessages();
    const navigate = useNavigate();
    const takes = useRecoverableDictations();
-   const own = takes.find((candidate) => candidate.ownerKey === input.ownerKey);
+-  const own = takes.find((candidate) => candidate.ownerKey === input.ownerKey);
++  const own = takes.find(
++    (candidate) => dictationDraft(candidate.ownerKey).draftKey === input.ownerKey,
++  );
 +  const isOwn = own !== undefined;
    const take: DictationTake | undefined = own ?? (input.isNewThread ? takes[0] : undefined);
++  const draftKey = take ? dictationDraft(take.ownerKey).draftKey : null;
  
    const isDraft = useComposerDraftStore(
-@@ -42,14 +57,10 @@ export function useDictationRecoveryBanner(input: {
+-    (store) => take !== undefined && store.draftThreadsByThreadKey[take.ownerKey] !== undefined,
++    (store) => draftKey !== null && store.draftThreadsByThreadKey[draftKey] !== undefined,
+   );
+-  const threadRef = take && !own && !isDraft ? parseScopedThreadKey(take.ownerKey) : null;
++  const threadRef = draftKey !== null && !own && !isDraft ? parseScopedThreadKey(draftKey) : null;
    const thread = useThreadShell(threadRef);
    const threadsLoaded = useAllEnvironmentShellsBootstrapped();
  
@@ -87,64 +246,140 @@ index 5e5393a485..422817bc56 100644
      void (thread && threadRef
        ? navigate({
            to: "/$environmentId/$threadId",
-@@ -57,8 +68,33 @@ export function useDictationRecoveryBanner(input: {
+@@ -57,39 +78,105 @@ export function useDictationRecoveryBanner(input: {
          })
        : navigate({
            to: "/draft/$draftId",
 -          params: buildDraftThreadRouteParams(DraftId.make(take.ownerKey)),
-+          params: buildDraftThreadRouteParams(DraftId.make(ownerKey)),
++          params: buildDraftThreadRouteParams(DraftId.make(dictationDraft(ownerKey).draftKey)),
          }));
+-  return {
+-    id: "dictation-recovery",
+-    variant: "info",
+-    icon: <MicIcon />,
+-    title: elsewhere
+-      ? gt`Unfinished dictation in “${{ thread: threadLabel }}”`
+-      : gt`Unfinished dictation`,
+-    description:
+-      elsewhere || input.canRecover
+-        ? gt`${{ duration }} saved on this device`
+-        : gt`${{ duration }} saved. Voice input isn’t available right now.`,
+-    actions: (
+-      <>
+-        <Button size="xs" variant="ghost" onClick={() => void discardDictationTake(take.id)}>
+-          {gt({ context: "verb, deletes an unfinished dictation" })`Discard`}
+-        </Button>
+-        {elsewhere ? (
+-          <Button size="xs" variant="outline" onClick={openDraft}>
+-            {gt({ context: "verb, opens a thread" })`Open`}
+-          </Button>
+-        ) : (
 +  });
 +
 +  const continues = useContinuesDictations();
 +  const { canContinue } = input;
-+  const recover = useStableCallback(input.onRecover);
++  const recover = useStableCallback((saved: SavedDictation, ownerKey: string) => {
++    const { citation } = dictationDraft(ownerKey);
++    // A comment goes on in its own field. Without its citation, the draft takes the words.
++    if (isOwn && citation && input.onOpenCitation(citation)) requestRecovery(saved);
++    else input.onRecover(saved);
++  });
 +  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- resumes a dictation found in browser storage once the microphone's destination connects; no user event marks that moment
 +  useEffect(() => {
-+    if (!offered || !continues || !canContinue || !awaitsContinuation(offered)) return;
-+    if (document.visibilityState !== "visible") return;
-+    const thenRecord = wasJustInterrupted(offered);
++    if (!offered || !canContinue || document.visibilityState !== "visible") return;
++    const automatic = continues && awaitsContinuation(offered) && wasJustInterrupted(offered);
 +    if (elsewhere) {
 +      // Only as the app opens: never pull someone away from what they are already doing.
-+      if (thenRecord && isFoundOnOpening(offered)) openDraft(offered.ownerKey);
++      if (automatic && isFoundOnOpening(offered)) openDraft(offered.ownerKey);
 +      return;
 +    }
-+    // Words from a draft that is gone only follow the user while they are still fresh. An answer to
-+    // an agent's question belongs to its own thread.
-+    if (!isOwn && (!thenRecord || isQuestionAttachmentDraftKey(offered.ownerKey))) return;
++    // An answer to an agent's question belongs to its own thread, never to a new one.
++    if (!isOwn && isQuestionAttachmentDraftKey(offered.ownerKey)) return;
++    const saved = automatic
++      ? { id: offered.id, thenRecord: true }
++      : isOwn && requestedRecovery(offered);
++    if (!saved) return;
 +    markContinued(offered);
-+    recover({ id: offered.id, thenRecord });
++    recover(saved, offered.ownerKey);
 +  }, [offered, continues, canContinue, elsewhere, isOwn, openDraft, recover]);
 +
 +  if (!offered) return null;
-+  const duration = formatDuration(offered.durationMs, m);
 +  const threadLabel = thread?.title ?? offered.label ?? gt`Untitled thread`;
-   return {
-     id: "dictation-recovery",
-     variant: "info",
-@@ -72,11 +108,11 @@ export function useDictationRecoveryBanner(input: {
-         : gt`${{ duration }} saved. Voice input isn’t available right now.`,
-     actions: (
-       <>
--        <Button size="xs" variant="ghost" onClick={() => void discardDictationTake(take.id)}>
-+        <Button size="xs" variant="ghost" onClick={() => void discardDictationTake(offered.id)}>
-           {gt({ context: "verb, deletes an unfinished dictation" })`Discard`}
-         </Button>
-         {elsewhere ? (
--          <Button size="xs" variant="outline" onClick={openDraft}>
-+          <Button size="xs" variant="outline" onClick={() => openDraft(offered.ownerKey)}>
-             {gt({ context: "verb, opens a thread" })`Open`}
-           </Button>
-         ) : (
-@@ -84,7 +120,7 @@ export function useDictationRecoveryBanner(input: {
++  const title = elsewhere
++    ? gt`Unfinished dictation in “${{ thread: threadLabel }}”`
++    : gt`Unfinished dictation`;
++  const onRecover = () => {
++    const saved = { id: offered.id, thenRecord: false };
++    if (!elsewhere) {
++      recover(saved, offered.ownerKey);
++      return;
++    }
++    requestRecovery(saved);
++    openDraft(offered.ownerKey);
++  };
++  return (
++    <ComposerBanner.Root
++      density="comfortable"
++      width="content"
++      data-composer-shoulder-tab
++      data-dictation-recovery="true"
++      // Sits beside the stash tab, which otherwise takes half of the free space.
++      className="ml-auto min-w-0 flex-initial [&+*]:ml-0"
++    >
++      <ComposerBanner.Row>
++        <ComposerBanner.Icon>
++          <MicIcon />
++        </ComposerBanner.Icon>
++        <ComposerBanner.Content className="whitespace-nowrap text-muted-foreground">
++          <span className="truncate text-foreground/80">{title}</span>
++          <ComposerBanner.Separator />
++          <span className="tabular-nums">{formatDuration(offered.durationMs, m)}</span>
++          <span className="contents max-sm:hidden">
++            <ComposerBanner.Separator />
++            <RelativeTime timestamp={new Date(offered.startedAt).toISOString()} />
++          </span>
++        </ComposerBanner.Content>
++        <ComposerBanner.Actions className="flex-nowrap ps-2">
+           <Button
              size="xs"
              variant="outline"
-             disabled={!input.canRecover}
+-            disabled={!input.canRecover}
 -            onClick={() => input.onRecover(take.id)}
-+            onClick={() => input.onRecover({ id: offered.id, thenRecord: false })}
++            disabled={!elsewhere && !input.canRecover}
++            onClick={onRecover}
            >
              {gt({ context: "verb, transcribes an unfinished dictation" })`Recover`}
            </Button>
+-        )}
+-      </>
+-    ),
+-  };
++          <Button size="xs" variant="ghost" onClick={() => void discardDictationTake(offered.id)}>
++            {gt({ context: "verb, deletes an unfinished dictation" })`Dismiss`}
++          </Button>
++        </ComposerBanner.Actions>
++      </ComposerBanner.Row>
++    </ComposerBanner.Root>
++  );
++}
++
++/** Recovers a dictation into the field it was recorded in once the composer has opened that field. */
++export function useRequestedDictationRecovery(speech: {
++  readonly ownerKey: string;
++  readonly canContinue: boolean;
++  readonly recover: (saved: SavedDictation) => Promise<void>;
++}): void {
++  const takes = useRecoverableDictations();
++  const { ownerKey, canContinue, recover } = speech;
++  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- answers a request made before this field mounted, once the microphone's destination connects
++  useEffect(() => {
++    const take = takes.find((candidate) => candidate.ownerKey === ownerKey);
++    const saved = take && requestedRecovery(take);
++    if (!saved || !canContinue) return;
++    markContinued(take);
++    void recover(saved);
++  }, [takes, ownerKey, canContinue, recover]);
+ }
 diff --git a/apps/web/src/components/settings/VoiceSettingsPanel.browser.test.tsx b/apps/web/src/components/settings/VoiceSettingsPanel.browser.test.tsx
 index 8285efd171..6d26ae1c3e 100644
 --- a/apps/web/src/components/settings/VoiceSettingsPanel.browser.test.tsx
@@ -166,7 +401,7 @@ index 8285efd171..6d26ae1c3e 100644
            };
          },
 diff --git a/apps/web/src/components/settings/VoiceSettingsPanel.tsx b/apps/web/src/components/settings/VoiceSettingsPanel.tsx
-index f0440bbbbb..5b8e470839 100644
+index f0440bbbbb..1c0c3d8b4f 100644
 --- a/apps/web/src/components/settings/VoiceSettingsPanel.tsx
 +++ b/apps/web/src/components/settings/VoiceSettingsPanel.tsx
 @@ -79,7 +79,12 @@ import {
@@ -198,7 +433,7 @@ index f0440bbbbb..5b8e470839 100644
 +        <SettingsRow
 +          {...setting("voice-continue-dictations")}
 +          devicePreference
-+          description={gt`Go back to an unfinished dictation, add its transcript and start recording again. The microphone only opens by itself within 10 minutes of the interruption. When off, the composer asks first.`}
++          description={gt`Within 10 minutes of the interruption, go back to the dictation, add its transcript and start recording again. After that, or when off, the composer asks first.`}
 +          control={
 +            <Switch
 +              aria-label={gt`Continue unfinished dictations automatically`}
@@ -244,10 +479,24 @@ index f5c7c30e79..fc56ce9e90 100644
    return (
      (queuedRunEditThreadRef(draftKey) ?? parseScopedThreadKey(draftKey))?.environmentId ===
 diff --git a/apps/web/src/speech/dictationTakes.ts b/apps/web/src/speech/dictationTakes.ts
-index 49e7d8ba4e..3924362cde 100644
+index 49e7d8ba4e..7d6db6aef4 100644
 --- a/apps/web/src/speech/dictationTakes.ts
 +++ b/apps/web/src/speech/dictationTakes.ts
-@@ -16,12 +16,15 @@ const DATABASE_NAME = "t3code:dictation-takes";
+@@ -1,4 +1,5 @@
+ import { encodeSpeechPcm16, speechPcm16ToFloat32 } from "@t3tools/shared/speech";
++import * as Option from "effect/Option";
+ import * as Schema from "effect/Schema";
+ import { useSyncExternalStore } from "react";
+ 
+@@ -7,6 +8,7 @@ import {
+   useLocalStorage,
+   writeLocalStorageValue,
+ } from "../hooks/useLocalStorage";
++import type { AssistantCitationOccurrence } from "../components/chat/assistantCitationCommentDismissal";
+ import { randomUUID } from "../lib/utils";
+ 
+ // A take is the audio of one dictation, saved here while it records and removed once its
+@@ -16,12 +18,15 @@ const DATABASE_NAME = "t3code:dictation-takes";
  const TAKES = "takes";
  const CHUNKS = "chunks";
  const KEEP_TAKES_KEY = "t3code:keep-dictation-takes:v1";
@@ -263,7 +512,21 @@ index 49e7d8ba4e..3924362cde 100644
  
  export interface DictationTake {
    readonly id: string;
-@@ -218,6 +221,36 @@ function createClaim(
+@@ -33,6 +38,13 @@ export interface DictationTake {
+   readonly durationMs: number;
+ }
+ 
++export interface SavedDictation {
++  readonly id: string;
++  readonly thenRecord: boolean;
++}
++
++export type CitedComment = Pick<AssistantCitationOccurrence, "baseHref" | "index">;
++
+ /** Exclusive use of a take, across every tab and window, until it is kept or discarded. */
+ export interface DictationTakeClaim {
+   readonly ownerKey: string;
+@@ -218,6 +230,70 @@ function createClaim(
    };
  }
  
@@ -278,6 +541,40 @@ index 49e7d8ba4e..3924362cde 100644
 +
 +export function markContinued(take: DictationTake): void {
 +  continuedTakes.add(take.id);
++  if (requested?.id === take.id) requested = null;
++}
++
++let requested: SavedDictation | null = null;
++
++/** The field the take was dictated into is not on screen yet, so it recovers the take once it is. */
++export function requestRecovery(saved: SavedDictation): void {
++  requested = saved;
++  recoverable = [...recoverable];
++  for (const listener of listeners) listener();
++}
++
++export function requestedRecovery(take: DictationTake): SavedDictation | null {
++  return requested?.id === take.id ? requested : null;
++}
++
++const CitationOwner = Schema.fromJsonString(
++  Schema.Tuple([Schema.Literal("citation"), Schema.String, Schema.String, Schema.Number]),
++);
++const decodeCitationOwner = Schema.decodeUnknownOption(CitationOwner);
++
++/** A citation's comment is its own dictation target, inside the draft that holds the citation. */
++export function citationDictationKey(draftKey: string, citation: CitedComment): string {
++  return JSON.stringify(["citation", draftKey, citation.baseHref, citation.index]);
++}
++
++export function dictationDraft(ownerKey: string): {
++  readonly draftKey: string;
++  readonly citation: CitedComment | null;
++} {
++  const owner = Option.getOrNull(decodeCitationOwner(ownerKey));
++  if (!owner) return { draftKey: ownerKey, citation: null };
++  const [, draftKey, baseHref, index] = owner;
++  return { draftKey, citation: { baseHref, index } };
 +}
 +
 +// `navigator.userActivation` can carry over from the page before a reload, so listen instead.
@@ -300,7 +597,7 @@ index 49e7d8ba4e..3924362cde 100644
  /** Starts saving a dictation as it records, or returns null when saving is off or unsupported. */
  export function beginDictationTake(input: {
    readonly ownerKey: string;
-@@ -226,7 +259,8 @@ export function beginDictationTake(input: {
+@@ -226,7 +302,8 @@ export function beginDictationTake(input: {
    if (!readLocalStorageValue(KEEP_TAKES_KEY, true, Schema.Boolean)) return null;
    if (typeof indexedDB === "undefined" || !navigator.locks) return null;
    const id = randomUUID();
@@ -310,7 +607,7 @@ index 49e7d8ba4e..3924362cde 100644
  }
  
  /** Takes over a saved dictation, or returns null when another window has it or it is gone. */
-@@ -277,6 +311,14 @@ export function useKeepsDictationTakes(): boolean {
+@@ -277,6 +354,14 @@ export function useKeepsDictationTakes(): boolean {
    return useLocalStorage(KEEP_TAKES_KEY, true, Schema.Boolean)[0];
  }
  
@@ -410,17 +707,17 @@ index b4e9a014fc..8c0a99c0a1 100644
    ["the transcript lands", () => mocks.voice.stop(), true],
    ["the user discards the recording", () => mocks.voice.cancel(), true],
 diff --git a/apps/web/src/speech/useEnvironmentSpeechInput.ts b/apps/web/src/speech/useEnvironmentSpeechInput.ts
-index 53fc52a241..2a27ef49fa 100644
+index 53fc52a241..87490a5545 100644
 --- a/apps/web/src/speech/useEnvironmentSpeechInput.ts
 +++ b/apps/web/src/speech/useEnvironmentSpeechInput.ts
-@@ -59,6 +59,7 @@ import {
-   useRetainedVoiceInputSession,
-   useVoiceInputSessionActivity,
-   useVoiceInputSessionSnapshot,
-+  type SavedDictation,
-   type VoiceInputSessionActivity,
-   type VoiceInputTarget,
- } from "./voiceInputSession";
+@@ -45,6 +45,7 @@ import { usePrimaryEnvironmentId } from "../state/environments";
+ import { environmentPresentations } from "../state/presentation";
+ import { useEnvironmentScope, usePreparedConnection } from "../state/session";
+ import { useAppleSpeechLocales } from "./appleSpeech";
++import type { SavedDictation } from "./dictationTakes";
+ import { preferredSpeechLanguages } from "./preferredSpeechLanguages";
+ import { runEnvironmentSpeech } from "./runEnvironmentSpeech";
+ import {
 @@ -293,7 +294,7 @@ export function useEnvironmentSpeechInput(input: HookInput) {
    const startRequestRef = useRef(0);
    const grantedPressRef = useRef<{
@@ -487,21 +784,23 @@ index 53fc52a241..2a27ef49fa 100644
      prewarm: useStableCallback(() => {
        if (rawAudio || !grantId || !prepared || cloudProvider || onDevice || state.phase !== "idle")
 diff --git a/apps/web/src/speech/voiceInputSession.ts b/apps/web/src/speech/voiceInputSession.ts
-index 77368e63d5..5219e435aa 100644
+index 77368e63d5..0e75345bca 100644
 --- a/apps/web/src/speech/voiceInputSession.ts
 +++ b/apps/web/src/speech/voiceInputSession.ts
-@@ -79,6 +79,11 @@ export type VoiceInputTarget = {
-   readonly readContext: () => VoiceRecordingContext;
- };
- 
-+export type SavedDictation = {
-+  readonly id: string;
-+  readonly thenRecord: boolean;
-+};
-+
- export type VoiceInputSessionSnapshot = {
-   readonly state: VoiceInputState;
-   readonly target: VoiceInputTarget | null;
+@@ -32,7 +32,12 @@ import {
+   createAppleSpeechVoiceInputPlatform,
+   createBrowserVoiceInputPlatform,
+ } from "./browserVoiceInput";
+-import { beginDictationTake, claimDictationTake, type DictationTakeClaim } from "./dictationTakes";
++import {
++  beginDictationTake,
++  claimDictationTake,
++  type DictationTakeClaim,
++  type SavedDictation,
++} from "./dictationTakes";
+ import { runEnvironmentSpeech } from "./runEnvironmentSpeech";
+ import {
+   bindAudioGrant,
 @@ -131,6 +136,8 @@ export class VoiceInputSession {
    private target: VoiceInputTarget | null = null;
    /** The saved audio of the recording in progress, or of one whose transcription can be retried. */
@@ -582,7 +881,7 @@ index 77368e63d5..5219e435aa 100644
      this.releaseTake();
      this.controller.ownerChanged();
 diff --git a/docs/user/voice-input.md b/docs/user/voice-input.md
-index 842f75f9a8..48ab4d1ec9 100644
+index 842f75f9a8..609fd44090 100644
 --- a/docs/user/voice-input.md
 +++ b/docs/user/voice-input.md
 @@ -41,7 +41,7 @@ The **Model** line downloads the selected model. To pick another, open **Advance
@@ -590,7 +889,7 @@ index 842f75f9a8..48ab4d1ec9 100644
  - You can keep typing, paste text, or mention files in the chat composer while you dictate. Cancelling dictation keeps your edits.
  - Press the microphone button or `mod+shift+d` to start (`Esc` discards; max recording length: **5 minutes**). While you record, the microphone becomes **Stop**: press it or the shortcut again to put the transcript in your draft without sending.
 -- On web and desktop, a dictation cut short by quitting, a crash or a lost connection isn't lost. Reopen the draft and press **Recover** to add its transcript, or **Discard**. A new thread links to it when it belongs to another draft. The audio stays on your device for up to 7 days, until you do either. To stop saving it, turn off **Settings → Voice → Keep unfinished dictations**.
-+- On web and desktop, a dictation cut short by quitting, a crash or a lost connection isn't lost. T3 Code goes back to that draft, adds the transcript and starts recording again, so you can keep talking. If more than 10 minutes have passed, it adds the transcript when you open the draft and leaves the microphone off. To be asked first, turn off **Settings → Voice → Continue unfinished dictations automatically**, then press **Recover** or **Discard** in the draft, or **Open** in a new thread to get there. The audio stays on your device for up to 7 days, until its text is in the draft or you discard it. To stop saving it, turn off **Settings → Voice → Keep unfinished dictations**.
++- On web and desktop, a dictation cut short by quitting, a crash or a lost connection isn't lost. T3 Code goes back to that draft, or to the citation comment you were dictating, adds the transcript and starts recording again, so you can keep talking. If more than 10 minutes have passed, a tab above the composer offers it instead: **Recover** opens its draft and adds the transcript, **Dismiss** deletes it. To always be asked, turn off **Settings → Voice → Continue unfinished dictations automatically**. The audio stays on your device for up to 7 days, until its text is in the draft or you dismiss it. To stop saving it, turn off **Settings → Voice → Keep unfinished dictations**.
  - Configure tap vs. hold behavior in **Settings → Voice → Advanced → Dictation shortcut** (**Auto**, **Hold**, or **Toggle**), or remap the chord in [Keybindings](./keybindings.md).
  - Pressing **Send** (or Save/Comment/Submit) while recording finishes transcription and submits automatically.
  
