@@ -1,0 +1,23 @@
+# Sidebar Tabs
+
+Four tabs above the thread list, **Inbox**, **Working**, **Snoozed** and **Settled**, instead of collapsible sections at the bottom. One shows at a time, and the choice is remembered on this device.
+
+```text
+Search                            ≡  ✎
+[Inbox 12]  Working 3  Snoozed 2  Settled 120
+```
+
+- **Hover a tab** to see its first ten threads without switching to it. Click one to open it. The tab already open has no preview, since its threads are listed below.
+- **Counts are live** and always show. Working is always written out, in blue with its count. It counts running threads and threads waiting on a subagent, a background task or a watched pull request, across the projects the sidebar is showing.
+- **Inbox** holds unsent drafts, pinned threads and active threads. **Working** also lists pinned and grouped threads that are running. They keep their place in the inbox too, so the two counts can overlap.
+- The open thread shows only in its own tab. When you send a message, an unpinned, ungrouped thread moves from Inbox to Working and comes back when it finishes.
+- **Search** still covers every tab, and hides the tabs while you type.
+- Thread shortcuts (next, previous, jump to number) follow the tab that is open.
+- A narrow sidebar swaps the Settled, Snoozed and Inbox labels for icons, in that order.
+- You can no longer drag a thread to Settled, or out of Snoozed and Settled. Use the buttons or menu on the row. Reordering in the inbox and dragging a thread to the composer still work.
+
+New text appears in English in every language. The second patch only updates official tests, so nothing visible changes if it is skipped.
+
+Run `./install.sh sidebar-tabs` from the repository root, then [activate the frontend](../../../README.md#activate-once).
+
+**Retire when** an official nightly shows these sections as tabs. Every rebuild for a new version compares the official section headers with the ones listed in [upstream.json](upstream.json), and notifies when they change.

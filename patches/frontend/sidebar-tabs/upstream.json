@@ -1,0 +1,21 @@
+{
+  "title": "Sidebar Tabs",
+  "ends": "An official nightly shows Inbox, Working, Snoozed and Settled as tabs. Then remove the patch, its catalog rows and the fork branch.",
+  "link": "https://github.com/mateusfbsoares/t3-patches/tree/main/patches/frontend/sidebar-tabs",
+  "watch": [
+    {
+      "label": "sidebar section headers",
+      "file": "apps/web/src/components/sidebar/SidebarListMarkers.tsx",
+      "from": "export function SidebarSectionHeader(",
+      "to": "\n}\n",
+      "fingerprint": "d8a60dcf850ff3be"
+    },
+    {
+      "label": "where the sections are listed",
+      "file": "apps/web/src/components/Sidebar.tsx",
+      "lines": "marker: \"(working|snoozed|settled)-header\"",
+      "fingerprint": "0d34ac275b997ed2"
+    }
+  ],
+  "reviewed": "v0.1.18-nightly.20261221.6574"
+}
