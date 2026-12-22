@@ -140,7 +140,7 @@ index 0000000000..905e551d5d
 +  );
 +}
 diff --git a/apps/web/src/components/chat/RunUsageGrid.tsx b/apps/web/src/components/chat/RunUsageGrid.tsx
-index 1b194fc420..193254c1b2 100644
+index 1b194fc420..d91439cdb0 100644
 --- a/apps/web/src/components/chat/RunUsageGrid.tsx
 +++ b/apps/web/src/components/chat/RunUsageGrid.tsx
 @@ -4,6 +4,8 @@ import {
@@ -204,9 +204,9 @@ index 1b194fc420..193254c1b2 100644
 -      {rows.map(({ driver, name, own, effort, session, weekly, tokens, resets }) => {
 +    <span
 +      className={cn(
-+        "grid w-fit items-center tabular-nums",
++        "grid w-fit items-center text-xs tabular-nums",
 +        gridCols,
-+        compact ? "gap-x-1.5 text-[11px]" : "gap-x-3 text-xs",
++        compact ? "gap-x-1.5" : "gap-x-3",
 +        actions ? "gap-y-0" : "gap-y-0.5",
 +      )}
 +    >
