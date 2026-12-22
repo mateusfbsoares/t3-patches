@@ -10,4 +10,4 @@ New text (`You:`) appears in English in every language.
 
 Run `./install.sh thread-snippet` from the repository root, then [activate the frontend](../../../README.md#activate-once).
 
-**Retire when** an official nightly adds a built-in context refresher or latest-message preview below the thread title. Every rebuild checks `SidebarThreadRow.tsx` against [upstream.json](upstream.json).
+**Retire when** an official nightly adds a built-in context refresher or latest-message preview below the thread title (tracked in upstream discussion [#63356](https://github.com/pingdotgg/t3code/discussions/63356)). Every rebuild checks `SidebarThreadRow.tsx` against [upstream.json](upstream.json).
