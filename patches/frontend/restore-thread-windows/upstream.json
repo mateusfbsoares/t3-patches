@@ -16,6 +16,13 @@
       "from": "export const useThreadPopoutStore",
       "to": "\n}",
       "fingerprint": "0e4b93a36b3f35b6"
+    },
+    {
+      "label": "how a thread window opens",
+      "file": "apps/web/src/threadPopoutStore.ts",
+      "from": "export async function openThreadPopout(",
+      "to": "\n}",
+      "fingerprint": "25ea2a924fe5f433"
     }
   ],
   "reviewed": "v0.1.18-nightly.20261221.6574"

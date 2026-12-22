@@ -1,6 +1,6 @@
 diff --git a/apps/web/src/components/ThreadPopoutHost.browser.test.tsx b/apps/web/src/components/ThreadPopoutHost.browser.test.tsx
 new file mode 100644
-index 0000000000..638aececf8
+index 0000000000..4989f75bc0
 --- /dev/null
 +++ b/apps/web/src/components/ThreadPopoutHost.browser.test.tsx
 @@ -0,0 +1,95 @@
@@ -77,12 +77,12 @@ index 0000000000..638aececf8
 +  using _environment = installFakeEnvironment([thread]);
 +  await using _app = await openApp();
 +  expect(await openThreadPopout(ref, loadChat)).toBe(true);
-+  expect(readSavedThreadPopouts()).toEqual([ref]);
++  expect(readSavedThreadPopouts()).toMatchObject([{ threadRef: ref }]);
 +
 +  closeThreadPopout(ref);
 +
 +  // Quitting closes the windows too, so the list keeps them while this page may be closing.
-+  expect(readSavedThreadPopouts()).toEqual([ref]);
++  expect(readSavedThreadPopouts()).toMatchObject([{ threadRef: ref }]);
 +  await vi.waitFor(() => expect(readSavedThreadPopouts()).toEqual([]), { timeout: 3_000 });
 +});
 +
@@ -92,7 +92,7 @@ index 0000000000..638aececf8
 +  using _environment = installFakeEnvironment([threadWithHistory("popout-other", 1)]);
 +  localStorage.setItem(
 +    "t3code:thread-popouts:v1",
-+    JSON.stringify([{ threadRef: ref, width: 900, height: 700 }]),
++    JSON.stringify([{ threadRef: ref, width: 900, height: 700, maximized: false }]),
 +  );
 +  await using _app = await openApp();
 +
@@ -100,7 +100,7 @@ index 0000000000..638aececf8
 +  expect(threadPopoutWindow(ref)).toBeUndefined();
 +});
 diff --git a/apps/web/src/components/ThreadPopoutHost.tsx b/apps/web/src/components/ThreadPopoutHost.tsx
-index e591340e60..d14225ff66 100644
+index e591340e60..d3eb8ee596 100644
 --- a/apps/web/src/components/ThreadPopoutHost.tsx
 +++ b/apps/web/src/components/ThreadPopoutHost.tsx
 @@ -1,10 +1,11 @@
@@ -128,7 +128,7 @@ index e591340e60..d14225ff66 100644
  import {
    type CommandHandlers,
    registerCommands,
-@@ -26,6 +32,7 @@ import {
+@@ -26,12 +32,14 @@ import {
    isThreadRouteSnapshotAuthoritative,
    resolveThreadRouteRenderState,
  } from "../threadRoutes";
@@ -136,7 +136,14 @@ index e591340e60..d14225ff66 100644
  import {
    closeAllThreadPopouts,
    closeThreadPopout,
-@@ -181,12 +188,64 @@ function ThreadPopoutWindow({ popout }: { readonly popout: ThreadPopout }) {
+   revealThreadPopout,
+   useThreadPopoutStore,
+   type ThreadPopout,
++  type ThreadPopoutSize,
+ } from "../threadPopoutStore";
+ import type { ChatComposerHandle } from "./chat/ChatComposer";
+ import { registerOpenFavoriteEditorCommand } from "./chat/OpenInPickerShortcut";
+@@ -181,12 +189,71 @@ function ThreadPopoutWindow({ popout }: { readonly popout: ThreadPopout }) {
    );
  }
  
@@ -146,9 +153,11 @@ index e591340e60..d14225ff66 100644
 + */
 +function RestoreThreadPopout({
 +  threadRef,
++  size,
 +  onSettled,
 +}: {
 +  readonly threadRef: ScopedThreadRef;
++  readonly size: ThreadPopoutSize;
 +  readonly onSettled: (threadRef: ScopedThreadRef) => void;
 +}) {
 +  const messages = useMessages();
@@ -159,11 +168,11 @@ index e591340e60..d14225ff66 100644
 +  );
 +  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- opens the native window once the server lists its thread
 +  useEffect(() => {
-+    if (listed) popOutThread(threadRef, messages);
++    if (listed) popOutThread(threadRef, messages, size);
 +    else if (authoritative) forgetThreadPopout(threadRef);
 +    else return;
 +    onSettled(threadRef);
-+  }, [authoritative, listed, messages, onSettled, threadRef]);
++  }, [authoritative, listed, messages, onSettled, size, threadRef]);
 +  return null;
 +}
 +
@@ -171,9 +180,14 @@ index e591340e60..d14225ff66 100644
 +function RestoreThreadPopouts() {
 +  const [pending, setPending] = useState(readSavedThreadPopouts);
 +  const settle = (threadRef: ScopedThreadRef) =>
-+    setPending((current) => current.filter((entry) => entry !== threadRef));
-+  return pending.map((threadRef) => (
-+    <RestoreThreadPopout key={threadKey(threadRef)} threadRef={threadRef} onSettled={settle} />
++    setPending((current) => current.filter((entry) => entry.threadRef !== threadRef));
++  return pending.map(({ threadRef, size }) => (
++    <RestoreThreadPopout
++      key={threadKey(threadRef)}
++      threadRef={threadRef}
++      size={size}
++      onSettled={settle}
++    />
 +  ));
 +}
 +
@@ -205,16 +219,20 @@ index e591340e60..d14225ff66 100644
  /** What the main window shows for a thread that is open in its own window. */
 diff --git a/apps/web/src/savedThreadPopouts.ts b/apps/web/src/savedThreadPopouts.ts
 new file mode 100644
-index 0000000000..0c0b790fce
+index 0000000000..18609e1b5a
 --- /dev/null
 +++ b/apps/web/src/savedThreadPopouts.ts
-@@ -0,0 +1,109 @@
+@@ -0,0 +1,122 @@
 +import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 +import { ScopedThreadRef } from "@t3tools/contracts";
 +import * as Schema from "effect/Schema";
 +
 +import { getLocalStorageItem, setLocalStorageItem } from "./hooks/useLocalStorage";
-+import { type ThreadPopout, useThreadPopoutStore } from "./threadPopoutStore";
++import {
++  type ThreadPopout,
++  type ThreadPopoutSize,
++  useThreadPopoutStore,
++} from "./threadPopoutStore";
 +
 +const STORAGE_KEY = "t3code:thread-popouts:v1";
 +
@@ -232,9 +250,9 @@ index 0000000000..0c0b790fce
 +  threadRef: ScopedThreadRef,
 +  width: Schema.Number,
 +  height: Schema.Number,
++  maximized: Schema.optionalKey(Schema.Boolean),
 +});
 +type SavedThreadPopout = typeof SavedThreadPopout.Type;
-+type Size = Pick<SavedThreadPopout, "width" | "height">;
 +const SavedThreadPopouts = Schema.Array(SavedThreadPopout);
 +
 +function readSaved(): ReadonlyArray<SavedThreadPopout> {
@@ -254,9 +272,15 @@ index 0000000000..0c0b790fce
 +  }
 +}
 +
-+/** The threads whose windows were open when the app last closed or reloaded. */
-+export function readSavedThreadPopouts(): ReadonlyArray<ScopedThreadRef> {
-+  return readSaved().map((entry) => entry.threadRef);
++/** The windows that were open when the app last closed or reloaded. */
++export function readSavedThreadPopouts(): ReadonlyArray<{
++  readonly threadRef: ScopedThreadRef;
++  readonly size: ThreadPopoutSize;
++}> {
++  return readSaved().map(({ threadRef, width, height, maximized = false }) => ({
++    threadRef,
++    size: { width, height, maximized },
++  }));
 +}
 +
 +export function forgetThreadPopout(threadRef: ScopedThreadRef): void {
@@ -264,33 +288,36 @@ index 0000000000..0c0b790fce
 +  writeSaved(readSaved().filter((entry) => scopedThreadKey(entry.threadRef) !== key));
 +}
 +
++/**
++ * No event or property says that a window is maximized. A maximized one has no shadow, which
++ * `outerWidth` otherwise counts on Wayland, and leaves room only for the desktop's own bars, which
++ * `availWidth` does not subtract there. A full screen window counts too.
++ */
++function isMaximized(view: Window): boolean {
++  const zoom = window.desktopBridge?.getWindowZoomFactor?.() ?? 1;
++  const hasShadow = view.outerWidth - view.innerWidth * zoom > 2;
++  const fillsScreen =
++    view.outerWidth >= view.screen.availWidth * 0.85 &&
++    view.outerHeight >= view.screen.availHeight * 0.85;
++  return fillsScreen && !hasShadow;
++}
++
 +function savePopout({ key, threadRef, window: view }: ThreadPopout): void {
-+  const entry = { threadRef, width: view.outerWidth, height: view.outerHeight };
++  const entry = {
++    threadRef,
++    width: view.outerWidth,
++    height: view.outerHeight,
++    maximized: isMaximized(view),
++  };
 +  const saved = readSaved();
 +  const index = saved.findIndex((other) => scopedThreadKey(other.threadRef) === key);
 +  writeSaved(index < 0 ? [...saved, entry] : saved.with(index, entry));
 +}
 +
-+/**
-+ * Gives the window the outer size it had. On Wayland `resizeTo` leaves out the shadow that
-+ * `outerWidth` counts, so the size it lands on is corrected once by the difference. Without that
-+ * the window would grow on every restart.
-+ */
-+function restoreSize(view: Window, { width, height }: Size): void {
-+  if (view.outerWidth === width && view.outerHeight === height) return;
-+  view.resizeTo(width, height);
-+  window.setTimeout(() => {
-+    const extraWidth = view.outerWidth - width;
-+    const extraHeight = view.outerHeight - height;
-+    if (view.closed || (extraWidth === 0 && extraHeight === 0)) return;
-+    view.resizeTo(width - extraWidth, height - extraHeight);
-+  }, RESIZE_SETTLE_MS);
-+}
-+
 +function trackPopout(popout: ThreadPopout): void {
-+  const saved = readSaved().find((entry) => scopedThreadKey(entry.threadRef) === popout.key);
-+  if (saved) restoreSize(popout.window, saved);
-+  else savePopout(popout);
++  // A restored window can still be on its way to the size it was saved with.
++  const saved = readSaved().some((entry) => scopedThreadKey(entry.threadRef) === popout.key);
++  if (!saved) savePopout(popout);
 +  let settling: number | undefined;
 +  popout.window.addEventListener("resize", () => {
 +    window.clearTimeout(settling);
@@ -318,8 +345,123 @@ index 0000000000..0c0b790fce
 +    }
 +  });
 +}
+diff --git a/apps/web/src/threadPopoutActions.ts b/apps/web/src/threadPopoutActions.ts
+index 7f6501533d..7a062d3c98 100644
+--- a/apps/web/src/threadPopoutActions.ts
++++ b/apps/web/src/threadPopoutActions.ts
+@@ -4,11 +4,16 @@ import { type M, msg } from "gt-react";
+ 
+ import { toastManager } from "./components/ui/toast";
+ import { useOwnerWindow } from "./lib/ownerWindow";
+-import { closeThreadPopout, openThreadPopout, useThreadPopoutStore } from "./threadPopoutStore";
++import {
++  closeThreadPopout,
++  openThreadPopout,
++  type ThreadPopoutSize,
++  useThreadPopoutStore,
++} from "./threadPopoutStore";
+ import { buildThreadRouteParams } from "./threadRoutes";
+ 
+ /** Opens the thread in its own window. A failure leaves the thread where it is and says so. */
+-export function popOutThread(threadRef: ScopedThreadRef, m: M): void {
++export function popOutThread(threadRef: ScopedThreadRef, m: M, size?: ThreadPopoutSize): void {
+   const reportFailure = (error?: unknown) => {
+     toastManager.add({
+       type: "error",
+@@ -16,9 +21,12 @@ export function popOutThread(threadRef: ScopedThreadRef, m: M): void {
+       ...(error instanceof Error ? { description: error.message } : {}),
+     });
+   };
+-  void openThreadPopout(threadRef, () => import("./components/threadPopoutChat")).then((opened) => {
+-    if (!opened) reportFailure();
+-  }, reportFailure);
++  void openThreadPopout(threadRef, () => import("./components/threadPopoutChat"), size).then(
++    (opened) => {
++      if (!opened) reportFailure();
++    },
++    reportFailure,
++  );
+ }
+ 
+ /**
+diff --git a/apps/web/src/threadPopoutStore.ts b/apps/web/src/threadPopoutStore.ts
+index 314944d705..cdf6d66c47 100644
+--- a/apps/web/src/threadPopoutStore.ts
++++ b/apps/web/src/threadPopoutStore.ts
+@@ -252,6 +252,45 @@ function stylesLoaded(child: Document): Promise<unknown> {
+   );
+ }
+ 
++/** The outer size of a pop-out's window, and whether it was maximized. */
++export interface ThreadPopoutSize {
++  readonly width: number;
++  readonly height: number;
++  readonly maximized: boolean;
++}
++
++/** `outerWidth` and `outerHeight` change some time after `resizeTo`, and after the resize event. */
++async function resizeAndWait(child: Window, width: number, height: number): Promise<void> {
++  const before = [child.outerWidth, child.outerHeight];
++  child.resizeTo(width, height);
++  // A desktop that ignores the request must not hold the window back.
++  for (let waited = 0; waited < 500; waited += 20) {
++    await new Promise((resolve) => window.setTimeout(resolve, 20));
++    if (child.outerWidth !== before[0] || child.outerHeight !== before[1]) return;
++  }
++}
++
++/**
++ * Sizes a window that was opened hidden, then shows it. The order matters on GNOME, which maximizes
++ * a window that first appears about as large as the screen. That is also the only way to get a
++ * maximized window back, since a page cannot maximize one. Elsewhere it only fills the screen.
++ */
++async function showAtSize(child: Window, name: string, size: ThreadPopoutSize): Promise<void> {
++  if (size.maximized) {
++    await resizeAndWait(child, child.screen.availWidth, child.screen.availHeight);
++  } else if (child.outerWidth !== size.width || child.outerHeight !== size.height) {
++    await resizeAndWait(child, size.width, size.height);
++    // On Wayland `resizeTo` leaves out the shadow that `outerWidth` counts. Without this
++    // correction the window would grow on every restart.
++    const extraWidth = child.outerWidth - size.width;
++    const extraHeight = child.outerHeight - size.height;
++    if (extraWidth !== 0 || extraHeight !== 0) {
++      await resizeAndWait(child, size.width - extraWidth, size.height - extraHeight);
++    }
++  }
++  await window.desktopBridge?.revealThreadPopout(name);
++}
++
+ const opening = new Set<string>();
+ // One entry for each open that is still waiting. `closeAllThreadPopouts` calls them.
+ const cancelPendingOpens = new Set<() => void>();
+@@ -266,6 +305,8 @@ export async function openThreadPopout(
+   // The caller imports the chat. The EPUB preview page bundles this store too, and an import()
+   // here makes Rolldown move the main page's modules into extra eagerly loaded chunks.
+   loadChat: () => Promise<typeof import("./components/threadPopoutChat")>,
++  /** Opens the window like this instead of at the default size. */
++  size?: ThreadPopoutSize,
+ ): Promise<boolean> {
+   if (revealThreadPopout(threadRef)) return true;
+   const key = scopedThreadKey(threadRef);
+@@ -286,7 +327,7 @@ export async function openThreadPopout(
+     const name = `t3-thread-popout:${openedPopouts}`;
+     await window.desktopBridge?.allowThreadPopout(name);
+     if (cancelled) return true;
+-    const child = window.open("about:blank", name, "popup");
++    const child = window.open("about:blank", name, size ? "popup,show=no" : "popup");
+     if (child === null) return false;
+     makeNodesWithThisDocument(child.document);
+     trackPenPresses(child.document);
+@@ -301,6 +342,7 @@ export async function openThreadPopout(
+     const closed = new Promise<"closed">((resolve) => {
+       child.addEventListener("pagehide", () => resolve("closed"), { once: true });
+     });
++    if (size) await showAtSize(child, name, size);
+     // The chat loads here, with the first pop-out, so pages without one do not download it. It
+     // must not load under Suspense instead: React holds a suspended tree back for a moment before
+     // it shows it, and the composer's editor is destroyed when its first render is not shown at
 diff --git a/docs/user/thread-sidebar.md b/docs/user/thread-sidebar.md
-index 2a52da5c65..626a3f2040 100644
+index 2a52da5c65..f223ffc4d3 100644
 --- a/docs/user/thread-sidebar.md
 +++ b/docs/user/thread-sidebar.md
 @@ -144,7 +144,7 @@ In the desktop app, enable **Settings → Labs → Thread pop-out windows**. The
@@ -327,7 +469,7 @@ index 2a52da5c65..626a3f2040 100644
  - New threads, Settings, and the command palette open in the main window. The pop-out stays open.
  - A browser tab that the desktop app hosts stays in the main window. Its tab in the pop-out offers **Return to main window to view browser**. Side chats and other threads opened as right-panel tabs show again when the thread returns.
 -- Pop-outs close with the main window.
-+- Pop-outs close with the main window. The ones that were open come back, at the size they had, the next time the app opens.
++- Pop-outs close with the main window. The ones that were open come back, at the size they had or maximized, the next time the app opens.
  
  ## Side chats
  

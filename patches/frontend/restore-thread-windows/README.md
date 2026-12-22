@@ -3,12 +3,14 @@
 Threads you had open in their own windows open again with the app. Officially they are gone after every restart, and you have to pop each one out again.
 
 - It works after quitting, an app update, a reload or a crash.
-- Each window comes back at the size it had. It does not come back at the same place on the screen: Wayland does not let apps choose that.
+- Each window comes back maximized if it was maximized, or else at the size it had. A full screen window comes back maximized.
+- It does not come back at the same place on the screen: Wayland does not let apps choose that.
+- The app gives its pages no way to maximize a window, so the patch relies on GNOME, which maximizes a window that first appears about as large as the screen (its `auto-maximize` setting, on by default). Other desktops get a window that fills the screen. For the same reason, a window you had made almost as large as the screen by hand can come back maximized.
 - A window you closed yourself, or a thread you brought back to the main window, stays closed. The exception is closing it less than a second before the app: the two look the same, so it opens again.
 - A thread that was archived or deleted meanwhile is skipped. One on another machine opens once that machine connects.
 - It needs **Settings → Labs → Thread pop-out windows**, the official setting for these windows.
 
-The list is kept in the app's local storage (thread ids and window sizes only).
+The list is kept in the app's local storage (thread ids, window sizes and whether each was maximized).
 
 Run `./install.sh restore-thread-windows` from the repository root, then [activate the frontend](../../../README.md#activate-once).
 
