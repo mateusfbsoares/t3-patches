@@ -6,12 +6,16 @@ While you dictate in the composer, Enter writes the transcript instead of sendin
 | --- | --- | --- |
 | Enter | Finishes and sends | Finishes and leaves the text in the composer. Press Enter again to send. |
 | Ctrl+Enter (Cmd+Enter on Mac) | Finishes, then sends and opens the next thread, queues, or starts in the background, depending on the thread | Finishes and sends in the open thread |
+| Ctrl+Shift+Enter (Cmd+Shift+Enter on Mac) | Sends the first queued message now, if there is one | Finishes and queues behind the running turn, or steers it if queueing is your default. With nothing running, it just sends. |
 | Send button | Finishes and sends | Unchanged |
 
-If you press Enter again before the transcript is ready, the message is sent once it is. Outside dictation, both shortcuts work as before.
+If you press Enter again before the transcript is ready, the message is sent once it is. Outside dictation, these shortcuts work as before.
 
 - **0001** is [upstream PR 49331](https://github.com/pingdotgg/t3code/pull/49331) by [Hristijan Manasijev](https://github.com/KIKOmanasijev), unmodified.
 - **0002** adds the Ctrl+Enter behavior and needs 0001.
+- **0003** adds the Ctrl+Shift+Enter behavior and needs 0002.
+
+To use Shift for queueing while typing too, no patch is needed. In **Settings → Keybindings**, change **Composer: Opposite Queue or Steer Action** from Ctrl+Enter to Shift+Enter. While a turn runs, Shift+Enter then queues, Ctrl+Enter steers like Enter, and Alt+Enter adds a new line.
 
 Run `./install.sh enter-finishes-dictation` from the repository root, then [activate the frontend](../../../README.md#activate-once).
 

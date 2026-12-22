@@ -1,0 +1,84 @@
+diff --git a/apps/web/src/components/ChatView.tsx b/apps/web/src/components/ChatView.tsx
+index 467f28b40e..27a9877edd 100644
+--- a/apps/web/src/components/ChatView.tsx
++++ b/apps/web/src/components/ChatView.tsx
+@@ -3423,15 +3423,14 @@ export default function ChatView(props: ChatViewProps) {
+       },
+       "thread.steerQueuedMessage": ({ event }) => {
+         if (event.isComposing || event.keyCode === 229) return false;
+-        // Leave Ctrl+Enter to dictation submission on non-Mac platforms.
++        // Leave Ctrl+Enter to dictation submission on non-Mac platforms, and Mod+Shift+Enter on all.
+         if (
+           (composerRef.current?.isVoiceInputActive() || hasPresentedActiveVoiceInput()) &&
+           event.key === "Enter" &&
+-          event.ctrlKey &&
+-          !event.metaKey &&
+-          !event.shiftKey &&
+           !event.altKey &&
+-          !isMacPlatform(navigator.platform)
++          (event.shiftKey
++            ? event.ctrlKey || event.metaKey
++            : event.ctrlKey && !event.metaKey && !isMacPlatform(navigator.platform))
+         ) {
+           return false;
+         }
+diff --git a/apps/web/src/components/chat/ChatComposer.tsx b/apps/web/src/components/chat/ChatComposer.tsx
+index 0e9c537a0f..ff1bd348c7 100644
+--- a/apps/web/src/components/chat/ChatComposer.tsx
++++ b/apps/web/src/components/chat/ChatComposer.tsx
+@@ -3127,15 +3127,16 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+   const finishDictationOnEnter = (event: KeyboardEvent) => {
+     if (voiceInputActive && enterSendsDictation(event)) {
+       event.preventDefault();
++      const running = phase === "running" || phase === "connecting";
+       submitComposer(
+         undefined,
+         resolveComposerDispatchMode({
+-          running: phase === "running" || phase === "connecting",
+-          alternateModifier: false,
++          running,
++          alternateModifier: event.shiftKey,
+           canSteer,
+           activeTurnDefault: followUpBehavior,
+         }),
+-        "foreground",
++        running && event.shiftKey ? "alternate" : "foreground",
+       );
+       return true;
+     }
+diff --git a/apps/web/src/composer-logic.test.ts b/apps/web/src/composer-logic.test.ts
+index ff8cf90a08..7a2761baf1 100644
+--- a/apps/web/src/composer-logic.test.ts
++++ b/apps/web/src/composer-logic.test.ts
+@@ -304,7 +304,8 @@ describe("enterSendsDictation", () => {
+     ["Ctrl+Enter", {}, true],
+     ["Cmd+Enter", { ctrlKey: false, metaKey: true }, true],
+     ["plain Enter", { ctrlKey: false }, false],
+-    ["Ctrl+Shift+Enter", { shiftKey: true }, false],
++    ["Ctrl+Shift+Enter", { shiftKey: true }, true],
++    ["Shift+Enter", { ctrlKey: false, shiftKey: true }, false],
+     ["Ctrl+Alt+Enter", { altKey: true }, false],
+     ["a held key repeat", { repeat: true }, false],
+     ["a composing key", { isComposing: true }, false],
+diff --git a/apps/web/src/composer-logic.ts b/apps/web/src/composer-logic.ts
+index f8229b5721..91266d5a2e 100644
+--- a/apps/web/src/composer-logic.ts
++++ b/apps/web/src/composer-logic.ts
+@@ -82,7 +82,8 @@ export function enterFinishesDictation(input: {
+ 
+ /**
+  * Ctrl or Cmd+Enter while dictating finishes and sends in the open thread. Outside dictation the
+- * same chord can queue, send in the background or move to the next thread.
++ * same chord can queue, send in the background or move to the next thread. With Shift it takes the
++ * opposite queue or steer action, so the caller reads `event.shiftKey`.
+  */
+ export function enterSendsDictation(
+   event: ShortcutEventLike & { isComposing?: boolean; keyCode?: number; repeat?: boolean },
+@@ -90,7 +91,6 @@ export function enterSendsDictation(
+   return (
+     event.key === "Enter" &&
+     (event.ctrlKey || event.metaKey) &&
+-    !event.shiftKey &&
+     !event.altKey &&
+     !event.isComposing &&
+     event.keyCode !== 229 &&
