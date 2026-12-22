@@ -1,0 +1,21 @@
+{
+  "title": "Side Chat Shortcut",
+  "ends": "An official nightly has a key command that asks about the selection in a side chat. Then remove the patch, its catalog rows and the fork branch.",
+  "link": "https://github.com/pingdotgg/t3code/discussions/40860",
+  "watch": [
+    {
+      "label": "selection and side chat key commands",
+      "file": "packages/contracts/src/keybindings.ts",
+      "lines": "\"[\\w.]*([Ss]election|[Ss]ideChat)[\\w.]*\"",
+      "fingerprint": "dbfaa9dcd42e56bb"
+    },
+    {
+      "label": "selection toolbar keys",
+      "file": "apps/web/src/components/chat/AssistantSelectionToolbar.tsx",
+      "from": "  const handleKeyDown = useEffectEvent(",
+      "to": "\n  });",
+      "fingerprint": "078052d0a6c0315c"
+    }
+  ],
+  "reviewed": "v0.1.18-nightly.20261221.6574"
+}

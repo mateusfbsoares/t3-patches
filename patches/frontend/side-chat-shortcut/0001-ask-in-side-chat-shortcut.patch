@@ -1,0 +1,281 @@
+diff --git a/apps/web/src/components/chat/AssistantSelectionToolbar.browser.test.tsx b/apps/web/src/components/chat/AssistantSelectionToolbar.browser.test.tsx
+new file mode 100644
+index 0000000000..dbc03f6f9f
+--- /dev/null
++++ b/apps/web/src/components/chat/AssistantSelectionToolbar.browser.test.tsx
+@@ -0,0 +1,86 @@
++import { EnvironmentId, type AssistantCitation, ThreadId } from "@t3tools/contracts";
++import { useState } from "react";
++import { page, userEvent } from "vite-plus/test/browser";
++import { expect, it, vi } from "vite-plus/test";
++
++import "~/index.css";
++import { render } from "../../../test/render";
++import { AssistantSelectionToolbar } from "./AssistantSelectionToolbar";
++
++const threadRef = {
++  environmentId: EnvironmentId.make("environment"),
++  threadId: ThreadId.make("thread"),
++};
++
++function Harness(props: {
++  onCite: () => boolean;
++  onAskInSideChat?: (citation: AssistantCitation) => boolean;
++}) {
++  const [viewport, setViewport] = useState<HTMLElement | null>(null);
++  return (
++    <>
++      <div ref={setViewport} style={{ height: 300, paddingTop: 100 }}>
++        <p data-assistant-citation-source="message">Side chats keep the main thread clean.</p>
++      </div>
++      <textarea aria-label="Composer" />
++      <AssistantSelectionToolbar
++        viewport={viewport}
++        isWorking={false}
++        threadRef={threadRef}
++        {...props}
++      />
++    </>
++  );
++}
++
++function selectAnswer() {
++  // Earlier renders stay in the document.
++  const text = [...document.querySelectorAll("[data-assistant-citation-source]")].at(
++    -1,
++  )!.firstChild!;
++  const range = document.createRange();
++  range.setStart(text, 0);
++  range.setEnd(text, "Side chats".length);
++  getSelection()!.removeAllRanges();
++  getSelection()!.addRange(range);
++}
++
++const pressShortcut = () => userEvent.keyboard("{Control>}{Alt>}c{/Alt}{/Control}");
++
++it("opens a side chat citing the selection from the keyboard", async () => {
++  const onCite = vi.fn(() => true);
++  const onAskInSideChat = vi.fn((_citation: AssistantCitation) => true);
++  await render(<Harness onCite={onCite} onAskInSideChat={onAskInSideChat} />);
++
++  await pressShortcut();
++  expect(onAskInSideChat).not.toHaveBeenCalled();
++
++  selectAnswer();
++  await expect.element(page.getByRole("button", { name: "Ask in side chat" })).toBeVisible();
++  await pressShortcut();
++
++  expect(onAskInSideChat).toHaveBeenCalledOnce();
++  expect(onAskInSideChat.mock.calls[0]![0]).toMatchObject({
++    ...threadRef,
++    messageId: "message",
++    text: "Side chats",
++  });
++  expect(onCite).not.toHaveBeenCalled();
++  expect(getSelection()!.isCollapsed).toBe(true);
++  await expect.element(page.getByRole("toolbar")).not.toBeInTheDocument();
++});
++
++it("leaves the shortcut alone where side chats are unavailable", async () => {
++  const onCite = vi.fn(() => true);
++  await render(<Harness onCite={onCite} />);
++  selectAnswer();
++  await expect.element(page.getByRole("toolbar")).toBeVisible();
++  const passedThrough = vi.fn((event: KeyboardEvent) => event.defaultPrevented);
++  window.addEventListener("keydown", passedThrough);
++  await pressShortcut();
++  window.removeEventListener("keydown", passedThrough);
++
++  expect(passedThrough).toHaveLastReturnedWith(false);
++  expect(onCite).not.toHaveBeenCalled();
++  await expect.element(page.getByRole("toolbar")).toBeVisible();
++});
+diff --git a/apps/web/src/components/chat/AssistantSelectionToolbar.tsx b/apps/web/src/components/chat/AssistantSelectionToolbar.tsx
+index c3f197e0e0..b5f438d83d 100644
+--- a/apps/web/src/components/chat/AssistantSelectionToolbar.tsx
++++ b/apps/web/src/components/chat/AssistantSelectionToolbar.tsx
+@@ -68,6 +68,7 @@ export function AssistantSelectionToolbar({
+   } | null>(null);
+   const toolbarRef = useRef<HTMLDivElement>(null);
+   const citeButtonRef = useRef<HTMLButtonElement>(null);
++  const sideChatButtonRef = useRef<HTMLButtonElement>(null);
+   const actionsRef = useRef<ReturnType<typeof observeSelectionActions> | null>(null);
+   const backgroundThread = use(BackgroundThreadContext);
+   const hiddenThread = use(HiddenThreadContext);
+@@ -78,20 +79,27 @@ export function AssistantSelectionToolbar({
+   const handleKeyDown = useEffectEvent((event: KeyboardEvent) => {
+     const toolbar = toolbarRef.current;
+     if (!toolbar || event.isComposing || event.defaultPrevented) return;
+-    const citeButton = citeButtonRef.current;
+-    if (citeButton && !citeButton.disabled) {
++    if (citeButtonRef.current || sideChatButtonRef.current) {
+       const context = getShortcutContext?.(event.target) ?? {
+         editableFocus: isEditableFocused(event.target),
+       };
++      const command = resolveShortcutCommand(event, keybindings, { context });
++      const button =
++        command === "chat.citeSelection"
++          ? citeButtonRef.current
++          : command === "chat.askInSideChat"
++            ? sideChatButtonRef.current
++            : null;
+       if (
+-        resolveShortcutCommand(event, keybindings, { context }) === "chat.citeSelection" &&
++        button &&
++        !button.disabled &&
+         // Screen readers can select reply text while focus stays in the composer.
+         (!context.editableFocus ||
+           (viewport !== null && captureAssistantTextSelection(viewport, view.getSelection())))
+       ) {
+         event.preventDefault();
+         event.stopPropagation();
+-        citeButton.click();
++        button.click();
+         return;
+       }
+     }
+@@ -227,7 +235,7 @@ export function AssistantSelectionToolbar({
+       onDismiss: clear,
+     });
+     actionsRef.current = actions;
+-    // Cite belongs to whichever visible timeline owns the selection; Tab stays foreground-only.
++    // Cite and Ask in side chat belong to whichever visible timeline owns the selection; Tab stays foreground-only.
+     if (!hiddenThread) view.document.addEventListener("keydown", handleKeyDown, true);
+     view.document.addEventListener("selectionchange", actions.selectionChanged);
+     return () => {
+@@ -309,7 +317,17 @@ export function AssistantSelectionToolbar({
+         </Button>
+       ) : null}
+       {onAskInSideChat ? (
+-        <Button type="button" size="sm" variant="ghost" disabled={tooLong} onClick={askInSideChat}>
++        <Button
++          ref={sideChatButtonRef}
++          type="button"
++          size="sm"
++          variant="ghost"
++          disabled={tooLong}
++          data-assistant-side-chat-action={
++            hiddenThread ? undefined : tooLong ? "disabled" : "enabled"
++          }
++          onClick={askInSideChat}
++        >
+           <MessagesSquareIcon aria-hidden="true" />
+           {gt`Ask in side chat`}
+         </Button>
+diff --git a/apps/web/src/components/chat/useChatShortcuts.ts b/apps/web/src/components/chat/useChatShortcuts.ts
+index 09bb3b3e8c..754af60713 100644
+--- a/apps/web/src/components/chat/useChatShortcuts.ts
++++ b/apps/web/src/components/chat/useChatShortcuts.ts
+@@ -235,14 +235,17 @@ export function useChatShortcuts(input: ChatShortcutsInput) {
+ 
+     if (!inSideChatPane && shouldTypeToFocusComposer(event)) {
+       const shortcutContext = getShortcutContext();
+-      const claimsCiteSelection =
+-        (event.view?.document ?? document).querySelector(
+-          '[data-assistant-cite-action="enabled"]',
+-        ) !== null &&
+-        resolveShortcutCommand(event, keybindings, { context: shortcutContext }) ===
+-          "chat.citeSelection";
++      const eventDocument = event.view?.document ?? document;
++      const selectionCommand = resolveShortcutCommand(event, keybindings, {
++        context: shortcutContext,
++      });
++      const claimsSelectionAction =
++        (selectionCommand === "chat.citeSelection" &&
++          eventDocument.querySelector('[data-assistant-cite-action="enabled"]') !== null) ||
++        (selectionCommand === "chat.askInSideChat" &&
++          eventDocument.querySelector('[data-assistant-side-chat-action="enabled"]') !== null);
+       if (
+-        !claimsCiteSelection &&
++        !claimsSelectionAction &&
+         !shortcutContext.terminalFocus &&
+         !shortcutContext.previewFocus &&
+         !shortcutContext.modelPickerOpen &&
+diff --git a/apps/web/src/components/settings/KeybindingsSettings.logic.ts b/apps/web/src/components/settings/KeybindingsSettings.logic.ts
+index 937d91b14d..b1f4320d7b 100644
+--- a/apps/web/src/components/settings/KeybindingsSettings.logic.ts
++++ b/apps/web/src/components/settings/KeybindingsSettings.logic.ts
+@@ -619,6 +619,7 @@ const COMMAND_LABELS: Partial<Record<KeybindingCommand, string>> = {
+   "chat.newWithoutProject": msg("Chat: New Without Project"),
+   "chat.find": msg("Chat: Find"),
+   "chat.citeSelection": msg("Chat: Cite Selection"),
++  "chat.askInSideChat": msg("Chat: Ask in Side Chat"),
+   "editor.openFavorite": msg("Editor: Open Favorite"),
+   "modelPicker.toggle": msg("Model Picker: Toggle"),
+   "modelPicker.previousProvider": msg("Model Picker: Previous Provider"),
+diff --git a/apps/web/src/state/server.test.ts b/apps/web/src/state/server.test.ts
+index 54dac8d4ef..89bf75dbce 100644
+--- a/apps/web/src/state/server.test.ts
++++ b/apps/web/src/state/server.test.ts
+@@ -171,6 +171,22 @@ describe("createShortcutKeybindingsAtom", () => {
+     expect(harness.cmdN()).toBe("chat.newLocal");
+   });
+ 
++  it("keeps the side chat shortcut when the server predates its command", () => {
++    const harness = makeHarness({
++      primaryEnvironmentId: PRIMARY,
++      primaryConfig: config(
++        DEFAULT_KEYBINDINGS.filter((rule) => rule.command !== "chat.askInSideChat"),
++      ),
++    });
++    expect(
++      resolveShortcutCommand(
++        { key: "c", metaKey: false, ctrlKey: true, shiftKey: false, altKey: true },
++        harness.keybindings(),
++        { platform: "Linux" },
++      ),
++    ).toBe("chat.askInSideChat");
++  });
++
+   it("produces identical shortcuts for overrides-only defaults, custom bindings, and unbinds", () => {
+     const emptyOverrides = makeHarness({
+       primaryEnvironmentId: PRIMARY,
+diff --git a/docs/user/keybindings.md b/docs/user/keybindings.md
+index fd9aaeed17..94aec9df31 100644
+--- a/docs/user/keybindings.md
++++ b/docs/user/keybindings.md
+@@ -88,6 +88,7 @@ The last matching rule in `keybindings.json` wins, even across different command
+ - `thread.previousTurn` / `thread.nextTurn` (unbound by default): Jumps to the previous or next prompt in the open thread, like the minimap arrows.
+ - `thread.toggleRead` (unbound by default): Marks the focused thread's latest result read or unread.
+ - `chat.citeSelection`: Cites the text selected in an assistant message, like clicking **Cite** (unbound by default).
++- `chat.askInSideChat` (`mod+alt+c`): Opens a side chat citing the text selected in an assistant message, like clicking **Ask in side chat**.
+ - `thread.undo` (`mod+z`): Undoes recent sidebar actions (unpin, settle, snooze, archive, discard draft) within 5 seconds, including consecutive actions of the same kind.
+ - `navigation.back` (`mod+[`) / `navigation.forward` (`mod+]`): Moves through visited pages.
+ - On desktop, `Ctrl+Tab` (`thread.next`) and `Ctrl+Shift+Tab` (`thread.previous`) cycle through the sidebar in the same order as `mod+1` through `mod+9`. Browsers reserve these shortcuts for tabs.
+diff --git a/docs/user/thread-sidebar.md b/docs/user/thread-sidebar.md
+index 2a52da5c65..a6d15392b8 100644
+--- a/docs/user/thread-sidebar.md
++++ b/docs/user/thread-sidebar.md
+@@ -151,7 +151,7 @@ In the desktop app, enable **Settings → Labs → Thread pop-out windows**. The
+ Ask a quick side question about a thread without polluting its history. A side chat starts with the parent thread's context, folder, model, and permissions while the parent keeps working.
+ 
+ - **Start** (web/desktop): Send `/side <question>` or `/btw <question>`, or choose **Side chat** from the right panel's **+** menu.
+-- **Ask about a passage** (web/desktop): Select text in an assistant message and click **Ask in side chat**. A new side chat opens with the selection quoted in its composer. Nothing is sent until you send it, and the parent thread's draft stays as it is. The action shows once the thread's worktree is set up, and needs a server that supports side chats.
++- **Ask about a passage** (web/desktop): Select text in an assistant message and click **Ask in side chat** or press `mod+alt+c`. A new side chat opens with the selection quoted in its composer. Nothing is sent until you send it, and the parent thread's draft stays as it is. The action shows once the thread's worktree is set up, and needs a server that supports side chats.
+ - Side chats stay in their original project. To continue in another project, choose **Fork from this response** under a reply, then move the new thread. On web and desktop, **Context from** links back to the thread that supplied the side chat's context.
+ - **Find later**: Listed under **Side chats** in thread details (web/desktop) or above the composer (mobile); hidden from the main sidebar.
+ - **Bring results back**: Click **Add to chat** in the side chat, or `@`-mention its title in the parent composer (not readable by external OpenCode servers).
+diff --git a/packages/contracts/src/keybindings.ts b/packages/contracts/src/keybindings.ts
+index 1b5636653f..9beb284164 100644
+--- a/packages/contracts/src/keybindings.ts
++++ b/packages/contracts/src/keybindings.ts
+@@ -116,6 +116,7 @@ export const STATIC_KEYBINDING_COMMANDS = [
+   "chat.newWithoutProject",
+   "chat.find",
+   "chat.citeSelection",
++  "chat.askInSideChat",
+   "editor.openFavorite",
+   "usage.cost",
+   "usage.tokens",
+diff --git a/packages/shared/src/keybindings.ts b/packages/shared/src/keybindings.ts
+index 093c9ea23a..3bb13c4ad3 100644
+--- a/packages/shared/src/keybindings.ts
++++ b/packages/shared/src/keybindings.ts
+@@ -138,6 +138,7 @@ export const DEFAULT_KEYBINDINGS: ReadonlyArray<KeybindingRule> = [
+   { key: "mod+shift+n", command: "chat.newLocal", when: "!terminalFocus" },
+   { key: "mod+alt+n", command: "chat.newWithoutProject", when: "!terminalFocus" },
+   { key: "mod+f", command: "chat.find", when: "!terminalFocus && !previewFocus" },
++  { key: "mod+alt+c", command: "chat.askInSideChat", when: "!terminalFocus" },
+   { key: "mod+shift+m", command: "modelPicker.toggle", when: "!terminalFocus" },
+   { key: "mod+shift+h", command: "composer.host", when: "!terminalFocus" },
+   { key: "mod+shift+e", command: "composer.effort", when: "!terminalFocus" },
