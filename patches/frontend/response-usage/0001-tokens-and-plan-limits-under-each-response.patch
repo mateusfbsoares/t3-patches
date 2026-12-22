@@ -1,16 +1,72 @@
 diff --git a/apps/web/src/components/RunUsageCoordinator.tsx b/apps/web/src/components/RunUsageCoordinator.tsx
 new file mode 100644
-index 00000000..4747dee3
+index 00000000..74370a38
 --- /dev/null
 +++ b/apps/web/src/components/RunUsageCoordinator.tsx
-@@ -0,0 +1,30 @@
-+import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
+@@ -0,0 +1,97 @@
++import { executeAtomQuery, runAtomCommand } from "@t3tools/client-runtime/state/runtime";
++import { UsageDay } from "@t3tools/contracts";
 +import { useEffect, useState } from "react";
 +
 +import { appAtomRegistry } from "../rpc/atomRegistry";
 +import { useQuietThreadShells } from "../state/entities";
 +import { serverEnvironment } from "../state/server";
-+import { createRunUsageTracker, type RunUsageSource } from "./chat/runUsageTracker";
++import { environmentThreadDetails } from "../state/threads";
++import { modelTokenRates, runCost, runTokens, type RunTokens } from "./chat/runUsage.logic";
++import {
++  createRunUsageTracker,
++  type AccountRun,
++  type RunUsageSource,
++} from "./chat/runUsageTracker";
++
++const TOKENS_TIMEOUT_MS = 30_000;
++const PRICE_HISTORY_DAYS = 30;
++
++/** Opens the run's thread just long enough to read the totals its provider reported. */
++function readSettledTokens({ environmentId, threadId, runId }: AccountRun) {
++  const atom = environmentThreadDetails.quietThreadAtom({ environmentId, threadId });
++  return new Promise<{ tokens: RunTokens; model: string | undefined } | null>((resolve) => {
++    const finish = (result: { tokens: RunTokens; model: string | undefined } | null) => {
++      clearTimeout(timer);
++      // The first value can arrive while subscribing, before there is anything to unsubscribe.
++      queueMicrotask(() => unsubscribe());
++      resolve(result);
++    };
++    const timer = setTimeout(() => finish(null), TOKENS_TIMEOUT_MS);
++    const unsubscribe = appAtomRegistry.subscribe(
++      atom,
++      (thread) => {
++        const tokens = thread && runTokens(thread.projection, runId);
++        if (!tokens) return;
++        const attempts = new Set(
++          thread.projection.attempts.filter((a) => a.runId === runId).map((a) => a.id),
++        );
++        const turn = thread.projection.providerTurns.findLast(
++          ({ runAttemptId }) => runAttemptId !== null && attempts.has(runAttemptId),
++        );
++        finish({ tokens, model: turn?.turnTokenUsage?.models?.[0] });
++      },
++      { immediate: true },
++    );
++  });
++}
++
++async function readModelRates(environmentId: AccountRun["environmentId"], model: string) {
++  const day = (time: number) => UsageDay.make(new Date(time).toISOString().slice(0, 10));
++  const result = await executeAtomQuery(
++    appAtomRegistry,
++    serverEnvironment.usageSummary({
++      environmentId,
++      input: {
++        sinceDay: day(Date.now() - PRICE_HISTORY_DAYS * 86_400_000),
++        untilDay: day(Date.now()),
++        timeZone: "UTC",
++      },
++    }),
++    { reportFailure: false },
++  );
++  return result._tag === "Success" ? modelTokenRates(result.value.buckets, model) : null;
++}
 +
 +const source: RunUsageSource = {
 +  read: ({ environmentId, instanceId }) =>
@@ -24,6 +80,17 @@ index 00000000..4747dee3
 +      { environmentId, input: { instanceId, limitsOnly: true, fresh: true } },
 +      { reportFailure: false },
 +    ),
++  spend: async (run) => {
++    const settled = await readSettledTokens(run);
++    if (!settled || settled.tokens.partial) return undefined;
++    const model = settled.model ?? run.model;
++    const rates = await readModelRates(run.environmentId, model);
++    return {
++      model,
++      weight: runCost(settled.tokens),
++      ...(rates ? { usd: runCost(settled.tokens, rates) } : {}),
++    };
++  },
 +};
 +
 +/** Reads plan limits as each run starts and settles, so its response can show what it spent. */
@@ -36,10 +103,10 @@ index 00000000..4747dee3
 +}
 diff --git a/apps/web/src/components/chat/RunUsageLine.tsx b/apps/web/src/components/chat/RunUsageLine.tsx
 new file mode 100644
-index 00000000..29720f12
+index 00000000..c26c3eb4
 --- /dev/null
 +++ b/apps/web/src/components/chat/RunUsageLine.tsx
-@@ -0,0 +1,83 @@
+@@ -0,0 +1,100 @@
 +import type { RunId } from "@t3tools/contracts";
 +import { useGT } from "gt-react";
 +import { use } from "react";
@@ -48,7 +115,13 @@ index 00000000..29720f12
 +import { formatContextWindowTokens } from "../../lib/contextWindow";
 +import { useQuietThreadProjection } from "../../state/entities";
 +import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-+import { formatRunChange, formatRunPercent, runLimitChanges, runTokens } from "./runUsage.logic";
++import {
++  formatRunChange,
++  formatRunPercent,
++  runLimitChanges,
++  runTokens,
++  splitLimitChanges,
++} from "./runUsage.logic";
 +import { useRunLimits } from "./runUsageStore";
 +import { TimelineRowCtx } from "./timelineRowContext";
 +
@@ -58,11 +131,13 @@ index 00000000..29720f12
 +  const gt = useGT();
 +  const locale = useFormattingLocale();
 +  const thread = useQuietThreadProjection(threadRef);
-+  const readings = useRunLimits(threadRef === null ? null : runId);
++  const stored = useRunLimits();
 +  if (threadRef === null || runId === null || thread === null) return null;
 +
 +  const tokens = runTokens(thread.projection, runId);
-+  const limits = runLimitChanges(readings);
++  const readings = stored[runId];
++  const split = splitLimitChanges(stored, runId);
++  const limits = split ?? runLimitChanges(readings);
 +  if (tokens === null && limits.length === 0) return null;
 +
 +  const short = (value: number) => formatContextWindowTokens(value, locale);
@@ -73,11 +148,11 @@ index 00000000..29720f12
 +    ...(tokens
 +      ? [gt`${atLeast + short(tokens.input)} in`, gt`${atLeast + short(tokens.output)} out`]
 +      : []),
-+    ...limits.map(({ label, change, used }) => {
++    ...limits.map(({ label, change, used, group }) => {
 +      const total = gt`${formatRunPercent(used, locale)} used`;
 +      return change === null
 +        ? `${label} ${total}`
-+        : `${label} ${formatRunChange({ change, used, shared }, locale)} (${total})`;
++        : `${label} ${formatRunChange({ change, used, shared, ...(group === undefined ? {} : { group }) }, locale)} (${total})`;
 +    }),
 +  ];
 +  const details = [
@@ -94,12 +169,21 @@ index 00000000..29720f12
 +        ]
 +      : []),
 +    ...(limits.length > 0
-+      ? [
-+          gt`Plan limits compare the account before and after this turn.`,
-+          ...(shared
-+            ? [gt`Another turn used this account meanwhile, so its share is included.`]
-+            : []),
-+        ]
++      ? split
++        ? [
++            gt`Other turns used this account meanwhile. Together they moved:`,
++            ...split.map(
++              ({ label, group }) =>
++                `${label} ${group == null ? "?" : formatRunChange({ change: group, used: Math.round(group), shared: false }, locale)}`,
++            ),
++            gt`This turn's part is estimated from what its tokens cost.`,
++          ]
++        : [
++            gt`Plan limits compare the account before and after this turn.`,
++            ...(shared
++              ? [gt`Another turn used this account meanwhile, and its part could not be separated.`]
++              : []),
++          ]
 +      : []),
 +  ];
 +
@@ -153,14 +237,23 @@ index 16b27a21..4694c11d 100644
  }
 diff --git a/apps/web/src/components/chat/runUsage.logic.test.ts b/apps/web/src/components/chat/runUsage.logic.test.ts
 new file mode 100644
-index 00000000..1363d52f
+index 00000000..21ba139c
 --- /dev/null
 +++ b/apps/web/src/components/chat/runUsage.logic.test.ts
-@@ -0,0 +1,90 @@
+@@ -0,0 +1,188 @@
 +import { describe, expect, it } from "vite-plus/test";
 +import { RunAttemptId, RunId, type ServerProvider } from "@t3tools/contracts";
 +
-+import { formatRunChange, runLimitChanges, runLimitWindows, runTokens } from "./runUsage.logic";
++import {
++  formatRunChange,
++  modelTokenRates,
++  runCost,
++  runLimitChanges,
++  runLimitWindows,
++  runTokens,
++  splitLimitChanges,
++  type RunLimitReadings,
++} from "./runUsage.logic";
 +
 +const runId = RunId.make("run-1");
 +const attempt = { id: RunAttemptId.make("attempt-1"), runId };
@@ -247,17 +340,107 @@ index 00000000..1363d52f
 +    expect(formatRunChange({ change: 2, used: 12, shared: true }, "en")).toBe("≤2%");
 +  });
 +});
++
++describe("runCost", () => {
++  const tokens = {
++    input: 1_000,
++    cachedInput: 700,
++    cacheWrite: 200,
++    output: 10,
++    otherInput: 0,
++    reasoning: 0,
++    other: 0,
++    partial: false,
++  };
++
++  it("prices each kind of token, from the model's own history", () => {
++    const totals = {
++      uncachedInputTokens: 100,
++      cachedInputTokens: 1_000,
++      cacheCreationTokens: 100,
++      outputTokens: 10,
++      reasoningTokens: 0,
++    };
++    const categoryCostUsd = { input: 400, cacheRead: 200, cacheWrite: 800, output: 200 };
++    const buckets = [
++      { model: "opus", totals, categoryCostUsd },
++      { model: "haiku", totals, categoryCostUsd: { ...categoryCostUsd, input: 1 } },
++    ];
++    const rates = modelTokenRates(buckets, "opus");
++    expect(rates).toEqual({ input: 4, cacheRead: 0.2, cacheWrite: 8, output: 20 });
++    expect(runCost(tokens, rates!)).toBeCloseTo(400 + 140 + 1_600 + 200);
++    expect(modelTokenRates(buckets, "unknown")).toBeNull();
++  });
++
++  it("assumes subagent input is cached like the main agent's", () => {
++    const main = runCost({ ...tokens, output: 0 });
++    expect(runCost({ ...tokens, output: 0, input: 2_000, otherInput: 1_000 })).toBeCloseTo(
++      main * 2,
++    );
++  });
++});
++
++describe("splitLimitChanges", () => {
++  const window = (used: number) => [{ id: "five_hour", label: "Session", used }];
++  const run = (
++    [at, endAt]: [number, number],
++    [start, end]: [number, number],
++    usd: number,
++    overlaps: string[],
++  ): RunLimitReadings => ({
++    at,
++    endAt,
++    start: window(start),
++    end: window(end),
++    shared: true,
++    overlaps,
++    spend: { model: "opus", weight: usd, usd },
++  });
++  // a overlaps b, and b overlaps c; together they moved the session from 10% to 20%.
++  const readings = {
++    a: run([0, 50], [10, 14], 3, ["b"]),
++    b: run([40, 90], [13, 19], 5, ["a", "c"]),
++    c: run([80, 100], [18, 20], 2, ["b"]),
++  };
++
++  it("divides the group's change by cost, adding up to what was measured", () => {
++    const parts = ["a", "b", "c"].map((id) => splitLimitChanges(readings, id)?.[0]?.change);
++    expect(parts).toEqual([3, 5, 2]);
++    expect(splitLimitChanges(readings, "a")?.[0]).toMatchObject({ used: 14, group: 10 });
++  });
++
++  it("waits until every overlapping run has settled", () => {
++    const { endAt: _endAt, end: _end, ...running } = readings.c;
++    expect(splitLimitChanges({ ...readings, c: running }, "a")).toBeNull();
++  });
++
++  it("does not compare different models without prices", () => {
++    const unpriced = { ...readings.c, spend: { model: "haiku", weight: 2 } };
++    expect(splitLimitChanges({ ...readings, c: unpriced }, "a")).toBeNull();
++  });
++
++  it("leaves out a run that overlapped nothing", () => {
++    expect(splitLimitChanges({ a: { ...readings.a, overlaps: [] } }, "a")).toBeNull();
++  });
++
++  it("marks an estimated part", () => {
++    const part = { change: 0.42, used: 14, shared: true };
++    expect(formatRunChange({ ...part, group: 1 }, "en")).toBe("≈0.4%");
++    expect(formatRunChange({ ...part, change: 0, group: 0 }, "en")).toBe("<1%");
++  });
++});
 diff --git a/apps/web/src/components/chat/runUsage.logic.ts b/apps/web/src/components/chat/runUsage.logic.ts
 new file mode 100644
-index 00000000..08539bf1
+index 00000000..683a627c
 --- /dev/null
 +++ b/apps/web/src/components/chat/runUsage.logic.ts
-@@ -0,0 +1,148 @@
+@@ -0,0 +1,274 @@
 +import type {
 +  OrchestrationV2ProviderTurn,
 +  OrchestrationV2RunAttempt,
 +  RunId,
 +  ServerProvider,
++  UsageBucket,
 +} from "@t3tools/contracts";
 +import { planUsageWindows, windowLimitsModel } from "@t3tools/shared/usageLimits";
 +
@@ -274,8 +457,21 @@ index 00000000..08539bf1
 +  readonly at: number;
 +  readonly start?: ReadonlyArray<RunLimitWindow>;
 +  readonly end?: ReadonlyArray<RunLimitWindow>;
-+  /** Another run spent the same account meanwhile, so the change covers both. */
++  /** Another run spent the same account meanwhile, so the readings cover both. */
 +  readonly shared?: true;
++  /** The runs it overlapped, recorded on both sides. */
++  readonly overlaps?: ReadonlyArray<string>;
++  readonly endAt?: number;
++  /** What an overlapping run used, to divide the change they caused together. */
++  readonly spend?: RunSpend;
++}
++
++export interface RunSpend {
++  readonly model: string;
++  /** Token cost weighted by the provider's usual price ratios. */
++  readonly weight: number;
++  /** API-equivalent cost at the model's own prices; absent when T3 Code has none. */
++  readonly usd?: number;
 +}
 +
 +export interface RunTokens {
@@ -283,6 +479,8 @@ index 00000000..08539bf1
 +  readonly output: number;
 +  readonly cachedInput: number;
 +  readonly cacheWrite: number;
++  /** The input part of `other`, whose cache split is unknown. */
++  readonly otherInput: number;
 +  readonly reasoning: number;
 +  /** The part of the totals from native subagents and compaction. */
 +  readonly other: number;
@@ -307,6 +505,7 @@ index 00000000..08539bf1
 +    output: 0,
 +    cachedInput: 0,
 +    cacheWrite: 0,
++    otherInput: 0,
 +    reasoning: 0,
 +    other: 0,
 +    partial: false,
@@ -326,6 +525,7 @@ index 00000000..08539bf1
 +    total.cacheWrite += usage.cacheCreationTokens ?? 0;
 +    total.reasoning += usage.reasoningTokens ?? 0;
 +    total.other += otherInput + otherOutput;
++    total.otherInput += otherInput;
 +  }
 +  return known ? total : null;
 +}
@@ -353,12 +553,110 @@ index 00000000..08539bf1
 +    }));
 +}
 +
++export interface TokenRates {
++  readonly input: number;
++  readonly cacheRead: number;
++  readonly cacheWrite: number;
++  readonly output: number;
++}
++
++/** Typical price ratios to uncached input. */
++const TYPICAL_RATES: TokenRates = { input: 1, cacheRead: 0.1, cacheWrite: 1.25, output: 5 };
++
++/** What T3 Code's own usage history paid per token of `model`; null when it has no price. */
++export function modelTokenRates(
++  buckets: ReadonlyArray<Pick<UsageBucket, "model" | "totals" | "categoryCostUsd">>,
++  model: string,
++): TokenRates | null {
++  const cost = { input: 0, cacheRead: 0, cacheWrite: 0, output: 0 };
++  const count = { input: 0, cacheRead: 0, cacheWrite: 0, output: 0 };
++  for (const { model: name, totals, categoryCostUsd } of buckets) {
++    if (name !== model || categoryCostUsd === undefined) continue;
++    count.input += totals.uncachedInputTokens;
++    count.cacheRead += totals.cachedInputTokens;
++    count.cacheWrite += totals.cacheCreationTokens;
++    count.output += totals.outputTokens;
++    cost.input += categoryCostUsd.input;
++    cost.cacheRead += categoryCostUsd.cacheRead;
++    cost.cacheWrite += categoryCostUsd.cacheWrite;
++    cost.output += categoryCostUsd.output;
++  }
++  if (count.output === 0 || cost.output === 0) return null;
++  const output = cost.output / count.output;
++  // A category this history never used is priced from output by the usual ratio.
++  const rate = (key: keyof TokenRates) =>
++    count[key] > 0 && cost[key] > 0
++      ? cost[key] / count[key]
++      : (output * TYPICAL_RATES[key]) / TYPICAL_RATES.output;
++  return {
++    input: rate("input"),
++    cacheRead: rate("cacheRead"),
++    cacheWrite: rate("cacheWrite"),
++    output,
++  };
++}
++
++export function runCost(tokens: RunTokens, rates: TokenRates = TYPICAL_RATES): number {
++  const mainInput = tokens.input - tokens.otherInput;
++  const uncached = Math.max(0, mainInput - tokens.cachedInput - tokens.cacheWrite);
++  const inputCost =
++    uncached * rates.input +
++    tokens.cachedInput * rates.cacheRead +
++    tokens.cacheWrite * rates.cacheWrite;
++  // Subagent input arrives without a cache split, so it is assumed cached like the main agent's.
++  const inputScale = mainInput > 0 ? tokens.input / mainInput : 1;
++  return inputCost * inputScale + tokens.output * rates.output;
++}
++
++/** Every run linked to `runId` by overlaps, itself included. */
++function overlapGroup(readings: Readonly<Record<string, RunLimitReadings>>, runId: string) {
++  const group = new Set([runId]);
++  // A Set visits entries added while it is iterated.
++  for (const id of group) for (const other of readings[id]?.overlaps ?? []) group.add(other);
++  return [...group].map((id) => readings[id]);
++}
++
++/**
++ * A run's own part of the change its overlapping group caused, by token cost. The group is measured
++ * from its first start to its last end, so every run's spending lies inside. Null while one is still
++ * running or when one left no usable reading or token count.
++ */
++export function splitLimitChanges(
++  readings: Readonly<Record<string, RunLimitReadings>>,
++  runId: string,
++): ReadonlyArray<RunLimitChange> | null {
++  const own = readings[runId];
++  if (!own?.end || !own.spend || !own.overlaps?.length) return null;
++  const group: Array<RunLimitReadings & { readonly endAt: number; readonly spend: RunSpend }> = [];
++  for (const run of overlapGroup(readings, runId)) {
++    if (!run?.end || run.endAt === undefined || !run.spend) return null;
++    group.push({ ...run, endAt: run.endAt, spend: run.spend });
++  }
++  const priced = group.every(({ spend }) => spend.usd !== undefined);
++  // Without prices, token weights only compare runs of the same model.
++  if (!priced && group.some(({ spend }) => spend.model !== own.spend?.model)) return null;
++  const cost = (spend: RunSpend) => (priced ? spend.usd! : spend.weight);
++  const total = group.reduce((sum, { spend }) => sum + cost(spend), 0);
++  if (total <= 0) return null;
++  const share = cost(own.spend) / total;
++  const first = group.reduce((left, right) => (right.at < left.at ? right : left));
++  const last = group.reduce((left, right) => (right.endAt > left.endAt ? right : left));
++  if (!first.start || !last.end) return null;
++  const changes = runLimitChanges({ at: first.at, start: first.start, end: last.end });
++  return own.end.map(({ id, label, used }) => {
++    const change = changes.find((window) => window.id === id)?.change ?? null;
++    return { id, label, used, change: change === null ? null : change * share, group: change };
++  });
++}
++
 +export interface RunLimitChange {
 +  readonly id: string;
 +  readonly label: string;
 +  readonly used: number;
 +  /** Percentage points the window moved; null without a comparable reading from before the run. */
 +  readonly change: number | null;
++  /** The measured change `change` is an estimated part of, when runs overlapped. */
++  readonly group?: number | null;
 +}
 +
 +/** Reset times can jitter by seconds between readings of the same window. */
@@ -393,20 +691,30 @@ index 00000000..08539bf1
 + * shared with another run is only an upper bound.
 + */
 +export function formatRunChange(
-+  { change, used, shared }: { change: number; used: number; shared: boolean },
++  {
++    change,
++    used,
++    shared,
++    group,
++  }: { change: number; used: number; shared: boolean; group?: number | null },
 +  locale: string | undefined,
 +): string {
++  if (group != null && group > 0) {
++    return change < 0.1
++      ? `<${formatRunPercent(0.1, locale)}`
++      : `≈${formatRunPercent(change, locale)}`;
++  }
 +  const step = Number.isInteger(change) && Number.isInteger(used) ? 1 : 0.1;
 +  const visible = formatRunPercent(Math.max(change, step), locale);
-+  if (shared) return `≤${visible}`;
++  if (shared && group == null) return `≤${visible}`;
 +  return change < step ? `<${visible}` : `+${visible}`;
 +}
 diff --git a/apps/web/src/components/chat/runUsageStore.ts b/apps/web/src/components/chat/runUsageStore.ts
 new file mode 100644
-index 00000000..0001d309
+index 00000000..bf3f0198
 --- /dev/null
 +++ b/apps/web/src/components/chat/runUsageStore.ts
-@@ -0,0 +1,62 @@
+@@ -0,0 +1,73 @@
 +import { useSyncExternalStore } from "react";
 +import type { RunId } from "@t3tools/contracts";
 +import type { RunLimitReadings } from "./runUsage.logic";
@@ -431,6 +739,16 @@ index 00000000..0001d309
 +
 +export function readRunLimits(runId: RunId): RunLimitReadings | undefined {
 +  return current()[runId];
++}
++
++export function markRunsOverlapping(left: RunId, right: RunId): void {
++  for (const [runId, other] of [
++    [left, right],
++    [right, left],
++  ] as const) {
++    const overlaps = new Set(readRunLimits(runId)?.overlaps);
++    updateRunLimits(runId, { shared: true, overlaps: [...overlaps.add(other)] });
++  }
 +}
 +
 +export function updateRunLimits(runId: RunId, patch: Partial<RunLimitReadings>): void {
@@ -466,20 +784,21 @@ index 00000000..0001d309
 +  };
 +}
 +
-+export function useRunLimits(runId: RunId | null): RunLimitReadings | undefined {
-+  return useSyncExternalStore(subscribe, () => (runId === null ? undefined : readRunLimits(runId)));
++/** Every stored run: an overlapping run's share depends on the runs it overlapped. */
++export function useRunLimits(): Readings {
++  return useSyncExternalStore(subscribe, current);
 +}
 diff --git a/apps/web/src/components/chat/runUsageTracker.test.ts b/apps/web/src/components/chat/runUsageTracker.test.ts
 new file mode 100644
-index 00000000..a9942401
+index 00000000..32e0dde0
 --- /dev/null
 +++ b/apps/web/src/components/chat/runUsageTracker.test.ts
-@@ -0,0 +1,87 @@
+@@ -0,0 +1,99 @@
 +import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 +import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 +import { ProviderDriverKind, RunId } from "@t3tools/contracts";
 +
-+import { runLimitChanges } from "./runUsage.logic";
++import { runLimitChanges, splitLimitChanges } from "./runUsage.logic";
 +import { readRunLimits } from "./runUsageStore";
 +import { createRunUsageTracker, type RunUsageSource } from "./runUsageTracker";
 +
@@ -496,6 +815,7 @@ index 00000000..a9942401
 +  refresh: async () => {
 +    account.refreshes += 1;
 +  },
++  spend: async ({ runId, model }) => ({ model, weight: runId === "second" ? 1 : 3 }),
 +};
 +
 +const thread = (id: string, status: string, startedAt = NOW) =>
@@ -536,6 +856,17 @@ index 00000000..a9942401
 +    await settle();
 +    expect(readRunLimits(RunId.make("first"))?.shared).toBe(true);
 +    expect(readRunLimits(RunId.make("second"))?.shared).toBe(true);
++    account.used = 5;
++    track([thread("first", "completed"), thread("second", "running")]);
++    await settle();
++    account.used = 7;
++    track([thread("first", "completed"), thread("second", "completed")]);
++    await settle();
++    const stored = Object.fromEntries(
++      ["first", "second"].map((id) => [id, readRunLimits(RunId.make(id))!]),
++    );
++    expect(splitLimitChanges(stored, "first")?.[0]?.change).toBe(3);
++    expect(splitLimitChanges(stored, "second")?.[0]?.change).toBe(1);
 +  });
 +
 +  it("settles a run that a queued follow-up replaced", async () => {
@@ -564,21 +895,22 @@ index 00000000..a9942401
 +});
 diff --git a/apps/web/src/components/chat/runUsageTracker.ts b/apps/web/src/components/chat/runUsageTracker.ts
 new file mode 100644
-index 00000000..e243bfce
+index 00000000..ce9554f6
 --- /dev/null
 +++ b/apps/web/src/components/chat/runUsageTracker.ts
-@@ -0,0 +1,124 @@
+@@ -0,0 +1,140 @@
 +import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 +import {
 +  ORCHESTRATION_V2_HANDOFF_BLOCKING_RUN_STATUSES,
 +  type EnvironmentId,
 +  type ProviderInstanceId,
 +  type RunId,
++  type ThreadId,
 +  type ServerProvider,
 +} from "@t3tools/contracts";
 +
-+import { runLimitWindows, type RunLimitWindow } from "./runUsage.logic";
-+import { readRunLimits, updateRunLimits } from "./runUsageStore";
++import { runLimitWindows, type RunLimitWindow, type RunSpend } from "./runUsage.logic";
++import { markRunsOverlapping, readRunLimits, updateRunLimits } from "./runUsageStore";
 +
 +/** A run first seen later than this has already spent something. */
 +const JUST_CHANGED_MS = 30_000;
@@ -590,7 +922,12 @@ index 00000000..e243bfce
 +  readonly model: string;
 +}
 +
-+interface TrackedRun extends Account {
++export interface AccountRun extends Account {
++  readonly threadId: ThreadId;
++  readonly runId: RunId;
++}
++
++interface TrackedRun extends AccountRun {
 +  readonly started: Promise<void>;
 +}
 +
@@ -604,6 +941,8 @@ index 00000000..e243bfce
 +export interface RunUsageSource {
 +  readonly read: (account: Account) => Pick<ServerProvider, "driver" | "usageLimits"> | undefined;
 +  readonly refresh: (account: Account) => Promise<unknown>;
++  /** What a settled run used, read from its thread. */
++  readonly spend: (run: AccountRun) => Promise<RunSpend | undefined>;
 +}
 +
 +/** Asks the provider for its limits again and waits for the result on the config stream. */
@@ -633,10 +972,17 @@ index 00000000..e243bfce
 +    const start = await takeReading(source, account);
 +    if (start?.length) updateRunLimits(runId, { start });
 +  };
-+  const recordEnd = async (runId: RunId, account: Account, started?: Promise<void>) => {
-+    await started;
-+    const end = await takeReading(source, account);
-+    if (end?.length) updateRunLimits(runId, { end });
++  const recordEnd = async (run: TrackedRun) => {
++    const endAt = Date.now();
++    // Only an overlapping run needs its tokens here; reading them can load its thread.
++    if (readRunLimits(run.runId)?.shared) {
++      void source.spend(run).then((spend) => {
++        if (spend) updateRunLimits(run.runId, { spend });
++      });
++    }
++    await run.started;
++    const end = await takeReading(source, run);
++    if (end?.length) updateRunLimits(run.runId, { end, endAt });
 +  };
 +
 +  return (threads: ReadonlyArray<EnvironmentThreadShell>) => {
@@ -648,7 +994,9 @@ index 00000000..e243bfce
 +    for (const thread of threads) {
 +      const run = thread.latestRun;
 +      if (!run) continue;
-+      const account: Account = {
++      const account: AccountRun = {
++        threadId: thread.id,
++        runId: run.runId,
 +        environmentId: thread.environmentId,
 +        instanceId: thread.providerInstanceId,
 +        model: thread.modelSelection.model,
@@ -673,8 +1021,7 @@ index 00000000..e243bfce
 +          other.environmentId === account.environmentId &&
 +          other.instanceId === account.instanceId
 +        ) {
-+          updateRunLimits(otherId, { shared: true });
-+          updateRunLimits(run.runId, { shared: true });
++          markRunsOverlapping(otherId, run.runId);
 +        }
 +      }
 +      const known = readRunLimits(run.runId)?.start !== undefined;
@@ -688,7 +1035,7 @@ index 00000000..e243bfce
 +    for (const [runId, run] of tracked) {
 +      if (active.has(runId)) continue;
 +      tracked.delete(runId);
-+      void recordEnd(runId, run, run.started);
++      void recordEnd(run);
 +    }
 +  };
 +}
