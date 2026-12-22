@@ -175,7 +175,7 @@ index 0000000000..814f79b802
 +  }
 +});
 diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
-index 17d771e777..b874e74b01 100644
+index 17d771e777..6b975214ef 100644
 --- a/apps/web/src/components/Sidebar.tsx
 +++ b/apps/web/src/components/Sidebar.tsx
 @@ -13,7 +13,6 @@ import { requestCustomSnooze } from "./customSnoozeDialogStore";
@@ -488,7 +488,7 @@ index 17d771e777..b874e74b01 100644
      const shelvesUnchanged = previousShelfLayoutKeyRef.current === shelfLayoutKey;
      previousShelfLayoutKeyRef.current = shelfLayoutKey;
      listMotionRef.current?.update(listMotionPass.animate && shelvesUnchanged);
-@@ -3803,6 +3797,32 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -3803,6 +3797,35 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                activeSearchResultIndex={activeSearchResultIndex}
                onClearSearch={clearThreadSearch}
              />
@@ -508,6 +508,9 @@ index 17d771e777..b874e74b01 100644
 +                projectNameOf={(thread) =>
 +                  projectDisplayNameByKey.get(`${thread.environmentId}:${thread.projectId}`) ?? null
 +                }
++                environmentLabelOf={(thread) =>
++                  environmentLabelById.get(thread.environmentId) ?? null
++                }
 +                onOpenThread={(thread) =>
 +                  void navigateToThread(scopeThreadRef(thread.environmentId, thread.id))
 +                }
@@ -521,7 +524,7 @@ index 17d771e777..b874e74b01 100644
            </SidebarGroup>
          }
        >
-@@ -3970,7 +3990,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -3970,7 +3993,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
            {/* A scope can hide every active thread; say so even when its project still has settled ones. */}
            {showEmptyState ? (
              <div className="flex flex-col items-center gap-2 px-2 py-6 text-center text-xs text-muted-foreground/60">
@@ -532,7 +535,7 @@ index 17d771e777..b874e74b01 100644
                  <>
                    <span>
                      <T>No projects yet</T>
-@@ -4021,6 +4043,18 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -4021,6 +4046,18 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                )}
              </div>
            ) : null}
@@ -551,7 +554,7 @@ index 17d771e777..b874e74b01 100644
            {showThreadList ? (
              <DndContext
                sensors={dndSensors}
-@@ -4118,13 +4152,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -4118,13 +4155,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                            }
                            layout={rowLayout}
                            section={section}
@@ -566,7 +569,7 @@ index 17d771e777..b874e74b01 100644
                            variantAction={
                              section === "snoozed"
                                ? "unsnooze"
-@@ -4199,23 +4227,26 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -4199,23 +4230,26 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                      };
                      const from =
                        isContextDrag || draggedOutline ? null : (dragState?.activeSection ?? null);
@@ -610,7 +613,7 @@ index 17d771e777..b874e74b01 100644
                      for (const item of sidebarListItems) {
                        if (item.kind === "group") {
                          const outline = groupOutlines.get(item.key);
-@@ -4405,73 +4436,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -4405,73 +4439,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                              />,
                            );
                            break;
@@ -684,7 +687,7 @@ index 17d771e777..b874e74b01 100644
                        }
                      }
                      return items;
-@@ -4481,7 +4445,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -4481,7 +4448,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                        <button
                          type="button"
                          data-sidebar-row="settled:more"
@@ -708,10 +711,10 @@ index 2d8e253434..cbc125ecc2 100644
          className={cn(
 diff --git a/apps/web/src/components/sidebar/SidebarThreadTabs.tsx b/apps/web/src/components/sidebar/SidebarThreadTabs.tsx
 new file mode 100644
-index 0000000000..a182949c12
+index 0000000000..4e62521c09
 --- /dev/null
 +++ b/apps/web/src/components/sidebar/SidebarThreadTabs.tsx
-@@ -0,0 +1,195 @@
+@@ -0,0 +1,208 @@
 +import { Tabs } from "@base-ui/react/tabs";
 +import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 +import { resolveThreadListRowStatus } from "@t3tools/client-runtime/state/thread-status";
@@ -742,12 +745,14 @@ index 0000000000..a182949c12
 +  tab,
 +  tabs,
 +  projectNameOf,
++  environmentLabelOf,
 +  onSelect,
 +  onOpenThread,
 +}: {
 +  tab: SidebarTab;
 +  tabs: Readonly<Record<SidebarTab, SidebarTabContent>>;
 +  projectNameOf: (thread: EnvironmentThreadShell) => string | null;
++  environmentLabelOf: (thread: EnvironmentThreadShell) => string | null;
 +  onSelect: (tab: SidebarTab) => void;
 +  onOpenThread: (thread: EnvironmentThreadShell) => void;
 +}) {
@@ -848,6 +853,7 @@ index 0000000000..a182949c12
 +                        <PreviewThread
 +                          thread={thread}
 +                          projectName={projectNameOf(thread)}
++                          environmentLabel={environmentLabelOf(thread)}
 +                          onOpen={() => {
 +                            setPreviewed(null);
 +                            onOpenThread(thread);
@@ -874,10 +880,12 @@ index 0000000000..a182949c12
 +function PreviewThread({
 +  thread,
 +  projectName,
++  environmentLabel,
 +  onOpen,
 +}: {
 +  thread: EnvironmentThreadShell;
 +  projectName: string | null;
++  environmentLabel: string | null;
 +  onOpen: () => void;
 +}) {
 +  const gt = useGT();
@@ -901,6 +909,14 @@ index 0000000000..a182949c12
 +      <span className="min-w-0 flex-1 truncate" dir={textDirection(thread.title) ?? "auto"}>
 +        {thread.title}
 +      </span>
++      {environmentLabel ? (
++        <span
++          className="max-w-36 shrink-0 truncate text-muted-foreground/60"
++          dir={textDirection(environmentLabel) ?? "auto"}
++        >
++          {environmentLabel}
++        </span>
++      ) : null}
 +      {projectName ? (
 +        <span className="max-w-48 shrink-0 truncate text-muted-foreground">{projectName}</span>
 +      ) : null}
