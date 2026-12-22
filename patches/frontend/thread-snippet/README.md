@@ -9,9 +9,9 @@ Showing how long each thread has been working, snoozed or settled.
 ```
 
 - **Title:** T3 Code's own. This patch never changes it.
-- **Subtitle and description:** regenerated when you send a prompt, an answer ends or the thread is settled. They come from the optional [Thread Summaries](../../../services/thread-summaries) service, which uses a low-usage AI model.
+- **Subtitle (italic) and description (shown in full):** regenerated when you send a prompt, an answer ends or the thread is settled. They come from the optional [Thread Summaries](../../../services/thread-summaries) service, which uses a low-usage AI model.
 - **Without that service**, or before it reaches a thread, there is no subtitle, and the description is the start of the latest message (`You:` marks a prompt). That needs no AI.
-- **Time in the hovers:** how long the thread has been working or waiting, how long it has been snoozed and how much is left, or how long ago it was settled.
+- **Time in the hovers**, right after the title in the tab previews: how long the thread has been working or waiting, how long it has been snoozed and how much is left, or how long ago it was settled.
 
 New text appears in English in every language. The second patch covers [Sidebar Tabs](../sidebar-tabs)'s hover previews and is skipped if Sidebar Tabs is not installed.
 

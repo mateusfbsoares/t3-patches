@@ -1,5 +1,5 @@
 diff --git a/apps/web/src/components/sidebar/SidebarThreadRow.tsx b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
-index d00f9ef567..d3773418ac 100644
+index d00f9ef567..a50f20d8e5 100644
 --- a/apps/web/src/components/sidebar/SidebarThreadRow.tsx
 +++ b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
 @@ -173,6 +173,7 @@ import { ActivityShimmerOverlay } from "../chat/TimelineRowParts";
@@ -33,7 +33,7 @@ index d00f9ef567..d3773418ac 100644
 +        {lines.subtitle ? (
 +          <div
 +            data-testid="sidebar-hover-subtitle"
-+            className="text-xs font-medium"
++            className="text-xs font-medium italic"
 +            dir={textDirection(lines.subtitle) ?? "auto"}
 +          >
 +            {lines.subtitle}
@@ -42,7 +42,7 @@ index d00f9ef567..d3773418ac 100644
 +        {lines.description ? (
 +          <div
 +            data-testid="sidebar-hover-description"
-+            className="line-clamp-4 text-xs text-muted-foreground"
++            className="text-xs wrap-break-word text-muted-foreground"
 +            dir={textDirection(lines.description) ?? "auto"}
 +          >
 +            {lines.description}
@@ -138,7 +138,7 @@ index d00f9ef567..d3773418ac 100644
      />
    );
  
-@@ -1855,36 +1942,58 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -1855,36 +1942,62 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
        {renderLine("bottom", tokensFor("bottom"))}
      </div>
    );
@@ -147,7 +147,7 @@ index d00f9ef567..d3773418ac 100644
 +      {lines.subtitle ? (
 +        <p
 +          data-testid="sidebar-thread-subtitle"
-+          className="mt-0.5 h-4 truncate text-xs leading-4 text-secondary-label"
++          className="mt-0.5 text-xs leading-4 font-medium wrap-break-word italic"
 +          dir={textDirection(lines.subtitle) ?? "auto"}
 +        >
 +          {lines.subtitle}
@@ -156,7 +156,7 @@ index d00f9ef567..d3773418ac 100644
 +      {lines.description ? (
 +        <p
 +          data-testid="sidebar-thread-description"
-+          className="mt-0.5 h-4 truncate text-xs leading-4 text-sidebar-muted-foreground/75"
++          className="mt-0.5 text-xs leading-4 wrap-break-word text-sidebar-muted-foreground/75"
 +          dir={textDirection(lines.description) ?? "auto"}
 +        >
 +          {lines.description}
@@ -165,6 +165,10 @@ index d00f9ef567..d3773418ac 100644
 +    </>
 +  );
 +  const threadLinesHeight = (lines.subtitle ? 1.125 : 0) + (lines.description ? 1.125 : 0);
++  // The lines wrap, so a row that has not painted yet is hinted at the wraps of a usual width.
++  const wrappedLinesHeight =
++    Math.floor((lines.subtitle?.length ?? 0) / 48) +
++    Math.floor((lines.description?.length ?? 0) / 48);
    const titleLineItems = renderLine("middle", tokensFor("middle"));
    // Matches the rendered height so content-visibility reserves the right space before a row paints.
    // A growing title is hinted at one line: a card that has not painted yet can be one line short.
@@ -208,12 +212,12 @@ index d00f9ef567..d3773418ac 100644
 +      metaLine !== null && multiline ? (outline ? 2.625 : 3.375) : outline ? 1.5 : 2.25;
 +    const skipOffscreenClassName = "[content-visibility:auto]";
 +    const skipOffscreenStyle = {
-+      containIntrinsicSize: `auto ${baseHeight + threadLinesHeight}rem`,
++      containIntrinsicSize: `auto ${baseHeight + threadLinesHeight + wrappedLinesHeight}rem`,
 +    };
      // Outline rows show no time, so the hover controls take their own room instead of covering
      // the traits at the end of the line.
      const controlsTakeRoom = outline && "group-any-hover/sidebar-row:static";
-@@ -1899,6 +2008,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -1899,6 +2012,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
          data-sidebar-section={props.section}
          {...sortableRootProps}
          {...(fileDropHandlers ?? {})}
@@ -223,7 +227,7 @@ index d00f9ef567..d3773418ac 100644
          className={cn(
            "list-none",
            !outline && skipOffscreenClassName,
-@@ -1959,12 +2071,13 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -1959,12 +2075,13 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                className={cn(
                  rowSurfaceClassName,
                  outline && skipOffscreenClassName,
@@ -238,7 +242,7 @@ index d00f9ef567..d3773418ac 100644
                onClick={handleClick}
                onPointerEnter={intentPrefetch.onPointerEnter}
                onPointerLeave={intentPrefetch.onPointerLeave}
-@@ -1976,7 +2089,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -1976,7 +2093,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
            }
          >
            {/* `contents` keeps one-line rows a single flex row. */}
@@ -247,7 +251,7 @@ index d00f9ef567..d3773418ac 100644
              {inFolder || !shows("projectIcon") ? null : (
                <span
                  className={cn(
-@@ -2156,6 +2269,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -2156,6 +2273,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
              )}
              {props.sweepAction !== null ? dragDestination : null}
            </div>
@@ -255,7 +259,30 @@ index d00f9ef567..d3773418ac 100644
            {multiline ? metaLine : null}
          </ThreadHoverCardTrigger>
        </li>
-@@ -2345,6 +2459,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -2175,7 +2293,10 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+         sortable?.isDragging && "relative z-20",
+         props.dragInGroup && "ps-5",
+       )}
+-      style={{ ...sortableRootProps.style, containIntrinsicSize: `auto ${cardHeight}` }}
++      style={{
++        ...sortableRootProps.style,
++        containIntrinsicSize: `auto calc(${cardHeight} + ${wrappedLinesHeight}rem)`,
++      }}
+     >
+       <ThreadHoverCardTrigger
+         card={detailsTooltip}
+@@ -2207,7 +2328,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+         <div
+           className={cn(
+             "relative z-10 px-(--sidebar-row-content-inset) py-(--sidebar-content-inset)",
+-            titleGrows ? "min-h-(--sidebar-card-height)" : "h-(--sidebar-card-height)",
++            titleGrows || threadLinesHeight > 0
++              ? "min-h-(--sidebar-card-height)"
++              : "h-(--sidebar-card-height)",
+           )}
+           style={{ "--sidebar-card-height": cardHeight } as CSSProperties}
+         >
+@@ -2345,6 +2468,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                {titleLineItems}
              </div>
            )}
@@ -263,7 +290,7 @@ index d00f9ef567..d3773418ac 100644
            {metaLine}
          </div>
        </ThreadHoverCardTrigger>
-@@ -2457,6 +2572,7 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
+@@ -2457,6 +2581,7 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
      },
      addFolders: () => {},
    });
@@ -271,7 +298,7 @@ index d00f9ef567..d3773418ac 100644
    return (
      <li
        ref={props.scrollIntoView ? scrollHighlightedResultIntoView : undefined}
-@@ -2481,6 +2597,7 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
+@@ -2481,6 +2606,7 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
              branchMismatch={branchMismatch}
              terminalStatus={terminalStatus}
              terminalProcessCount={runningTerminalIds.length}

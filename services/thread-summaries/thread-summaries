@@ -45,14 +45,14 @@ CALL_TIMEOUT_SECONDS = 90
 PARALLEL_CALLS = 2
 RETRY_SECONDS = (60, 300, 900, 3600)
 SUBTITLE_LIMIT = 70
-DESCRIPTION_LIMIT = 220
+DESCRIPTION_LIMIT = 400
 ENDED = {"completed", "cancelled", "failed", "interrupted", "rolled_back"}
 
 INSTRUCTIONS = """You label chat threads between a person and a coding agent, for a narrow sidebar.
 The person already sees the thread title. Return two more labels that refresh their memory:
 
 subtitle: the current step or latest topic, 3 to 7 words, no final period. Never repeat the title.
-description: one plain sentence of at most 22 words. Put the most useful words first, since the end may be cut off.
+description: one plain sentence of at most 22 words.
 
 Match the state you are given:
 - working: what the agent is doing now for the latest prompt.
