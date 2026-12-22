@@ -1,0 +1,187 @@
+diff --git a/apps/web/src/components/ChatView.tsx b/apps/web/src/components/ChatView.tsx
+index 467f28b40e..9d1937aa9f 100644
+--- a/apps/web/src/components/ChatView.tsx
++++ b/apps/web/src/components/ChatView.tsx
+@@ -474,6 +474,7 @@ import { ThreadVisitWatermark } from "./chat/ThreadVisitWatermark";
+ import { ChatTerminalDrawers } from "./chat/ChatTerminalDrawers";
+ import { RightPanelTerminalReconciler } from "./PersistentThreadTerminals";
+ import { ChatRightPanel } from "./chat/ChatRightPanel";
++import { KeyboardChatLine } from "./chat/KeyboardChatLine";
+ import type { RightPanelTabsHandle } from "./RightPanelTabs";
+ import { pastedSecretReferenceFiles } from "@t3tools/client-runtime/secret-request";
+ import { useDraftEnvironmentRouting } from "./chat/useDraftEnvironmentRouting";
+@@ -4171,7 +4172,7 @@ export default function ChatView(props: ChatViewProps) {
+       {rightPanelControlsAtRoot && !embedded ? panelLayoutControls : null}
+       <div
+         className={cn(
+-          "flex min-h-0 min-w-0 flex-col overflow-x-hidden",
++          "relative flex min-h-0 min-w-0 flex-col overflow-x-hidden",
+           rightPanelMaximized ? "w-0 flex-none" : "flex-1",
+         )}
+         data-chat-column-maximized-away={rightPanelMaximized ? "true" : "false"}
+@@ -4184,6 +4185,9 @@ export default function ChatView(props: ChatViewProps) {
+         inert={rightPanelMaximized}
+         onMouseUp={preventMiddleClickPasteOutsideEditable}
+       >
++        {!embedded && rightPanelOpen && renderedRightPanelSurface?.kind === "thread" ? (
++          <KeyboardChatLine />
++        ) : null}
+         {embedded ? null : (
+           <header
+             ref={threadPanelPopoverAnchorRef}
+diff --git a/apps/web/src/components/chat/KeyboardChatLine.tsx b/apps/web/src/components/chat/KeyboardChatLine.tsx
+new file mode 100644
+index 0000000000..8c65152b16
+--- /dev/null
++++ b/apps/web/src/components/chat/KeyboardChatLine.tsx
+@@ -0,0 +1,44 @@
++import { useSyncExternalStore } from "react";
++
++import { useOwnerWindow } from "../../lib/ownerWindow";
++import { cn } from "../../lib/utils";
++import { focusedSideChatPane } from "./useChatShortcuts";
++
++// Removing the focused element fires no focus event, so a key press checks again.
++const FOCUS_EVENTS = ["focusin", "focusout", "pointerdown", "keydown"] as const;
++
++/**
++ * Marks the chat that receives keyboard shortcuts while a side thread shows beside the main one.
++ * Without `sideThreadId` it stands for the main chat, which takes every key no side pane owns.
++ */
++export function KeyboardChatLine(props: { readonly sideThreadId?: string }) {
++  const view = useOwnerWindow();
++  const active = useSyncExternalStore(
++    (onChange) => {
++      const { document } = view;
++      for (const type of FOCUS_EVENTS) document.addEventListener(type, onChange, true);
++      return () => {
++        for (const type of FOCUS_EVENTS) document.removeEventListener(type, onChange, true);
++      };
++    },
++    () => {
++      const pane = focusedSideChatPane(view.document);
++      return props.sideThreadId === undefined
++        ? pane === null
++        : pane?.getAttribute("data-side-chat-pane") === props.sideThreadId;
++    },
++  );
++  return (
++    <span
++      aria-hidden
++      data-keyboard-chat={props.sideThreadId === undefined ? "main" : "side"}
++      data-active={active}
++      className={cn(
++        "pointer-events-none absolute inset-x-0 z-20 h-0.5 bg-primary",
++        // Under the main header, level with the side chat's line under the panel tabs.
++        props.sideThreadId === undefined ? "top-(--chat-header-height)" : "top-0",
++        !active && "invisible",
++      )}
++    />
++  );
++}
+diff --git a/apps/web/src/components/chat/RightPanelSurfaceContent.tsx b/apps/web/src/components/chat/RightPanelSurfaceContent.tsx
+index 7205dadf3b..51bfb9f338 100644
+--- a/apps/web/src/components/chat/RightPanelSurfaceContent.tsx
++++ b/apps/web/src/components/chat/RightPanelSurfaceContent.tsx
+@@ -14,6 +14,7 @@ import type {
+ import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+ import { lazy, Suspense, useState } from "react";
+ import { LinkedThreadPane } from "./LinkedThreadPane";
++import { KeyboardChatLine } from "./KeyboardChatLine";
+ import SideThreadPane from "./SideThreadPane";
+ import { ThreadSubagentsPanel } from "./ThreadSubagentsPanel";
+ import type { ComposerImageAttachment, DraftId } from "../../composerDraftStore";
+@@ -414,17 +415,19 @@ function SelectedSurface(props: RightPanelSurfaceContentProps) {
+     case "thread":
+       // Not lazy: revealing a suspended tiptap editor tears down its view and crashes the composer.
+       return (
+-        <SideThreadPane
+-          key={surface.id}
+-          parentRef={threadRef}
+-          surface={surface}
+-          parentPanel={props.sideChatParentPanel}
+-          onClose={() => onCloseSurface(surface)}
+-          onBackToSubagents={props.onBackToSubagents}
+-          onOpenInMainView={
+-            props.onOpenInMainView ? () => props.onOpenInMainView?.(surface) : undefined
+-          }
+-        />
++        <div key={surface.id} className="relative h-full min-h-0">
++          <KeyboardChatLine sideThreadId={surface.threadId} />
++          <SideThreadPane
++            parentRef={threadRef}
++            surface={surface}
++            parentPanel={props.sideChatParentPanel}
++            onClose={() => onCloseSurface(surface)}
++            onBackToSubagents={props.onBackToSubagents}
++            onOpenInMainView={
++              props.onOpenInMainView ? () => props.onOpenInMainView?.(surface) : undefined
++            }
++          />
++        </div>
+       );
+     case "linked-thread":
+       return (
+diff --git a/apps/web/src/components/chat/useChatShortcuts.browser.test.tsx b/apps/web/src/components/chat/useChatShortcuts.browser.test.tsx
+index 2ee73f31fb..ad9169e5ab 100644
+--- a/apps/web/src/components/chat/useChatShortcuts.browser.test.tsx
++++ b/apps/web/src/components/chat/useChatShortcuts.browser.test.tsx
+@@ -26,6 +26,7 @@ import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
+ import type { BranchToolbarHandle } from "../BranchToolbar";
+ import type { ChatComposerHandle } from "./ChatComposer";
+ import { ComposerStashMenu } from "./ComposerStashMenu";
++import { KeyboardChatLine } from "./KeyboardChatLine";
+ import { ThreadFindBar } from "./ThreadFindBar";
+ import { useAssistantCitationTarget } from "./useAssistantCitationTarget";
+ import { useChatShortcuts } from "./useChatShortcuts";
+@@ -438,6 +439,34 @@ it("runs right panel commands from inside a side chat pane, but not thread comma
+   expect(ran).toEqual(["toggle", "close", "toggle"]);
+ });
+ 
++it("marks the chat that a key press goes to", async () => {
++  const copied: string[] = [];
++  const marked = () =>
++    [...document.querySelectorAll<HTMLElement>('[data-keyboard-chat][data-active="true"]')].map(
++      (line) => line.dataset.keyboardChat,
++    );
++  await using screen = await render(
++    <>
++      <Chat composerKeys={[]} copied={copied} />
++      <KeyboardChatLine />
++      <KeyboardChatLine sideThreadId="true" />
++      <SideChat toggles={[]} stops={[]} copied={copied} />
++    </>,
++    options,
++  );
++  expect(marked()).toEqual(["main"]);
++
++  for (const target of ["Side chat composer", "Main composer", "Side chat timeline"]) {
++    await userEvent.click(screen.getByLabelText(target));
++    await userEvent.keyboard("{Control>}{Shift>}C{/Shift}{/Control}");
++    await expect.poll(marked).toEqual(copied.slice(-1));
++  }
++  expect(copied).toEqual(["side", "main", "side"]);
++
++  (document.activeElement as HTMLElement).blur();
++  await expect.poll(marked).toEqual(["main"]);
++});
++
+ it("runs thread.copyReference for the side chat when focus is inside the side chat pane", async () => {
+   const copied: string[] = [];
+   await using screen = await render(
+diff --git a/apps/web/src/components/chat/useChatShortcuts.ts b/apps/web/src/components/chat/useChatShortcuts.ts
+index 09bb3b3e8c..3419d51f83 100644
+--- a/apps/web/src/components/chat/useChatShortcuts.ts
++++ b/apps/web/src/components/chat/useChatShortcuts.ts
+@@ -107,6 +107,11 @@ function sideChatOwnerFor(target: EventTarget | null): Element | null {
+     : null;
+ }
+ 
++/** The side chat pane that receives keys now, or null when they go to the main chat. */
++export function focusedSideChatPane(doc: Document): Element | null {
++  return sideChatOwnerFor(doc.activeElement);
++}
++
+ function selectedThreadFindQuery(doc: Document, threadKey: string): string {
+   const selection = doc.getSelection();
+   if (!selection || selection.isCollapsed || !selection.rangeCount) return "";

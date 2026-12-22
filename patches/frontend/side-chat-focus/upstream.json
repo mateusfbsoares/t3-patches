@@ -1,0 +1,22 @@
+{
+  "title": "Side Chat Focus",
+  "ends": "An official nightly shows which chat has keyboard focus. Then remove the patch, its catalog rows and the fork branch.",
+  "link": "https://github.com/mateusfbsoares/t3-patches/tree/main/patches/frontend/side-chat-focus",
+  "watch": [
+    {
+      "label": "which chat owns a key press",
+      "file": "apps/web/src/components/chat/useChatShortcuts.ts",
+      "from": "function sideChatOwnerFor(",
+      "to": "\n}",
+      "fingerprint": "2127927bdbdfc0c6"
+    },
+    {
+      "label": "side chat tab",
+      "file": "apps/web/src/components/chat/RightPanelSurfaceContent.tsx",
+      "from": "    case \"thread\":",
+      "to": "    case \"linked-thread\":",
+      "fingerprint": "a41067de40bb3874"
+    }
+  ],
+  "reviewed": "v0.1.18-nightly.20261221.6574"
+}
