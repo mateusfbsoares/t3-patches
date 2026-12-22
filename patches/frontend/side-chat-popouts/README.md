@@ -12,4 +12,4 @@ Run `./install.sh side-chat-popouts` from the repository root, then [activate th
 
 **Retire when** an official nightly offers side chats in pop-outs. Every rebuild for a new version compares the official code that hides them with the one listed in [upstream.json](upstream.json), and notifies when it changes.
 
-[Upstream idea](https://github.com/pingdotgg/t3code/discussions/55676)
+[Upstream idea](https://github.com/pingdotgg/t3code/discussions/55676) · [Fork branch](https://github.com/mateusfbsoares/t3code/tree/side-chat-popouts)
