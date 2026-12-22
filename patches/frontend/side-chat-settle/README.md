@@ -7,7 +7,7 @@ With focus in a side chat, the **Thread: Settle** key (Ctrl+Shift+S by default, 
 - A side chat you never used is deleted, as when you close its tab.
 - One that is still working or waiting for you stays open, with a notice saying why.
 
-Clicking the side chat's title or tab does not put focus in it. Click its messages or composer first.
+Clicking anywhere in the side chat puts focus in it, including its title, which officially does not. Clicking its tab focuses its composer, as in the official app.
 
 Run `./install.sh side-chat-settle` from the repository root, then [activate the frontend](../../../README.md#activate-once).
 
