@@ -5,7 +5,7 @@ Unofficial patches for the T3 Code desktop app. This project is independent of T
 | Desktop frontend | What changes |
 | --- | --- |
 | [Anchor Prompt on Reply](patches/frontend/anchor-prompt-on-reply) | Keep your latest prompt near the top while a response streams and after it finishes, without following the tail to the bottom. |
-| [Dictation Recovery](patches/frontend/dictation-recovery) | Get a dictation back after closing, reloading or crashing mid-recording. |
+| [Dictation Recovery](patches/frontend/dictation-recovery) | Continue a dictation after closing, reloading or crashing mid-recording: the text comes back and recording resumes by itself, or only when you ask. |
 | [Enter Finishes Dictation](patches/frontend/enter-finishes-dictation) | Press Enter while dictating to write the text without sending. Ctrl+Enter sends it. |
 | [Panel Focus Shortcuts](patches/frontend/panel-focus-shortcuts) | Jump to the main chat (Ctrl+Shift+H) or side panel (Ctrl+Shift+L), and cycle right-panel tabs with Ctrl+Tab. |
 | [Quiet Details](patches/frontend/quiet-details) | Start new threads with details closed. Keep typing in the composer when opening details. |

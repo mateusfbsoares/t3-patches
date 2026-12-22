@@ -1,0 +1,596 @@
+diff --git a/apps/web/src/components/chat/ChatComposer.tsx b/apps/web/src/components/chat/ChatComposer.tsx
+index e752e25e7c..c0438595df 100644
+--- a/apps/web/src/components/chat/ChatComposer.tsx
++++ b/apps/web/src/components/chat/ChatComposer.tsx
+@@ -2447,7 +2447,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+     isNewThread: routeKind === "draft" || activeThread?.latestUserMessageAt === null,
+     busy: voiceInputActive || speechInput.busyElsewhere,
+     canRecover: speechInput.canRecover && !dictationDisabled,
+-    onRecover: (takeId) => void speechInput.recover(takeId),
++    canContinue: speechInput.canContinue,
++    onRecover: (saved) => void speechInput.recover(saved),
+   });
+   // Another question in the same card may still be recording or transcribing while on the last question.
+   const otherQuestionVoiceActive =
+diff --git a/apps/web/src/components/chat/ComposerDictationRecovery.tsx b/apps/web/src/components/chat/ComposerDictationRecovery.tsx
+index 5e5393a485..422817bc56 100644
+--- a/apps/web/src/components/chat/ComposerDictationRecovery.tsx
++++ b/apps/web/src/components/chat/ComposerDictationRecovery.tsx
+@@ -3,13 +3,25 @@ import { formatDuration } from "@t3tools/shared/orchestrationTimingCopy";
+ import { useNavigate } from "@tanstack/react-router";
+ import { useGT, useMessages } from "gt-react";
+ import { MicIcon } from "lucide-react";
++import { useEffect } from "react";
+ 
+-import { DraftId, useComposerDraftStore } from "../../composerDraftStore";
+ import {
++  DraftId,
++  isQuestionAttachmentDraftKey,
++  useComposerDraftStore,
++} from "../../composerDraftStore";
++import { useStableCallback } from "../../hooks/useStableCallback";
++import {
++  awaitsContinuation,
+   discardDictationTake,
++  isFoundOnOpening,
++  markContinued,
++  useContinuesDictations,
+   useRecoverableDictations,
++  wasJustInterrupted,
+   type DictationTake,
+ } from "../../speech/dictationTakes";
++import type { SavedDictation } from "../../speech/voiceInputSession";
+ import { useAllEnvironmentShellsBootstrapped, useThreadShell } from "../../state/entities";
+ import { buildDraftThreadRouteParams, buildThreadRouteParams } from "../../threadRoutes";
+ import { Button } from "../ui/button";
+@@ -18,7 +30,7 @@ import type { ComposerBannerStackItem } from "./ComposerBannerStack";
+ /**
+  * Offers back a dictation that ended before its transcript reached the draft. A new thread is where
+  * the app opens, so its composer also points to the dictations of other drafts, and takes over
+- * those whose draft is gone.
++ * those whose draft is gone. With automatic continuation it does all that by itself, once per take.
+  */
+ export function useDictationRecoveryBanner(input: {
+   readonly ownerKey: string;
+@@ -26,13 +38,16 @@ export function useDictationRecoveryBanner(input: {
+   /** A dictation is already running, or another one holds the microphone. */
+   readonly busy: boolean;
+   readonly canRecover: boolean;
+-  readonly onRecover: (takeId: string) => void;
++  /** Recovering needs no further choice from the user, and this composer is on screen. */
++  readonly canContinue: boolean;
++  readonly onRecover: (saved: SavedDictation) => void;
+ }): ComposerBannerStackItem | null {
+   const gt = useGT();
+   const m = useMessages();
+   const navigate = useNavigate();
+   const takes = useRecoverableDictations();
+   const own = takes.find((candidate) => candidate.ownerKey === input.ownerKey);
++  const isOwn = own !== undefined;
+   const take: DictationTake | undefined = own ?? (input.isNewThread ? takes[0] : undefined);
+ 
+   const isDraft = useComposerDraftStore(
+@@ -42,14 +57,10 @@ export function useDictationRecoveryBanner(input: {
+   const thread = useThreadShell(threadRef);
+   const threadsLoaded = useAllEnvironmentShellsBootstrapped();
+ 
+-  if (!take || input.busy) return null;
+   // Until every thread is listed, a missing one may still turn up.
+-  if (threadRef && !thread && !threadsLoaded) return null;
+-
+-  const duration = formatDuration(take.durationMs, m);
+-  const threadLabel = thread?.title ?? take.label ?? gt`Untitled thread`;
++  const offered = !input.busy && (!threadRef || thread !== null || threadsLoaded) ? take : null;
+   const elsewhere = !own && (isDraft || thread !== null);
+-  const openDraft = () =>
++  const openDraft = useStableCallback((ownerKey: string) => {
+     void (thread && threadRef
+       ? navigate({
+           to: "/$environmentId/$threadId",
+@@ -57,8 +68,33 @@ export function useDictationRecoveryBanner(input: {
+         })
+       : navigate({
+           to: "/draft/$draftId",
+-          params: buildDraftThreadRouteParams(DraftId.make(take.ownerKey)),
++          params: buildDraftThreadRouteParams(DraftId.make(ownerKey)),
+         }));
++  });
++
++  const continues = useContinuesDictations();
++  const { canContinue } = input;
++  const recover = useStableCallback(input.onRecover);
++  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- resumes a dictation found in browser storage once the microphone's destination connects; no user event marks that moment
++  useEffect(() => {
++    if (!offered || !continues || !canContinue || !awaitsContinuation(offered)) return;
++    if (document.visibilityState !== "visible") return;
++    const thenRecord = wasJustInterrupted(offered);
++    if (elsewhere) {
++      // Only as the app opens: never pull someone away from what they are already doing.
++      if (thenRecord && isFoundOnOpening(offered)) openDraft(offered.ownerKey);
++      return;
++    }
++    // Words from a draft that is gone only follow the user while they are still fresh. An answer to
++    // an agent's question belongs to its own thread.
++    if (!isOwn && (!thenRecord || isQuestionAttachmentDraftKey(offered.ownerKey))) return;
++    markContinued(offered);
++    recover({ id: offered.id, thenRecord });
++  }, [offered, continues, canContinue, elsewhere, isOwn, openDraft, recover]);
++
++  if (!offered) return null;
++  const duration = formatDuration(offered.durationMs, m);
++  const threadLabel = thread?.title ?? offered.label ?? gt`Untitled thread`;
+   return {
+     id: "dictation-recovery",
+     variant: "info",
+@@ -72,11 +108,11 @@ export function useDictationRecoveryBanner(input: {
+         : gt`${{ duration }} saved. Voice input isn’t available right now.`,
+     actions: (
+       <>
+-        <Button size="xs" variant="ghost" onClick={() => void discardDictationTake(take.id)}>
++        <Button size="xs" variant="ghost" onClick={() => void discardDictationTake(offered.id)}>
+           {gt({ context: "verb, deletes an unfinished dictation" })`Discard`}
+         </Button>
+         {elsewhere ? (
+-          <Button size="xs" variant="outline" onClick={openDraft}>
++          <Button size="xs" variant="outline" onClick={() => openDraft(offered.ownerKey)}>
+             {gt({ context: "verb, opens a thread" })`Open`}
+           </Button>
+         ) : (
+@@ -84,7 +120,7 @@ export function useDictationRecoveryBanner(input: {
+             size="xs"
+             variant="outline"
+             disabled={!input.canRecover}
+-            onClick={() => input.onRecover(take.id)}
++            onClick={() => input.onRecover({ id: offered.id, thenRecord: false })}
+           >
+             {gt({ context: "verb, transcribes an unfinished dictation" })`Recover`}
+           </Button>
+diff --git a/apps/web/src/components/settings/VoiceSettingsPanel.browser.test.tsx b/apps/web/src/components/settings/VoiceSettingsPanel.browser.test.tsx
+index 8285efd171..6d26ae1c3e 100644
+--- a/apps/web/src/components/settings/VoiceSettingsPanel.browser.test.tsx
++++ b/apps/web/src/components/settings/VoiceSettingsPanel.browser.test.tsx
+@@ -337,6 +337,7 @@ it("tests the selected model after download and preserves its transcript across
+           cancel: () => {},
+           skipPostProcessing: () => {},
+           canRecover: false,
++          canContinue: false,
+           recover: async () => {},
+         }),
+         async () => {
+@@ -501,6 +502,7 @@ it("treats a silent model test as a quiet note, not an error to retry", async ()
+             cancel: () => setState(idle),
+             skipPostProcessing: () => {},
+             canRecover: false,
++            canContinue: false,
+             recover: async () => {},
+           };
+         },
+diff --git a/apps/web/src/components/settings/VoiceSettingsPanel.tsx b/apps/web/src/components/settings/VoiceSettingsPanel.tsx
+index f0440bbbbb..5b8e470839 100644
+--- a/apps/web/src/components/settings/VoiceSettingsPanel.tsx
++++ b/apps/web/src/components/settings/VoiceSettingsPanel.tsx
+@@ -79,7 +79,12 @@ import {
+   rememberMicrophones,
+ } from "../../speech/microphoneOrder";
+ import { preferredSpeechLanguages } from "../../speech/preferredSpeechLanguages";
+-import { chooseKeepDictationTakes, useKeepsDictationTakes } from "../../speech/dictationTakes";
++import {
++  chooseContinueDictations,
++  chooseKeepDictationTakes,
++  useContinuesDictations,
++  useKeepsDictationTakes,
++} from "../../speech/dictationTakes";
+ import {
+   chooseAudioDestination,
+   chooseTranscriptCleanup,
+@@ -1432,6 +1437,7 @@ function TranscriptionTest(props: {
+ export function VoiceSettingsPanel() {
+   const [rawAudio, setRawAudio] = useRawAudioChoice();
+   const keepsTakes = useKeepsDictationTakes();
++  const continuesTakes = useContinuesDictations();
+   const messages = useMessages();
+   const setting = useSearchableSetting();
+   const gt = useGT();
+@@ -1873,6 +1879,19 @@ export function VoiceSettingsPanel() {
+             />
+           }
+         />
++        <SettingsRow
++          {...setting("voice-continue-dictations")}
++          devicePreference
++          description={gt`Go back to an unfinished dictation, add its transcript and start recording again. The microphone only opens by itself within 10 minutes of the interruption. When off, the composer asks first.`}
++          control={
++            <Switch
++              aria-label={gt`Continue unfinished dictations automatically`}
++              checked={keepsTakes && continuesTakes}
++              disabled={!keepsTakes}
++              onCheckedChange={chooseContinueDictations}
++            />
++          }
++        />
+         <AdvancedSettings targetIds={advancedTargetIds} keepsState>
+           <AdvancedGroup id="voice-input" title={gt`Microphone`}>
+             <SettingsRow
+diff --git a/apps/web/src/components/settings/settingsSearch.ts b/apps/web/src/components/settings/settingsSearch.ts
+index 6265b2dbc2..dbdc14f56c 100644
+--- a/apps/web/src/components/settings/settingsSearch.ts
++++ b/apps/web/src/components/settings/settingsSearch.ts
+@@ -800,6 +800,12 @@ const SETTINGS_SEARCH_ITEMS = [
+     to: "/settings/voice",
+     searchTerms: [msg("recover lost voice recording crash quit restart privacy")],
+   },
++  {
++    id: "voice-continue-dictations",
++    title: msg("Continue unfinished dictations automatically"),
++    to: "/settings/voice",
++    searchTerms: [msg("resume recover voice recording microphone crash quit restart")],
++  },
+   {
+     id: "speech-models",
+     title: msg("Transcription models"),
+diff --git a/apps/web/src/composerDraftStore.ts b/apps/web/src/composerDraftStore.ts
+index f5c7c30e79..fc56ce9e90 100644
+--- a/apps/web/src/composerDraftStore.ts
++++ b/apps/web/src/composerDraftStore.ts
+@@ -1743,6 +1743,10 @@ export function questionAttachmentDraftEnvironmentPrefix(environmentId: Environm
+   return `${encodeURIComponent(JSON.stringify(environmentId))}:question-`;
+ }
+ 
++export function isQuestionAttachmentDraftKey(draftKey: string): boolean {
++  return draftKey.includes(":question-");
++}
++
+ function draftKeyBelongsToEnvironment(draftKey: string, environmentId: EnvironmentId): boolean {
+   return (
+     (queuedRunEditThreadRef(draftKey) ?? parseScopedThreadKey(draftKey))?.environmentId ===
+diff --git a/apps/web/src/speech/dictationTakes.ts b/apps/web/src/speech/dictationTakes.ts
+index 49e7d8ba4e..3924362cde 100644
+--- a/apps/web/src/speech/dictationTakes.ts
++++ b/apps/web/src/speech/dictationTakes.ts
+@@ -16,12 +16,15 @@ const DATABASE_NAME = "t3code:dictation-takes";
+ const TAKES = "takes";
+ const CHUNKS = "chunks";
+ const KEEP_TAKES_KEY = "t3code:keep-dictation-takes:v1";
++const CONTINUE_TAKES_KEY = "t3code:continue-dictation-takes:v1";
+ const SAMPLE_RATE = 16_000;
+ /** The most audio a crash can lose. */
+ const FLUSH_SAMPLES = SAMPLE_RATE / 2;
+ /** Anything shorter is a stray press, not speech worth offering back. */
+ const MIN_RECOVERABLE_MS = 1_000;
+ const MAX_AGE_MS = 7 * 24 * 60 * 60 * 1_000;
++/** Opening the microphone unasked is only expected right after the interruption. */
++const CONTINUE_WINDOW_MS = 10 * 60 * 1_000;
+ 
+ export interface DictationTake {
+   readonly id: string;
+@@ -218,6 +221,36 @@ function createClaim(
+   };
+ }
+ 
++// Per page: a take that could not be recovered by itself once waits for the user.
++const continuedTakes = new Set<string>();
++let newestStartedAt = 0;
++
++/** Whether nobody has tried this take yet, nor dictated anything after it. */
++export function awaitsContinuation(take: DictationTake): boolean {
++  return !continuedTakes.has(take.id) && take.startedAt >= newestStartedAt;
++}
++
++export function markContinued(take: DictationTake): void {
++  continuedTakes.add(take.id);
++}
++
++// `navigator.userActivation` can carry over from the page before a reload, so listen instead.
++let userActed = false;
++if (typeof window !== "undefined") {
++  for (const type of ["pointerdown", "keydown"]) {
++    window.addEventListener(type, () => (userActed = true), { capture: true, once: true });
++  }
++}
++
++/** The take predates this page and nobody has touched the page yet, so the app is just opening. */
++export function isFoundOnOpening(take: DictationTake): boolean {
++  return take.startedAt < performance.timeOrigin && !userActed;
++}
++
++export function wasJustInterrupted(take: DictationTake): boolean {
++  return Date.now() - (take.startedAt + take.durationMs) < CONTINUE_WINDOW_MS;
++}
++
+ /** Starts saving a dictation as it records, or returns null when saving is off or unsupported. */
+ export function beginDictationTake(input: {
+   readonly ownerKey: string;
+@@ -226,7 +259,8 @@ export function beginDictationTake(input: {
+   if (!readLocalStorageValue(KEEP_TAKES_KEY, true, Schema.Boolean)) return null;
+   if (typeof indexedDB === "undefined" || !navigator.locks) return null;
+   const id = randomUUID();
+-  return createClaim({ ...input, id, startedAt: Date.now() }, acquire(id));
++  newestStartedAt = Date.now();
++  return createClaim({ ...input, id, startedAt: newestStartedAt }, acquire(id));
+ }
+ 
+ /** Takes over a saved dictation, or returns null when another window has it or it is gone. */
+@@ -277,6 +311,14 @@ export function useKeepsDictationTakes(): boolean {
+   return useLocalStorage(KEEP_TAKES_KEY, true, Schema.Boolean)[0];
+ }
+ 
++export function useContinuesDictations(): boolean {
++  return useLocalStorage(CONTINUE_TAKES_KEY, true, Schema.Boolean)[0];
++}
++
++export function chooseContinueDictations(automatic: boolean): void {
++  writeLocalStorageValue(CONTINUE_TAKES_KEY, automatic, true, Schema.Boolean);
++}
++
+ /** Turning this off also deletes what is already saved. */
+ export function chooseKeepDictationTakes(keep: boolean): void {
+   writeLocalStorageValue(KEEP_TAKES_KEY, keep, true, Schema.Boolean);
+diff --git a/apps/web/src/speech/useEnvironmentSpeechInput.browser.test.tsx b/apps/web/src/speech/useEnvironmentSpeechInput.browser.test.tsx
+index b4e9a014fc..8c0a99c0a1 100644
+--- a/apps/web/src/speech/useEnvironmentSpeechInput.browser.test.tsx
++++ b/apps/web/src/speech/useEnvironmentSpeechInput.browser.test.tsx
+@@ -70,6 +70,7 @@ const mocks = vi.hoisted(() => ({
+   onPcm: undefined as ((pcm: Float32Array) => void) | undefined,
+   transcribedSamples: [] as number[],
+   streamFails: false,
++  beforeTranscript: undefined as Promise<void> | undefined,
+ }));
+ 
+ vi.mock("../components/sidebar/mainAppLocation", () => ({
+@@ -241,6 +242,7 @@ function mockPlatform(
+             ? { streaming: { finish: () => Promise.reject(new Error("stream closed")) } }
+             : {}),
+           transcribe: async (uri: string) => {
++            await mocks.beforeTranscript;
+             if (uri.startsWith("blob:http"))
+               mocks.transcribedSamples.push(
+                 (await (await fetch(uri)).arrayBuffer()).byteLength / 4,
+@@ -300,6 +302,7 @@ function setup(options: { readonly destination?: string | null } = {}) {
+   mocks.storedDraft = "";
+   mocks.transcribedSamples = [];
+   mocks.streamFails = false;
++  mocks.beforeTranscript = undefined;
+ }
+ 
+ function setDestination(environmentId: string | null) {
+@@ -881,7 +884,7 @@ it.each([
+     mocks.connected.add("env-a");
+     await screen.rerender(view());
+     await vi.waitFor(() => expect(mocks.voice.canRecover).toBe(true));
+-    await act(() => mocks.voice.recover(own()[0]!.id));
++    await act(() => mocks.voice.recover({ id: own()[0]!.id, thenRecord: false }));
+   }
+   expect(mocks.transcribedSamples).toEqual([32_000]);
+   await vi.waitFor(() =>
+@@ -890,6 +893,46 @@ it.each([
+   await vi.waitFor(() => expect(own()).toEqual([]));
+ });
+ 
++it.each([
++  ["goes on recording after the recovered text", null, "recording"],
++  ["leaves the microphone off when the user cancels the recovery", "cancel", "idle"],
++  ["leaves the microphone off when the user sends meanwhile", "send", "idle"],
++] as const)("%s", async (name, meanwhile, phase) => {
++  setup({ destination: "env-a" });
++  const ownerKey = name;
++  let takes: readonly DictationTake[] = [];
++  const own = () => takes.filter((take) => take.ownerKey === ownerKey);
++  const view = () => (
++    <>
++      <Probe ownerKey={ownerKey} persistent />
++      <Takes onTakes={(next) => void (takes = next)} />
++    </>
++  );
++  await using screen = await render(view());
++  await dictateTwoSeconds();
++  mocks.connected.delete("env-a");
++  await screen.rerender(view());
++  await vi.waitFor(() => expect(own()).toHaveLength(1));
++  mocks.connected.add("env-a");
++  await screen.rerender(view());
++  await vi.waitFor(() => expect(mocks.voice.canContinue).toBe(true));
++
++  const sent = vi.fn();
++  const transcript = Promise.withResolvers<void>();
++  mocks.beforeTranscript = transcript.promise;
++  const recovery = mocks.voice.recover({ id: own()[0]!.id, thenRecord: true });
++  await vi.waitFor(() => expect(mocks.voice.state.phase).toBe("transcribing"));
++  if (meanwhile === "cancel") mocks.voice.cancel();
++  if (meanwhile === "send") mocks.voice.submitAfterDictation(sent);
++  transcript.resolve();
++  await act(() => recovery);
++
++  expect(mocks.voice.state.phase).toBe(phase);
++  expect(mocks.microphoneRequests).toHaveLength(phase === "recording" ? 2 : 1);
++  expect(mocks.committed).toHaveBeenCalledTimes(meanwhile === "cancel" ? 0 : 1);
++  expect(sent).toHaveBeenCalledTimes(meanwhile === "send" ? 1 : 0);
++});
++
+ it.each([
+   ["the transcript lands", () => mocks.voice.stop(), true],
+   ["the user discards the recording", () => mocks.voice.cancel(), true],
+diff --git a/apps/web/src/speech/useEnvironmentSpeechInput.ts b/apps/web/src/speech/useEnvironmentSpeechInput.ts
+index 53fc52a241..2a27ef49fa 100644
+--- a/apps/web/src/speech/useEnvironmentSpeechInput.ts
++++ b/apps/web/src/speech/useEnvironmentSpeechInput.ts
+@@ -59,6 +59,7 @@ import {
+   useRetainedVoiceInputSession,
+   useVoiceInputSessionActivity,
+   useVoiceInputSessionSnapshot,
++  type SavedDictation,
+   type VoiceInputSessionActivity,
+   type VoiceInputTarget,
+ } from "./voiceInputSession";
+@@ -293,7 +294,7 @@ export function useEnvironmentSpeechInput(input: HookInput) {
+   const startRequestRef = useRef(0);
+   const grantedPressRef = useRef<{
+     readonly owner: string;
+-    readonly takeId: string | null;
++    readonly saved: SavedDictation | null;
+     readonly settle: () => void;
+   } | null>(null);
+   // Ends a granted press that will not start, so whoever awaits `start()` stops waiting.
+@@ -600,11 +601,11 @@ export function useEnvironmentSpeechInput(input: HookInput) {
+     },
+   );
+ 
+-  const startOrRecover = useStableCallback(async (takeId: string | null) => {
++  const startOrRecover = useStableCallback(async (saved: SavedDictation | null) => {
+     const record = (onStatus?: (latestStatus: EnvironmentSpeechStatus) => void) =>
+-      takeId === null
++      saved === null
+         ? destinationSession?.start(createTarget(), onStatus)
+-        : destinationSession?.recover(createTarget(), takeId, onStatus);
++        : destinationSession?.recover(createTarget(), saved, onStatus);
+     if (latestRef.current.input.disabled || (session && voiceInputBlocksSubmission(session.state)))
+       return;
+     if (session !== destinationSession && session?.state.phase === "error") session.interrupt();
+@@ -625,7 +626,7 @@ export function useEnvironmentSpeechInput(input: HookInput) {
+         const environmentId = destination.localDefaultEnvironmentId;
+         dropGrantedPress();
+         await new Promise<void>((settle) => {
+-          const press = { owner: latestRef.current.input.ownerKey, takeId, settle };
++          const press = { owner: latestRef.current.input.ownerKey, saved, settle };
+           grantedPressRef.current = press;
+           window.setTimeout(() => {
+             if (grantedPressRef.current === press) dropGrantedPress();
+@@ -639,7 +640,7 @@ export function useEnvironmentSpeechInput(input: HookInput) {
+       return;
+     }
+     if (!destinationSession) return;
+-    if (takeId === null && rawAudioChoice === null && input.acceptsAudio) {
++    if (saved === null && rawAudioChoice === null && input.acceptsAudio) {
+       setRawAudioChoice(false);
+       toastManager.add({
+         type: "info",
+@@ -717,7 +718,7 @@ export function useEnvironmentSpeechInput(input: HookInput) {
+     )
+       return;
+     grantedPressRef.current = null;
+-    if (canResume) void startOrRecover(press.takeId).finally(press.settle);
++    if (canResume) void startOrRecover(press.saved).finally(press.settle);
+     else press.settle();
+   }, [
+     grantId,
+@@ -792,7 +793,12 @@ export function useEnvironmentSpeechInput(input: HookInput) {
+     start,
+     canRecover: rawAudio || destinationReady,
+     /** Finishes a saved dictation into this draft, wherever it was recorded. */
+-    recover: useStableCallback((takeId: string) => startOrRecover(takeId)),
++    recover: useStableCallback((saved: SavedDictation) => startOrRecover(saved)),
++    /** Recovering by itself needs a destination the user already chose. */
++    canContinue:
++      (rawAudio || (grantId !== null && destinationReady)) &&
++      !input.disabled &&
++      input.presented !== false,
+     rawAudio,
+     prewarm: useStableCallback(() => {
+       if (rawAudio || !grantId || !prepared || cloudProvider || onDevice || state.phase !== "idle")
+diff --git a/apps/web/src/speech/voiceInputSession.ts b/apps/web/src/speech/voiceInputSession.ts
+index 77368e63d5..5219e435aa 100644
+--- a/apps/web/src/speech/voiceInputSession.ts
++++ b/apps/web/src/speech/voiceInputSession.ts
+@@ -79,6 +79,11 @@ export type VoiceInputTarget = {
+   readonly readContext: () => VoiceRecordingContext;
+ };
+ 
++export type SavedDictation = {
++  readonly id: string;
++  readonly thenRecord: boolean;
++};
++
+ export type VoiceInputSessionSnapshot = {
+   readonly state: VoiceInputState;
+   readonly target: VoiceInputTarget | null;
+@@ -131,6 +136,8 @@ export class VoiceInputSession {
+   private target: VoiceInputTarget | null = null;
+   /** The saved audio of the recording in progress, or of one whose transcription can be retried. */
+   private take: DictationTakeClaim | null = null;
++  /** Record again once the saved dictation being transcribed lands, unless the user steps in. */
++  private recordsAfterRecovery = false;
+   private pendingSubmission: {
+     readonly ownerKey: string;
+     readonly submit: (text: string) => void;
+@@ -387,14 +394,17 @@ export class VoiceInputSession {
+     await this.controller.start();
+   }
+ 
+-  /** Transcribes a saved dictation into `target`, or does nothing while the microphone is in use. */
++  /**
++   * Transcribes a saved dictation into `target`, or does nothing while the microphone is in use.
++   * `thenRecord` goes on recording after its text, as if it had never been cut short.
++   */
+   async recover(
+     target: VoiceInputTarget,
+-    takeId: string,
++    { id, thenRecord }: SavedDictation,
+     onSpeechStatus?: (status: EnvironmentSpeechStatus) => void,
+   ): Promise<void> {
+     if (this.disposed || voiceInputBlocksSubmission(this.controller.currentState)) return;
+-    const take = await claimDictationTake(takeId);
++    const take = await claimDictationTake(id);
+     if (!take) return;
+     if (this.disposed || voiceInputBlocksSubmission(this.controller.currentState)) {
+       take.keep();
+@@ -403,7 +413,16 @@ export class VoiceInputSession {
+     this.releaseTake();
+     this.take = take;
+     this.setTarget(target, onSpeechStatus);
++    this.recordsAfterRecovery = thenRecord;
+     if (!(await this.transcribeTake(take)) && this.take === take) this.releaseTake();
++    const { phase, errorCode } = this.controller.currentState;
++    if (
++      this.recordsAfterRecovery &&
++      this.target &&
++      presentedOwners.has(this.target.ownerKey) &&
++      (phase === "idle" || errorCode === "no-speech")
++    )
++      await this.start(this.target, this.onSpeechStatus);
+   }
+ 
+   private setTarget(
+@@ -411,6 +430,7 @@ export class VoiceInputSession {
+     onSpeechStatus?: (status: EnvironmentSpeechStatus) => void,
+   ): void {
+     this.pendingSubmission = null;
++    this.recordsAfterRecovery = false;
+     this.target = target;
+     this.onSpeechStatus = onSpeechStatus;
+     this.levelHistory.fill(0);
+@@ -467,6 +487,7 @@ export class VoiceInputSession {
+     ) {
+       return false;
+     }
++    this.recordsAfterRecovery = false;
+     this.pendingSubmission = { ownerKey, submit };
+     this.publish({ ...this.snapshot, sendPending: true });
+     if (this.controller.currentState.phase === "recording") {
+@@ -480,6 +501,7 @@ export class VoiceInputSession {
+   }
+ 
+   cancel(): void {
++    this.recordsAfterRecovery = false;
+     this.pendingSubmission = null;
+     this.controller.cancel();
+   }
+@@ -498,6 +520,7 @@ export class VoiceInputSession {
+   ownerChanged(ownerKey: string): void {
+     if (this.target?.ownerKey !== ownerKey) return;
+     if (this.target.persistent && this.target.readDraft() !== null) return;
++    this.recordsAfterRecovery = false;
+     this.pendingSubmission = null;
+     this.releaseTake();
+     this.controller.ownerChanged();
+diff --git a/docs/user/voice-input.md b/docs/user/voice-input.md
+index 842f75f9a8..48ab4d1ec9 100644
+--- a/docs/user/voice-input.md
++++ b/docs/user/voice-input.md
+@@ -41,7 +41,7 @@ The **Model** line downloads the selected model. To pick another, open **Advance
+ 
+ - You can keep typing, paste text, or mention files in the chat composer while you dictate. Cancelling dictation keeps your edits.
+ - Press the microphone button or `mod+shift+d` to start (`Esc` discards; max recording length: **5 minutes**). While you record, the microphone becomes **Stop**: press it or the shortcut again to put the transcript in your draft without sending.
+-- On web and desktop, a dictation cut short by quitting, a crash or a lost connection isn't lost. Reopen the draft and press **Recover** to add its transcript, or **Discard**. A new thread links to it when it belongs to another draft. The audio stays on your device for up to 7 days, until you do either. To stop saving it, turn off **Settings → Voice → Keep unfinished dictations**.
++- On web and desktop, a dictation cut short by quitting, a crash or a lost connection isn't lost. T3 Code goes back to that draft, adds the transcript and starts recording again, so you can keep talking. If more than 10 minutes have passed, it adds the transcript when you open the draft and leaves the microphone off. To be asked first, turn off **Settings → Voice → Continue unfinished dictations automatically**, then press **Recover** or **Discard** in the draft, or **Open** in a new thread to get there. The audio stays on your device for up to 7 days, until its text is in the draft or you discard it. To stop saving it, turn off **Settings → Voice → Keep unfinished dictations**.
+ - Configure tap vs. hold behavior in **Settings → Voice → Advanced → Dictation shortcut** (**Auto**, **Hold**, or **Toggle**), or remap the chord in [Keybindings](./keybindings.md).
+ - Pressing **Send** (or Save/Comment/Submit) while recording finishes transcription and submits automatically.
+ 
