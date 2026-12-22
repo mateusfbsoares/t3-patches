@@ -1,0 +1,392 @@
+diff --git a/apps/web/src/components/ChatView.tsx b/apps/web/src/components/ChatView.tsx
+index 467f28b40e..67a85deb32 100644
+--- a/apps/web/src/components/ChatView.tsx
++++ b/apps/web/src/components/ChatView.tsx
+@@ -528,6 +528,8 @@ type ChatViewProps =
+       forceExpandedMobileComposer?: boolean;
+       /** A side chat in its parent's right panel; the parent keeps the keyboard and workspace UI. */
+       embedded?: SideChatParentPanel;
++      /** Closes the right panel tab that shows the embedded thread. */
++      onCloseTab?: () => void;
+       routeKind: "server";
+       draftId?: never;
+     }
+@@ -538,6 +540,7 @@ type ChatViewProps =
+       reserveTitleBarControlInset?: boolean;
+       forceExpandedMobileComposer?: boolean;
+       embedded?: never;
++      onCloseTab?: never;
+       routeKind: "draft";
+       draftId: DraftId;
+     };
+@@ -622,6 +625,7 @@ export default function ChatView(props: ChatViewProps) {
+     reserveTitleBarControlInset = true,
+     forceExpandedMobileComposer = false,
+     embedded: parentPanel,
++    onCloseTab,
+   } = props;
+   const embedded = parentPanel !== undefined;
+   const view = useOwnerWindow();
+@@ -3043,6 +3047,7 @@ export default function ChatView(props: ChatViewProps) {
+     beginLocalDispatch,
+     resetLocalDispatch,
+     scrollToEnd,
++    closeThreadTab: onCloseTab,
+     persistThreadSettingsForNextTurn,
+   });
+   const activeThreadHasCompactableConversation = hasCompactableConversation({
+diff --git a/apps/web/src/components/chat/SideThreadPane.tsx b/apps/web/src/components/chat/SideThreadPane.tsx
+index 7fcf620636..a7c91e3885 100644
+--- a/apps/web/src/components/chat/SideThreadPane.tsx
++++ b/apps/web/src/components/chat/SideThreadPane.tsx
+@@ -481,6 +481,7 @@ export default function SideThreadPane(props: {
+               threadId={threadId}
+               routeKind="server"
+               embedded={props.parentPanel}
++              onCloseTab={props.onClose}
+             />
+           </ComposerHandleContext>
+         </BackgroundThreadContext>
+diff --git a/apps/web/src/components/chat/ThreadRelationshipsControl.browser.test.tsx b/apps/web/src/components/chat/ThreadRelationshipsControl.browser.test.tsx
+index 6a287645ea..228ba65a0e 100644
+--- a/apps/web/src/components/chat/ThreadRelationshipsControl.browser.test.tsx
++++ b/apps/web/src/components/chat/ThreadRelationshipsControl.browser.test.tsx
+@@ -442,3 +442,28 @@ it("formats subagent tooltip previews as plain text and hides completion placeho
+   const placeholderTooltip = await waitForTooltip("Placeholder child");
+   expect(placeholderTooltip).not.toContain("Child task ended with status completed");
+ });
++
++it("folds settled side chats away from the open ones", async () => {
++  setup();
++  const sideChat = (id: string, settledOverride: "settled" | null) => ({
++    id: ThreadId.make(id),
++    title: id,
++    settledOverride,
++    lineage: { parentThreadId: threadId, relationshipToParent: "fork", sideChat: true },
++    forkedFrom: null,
++  });
++  state.relatedShells = [sideChat("Open question", null), sideChat("Answered", "settled")];
++  await using screen = await render(
++    <ThreadRelationshipsPanel
++      environmentId={environmentId}
++      threadId={threadId}
++      showLineage={false}
++      showSideChats
++    />,
++  );
++
++  await expect.element(screen.getByText("Open question")).toBeVisible();
++  await expect.element(screen.getByText("Answered")).not.toBeInTheDocument();
++  await screen.getByRole("button", { name: /^Settled/ }).click();
++  await expect.element(screen.getByText("Answered")).toBeVisible();
++});
+diff --git a/apps/web/src/components/chat/ThreadRelationshipsControl.tsx b/apps/web/src/components/chat/ThreadRelationshipsControl.tsx
+index fe639d772d..16c0b00ad9 100644
+--- a/apps/web/src/components/chat/ThreadRelationshipsControl.tsx
++++ b/apps/web/src/components/chat/ThreadRelationshipsControl.tsx
+@@ -52,6 +52,7 @@ import {
+   ArrowRightIcon,
+   BotIcon,
+   ChevronDownIcon,
++  CircleCheckIcon,
+   CornerLeftUpIcon,
+   GitForkIcon,
+   MessagesSquareIcon,
+@@ -192,12 +193,14 @@ const isFinishedAgentStatus = (status: string | null | undefined) =>
+ 
+ function ThreadLineageGroup<Row extends LineageRow>(props: {
+   readonly label: string | null;
++  readonly icon?: typeof BotIcon;
+   readonly rows: ReadonlyArray<Row>;
+   readonly expanded: boolean;
+   readonly onExpandedChange?: ((expanded: boolean) => void) | undefined;
+   readonly children: (rows: ReadonlyArray<Row>) => ReactNode;
+ }) {
+   const [uncontrolledExpanded, setUncontrolledExpanded] = useState(props.expanded);
++  const Icon = props.icon ?? BotIcon;
+   const expanded = props.onExpandedChange ? props.expanded : uncontrolledExpanded;
+   const [visibleCount, setVisibleCount] = useState(THREAD_LINEAGE_INITIAL_COUNT);
+   const { visibleRows, hiddenCount } = resolveThreadLineageWindow(props.rows, visibleCount);
+@@ -217,7 +220,7 @@ function ThreadLineageGroup<Row extends LineageRow>(props: {
+             else setUncontrolledExpanded(next);
+           }}
+         >
+-          <BotIcon aria-hidden className={THREAD_DETAILS_PANEL_ICON_CLASS} />
++          <Icon aria-hidden className={THREAD_DETAILS_PANEL_ICON_CLASS} />
+           <span className={cn(THREAD_DETAILS_PANEL_LABEL_CLASS, "min-w-0 flex-1 truncate")}>
+             {props.label}
+           </span>
+@@ -817,6 +820,11 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
+       // Disconnect lives in this heading, so a thread with only side chats still shows it.
+       (canDetach && sideChats.length > 0));
+   const sideChatsVisible = props.showSideChats && sideChats.length > 0;
++  const { openSideChats = [], settledSideChats = [] } = groupBy(sideChats, ({ threadId }) =>
++    graph.nodes.get(threadId)?.thread?.settledOverride === "settled"
++      ? "settledSideChats"
++      : "openSideChats",
++  );
+   const runningSideChats = sideChats.filter(({ edge }) => edge.status === "running").length;
+ 
+   if (!lineageVisible && !sideChatsVisible) {
+@@ -1329,11 +1337,20 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
+           <ThreadLineageGroup
+             key={`${scopedThreadKey(ref)}:side-chats`}
+             label={null}
+-            rows={sideChats}
++            rows={openSideChats}
+             expanded
+           >
+             {(visibleRows) => visibleRows.map(renderRelationshipRow)}
+           </ThreadLineageGroup>
++          <ThreadLineageGroup
++            key={`${scopedThreadKey(ref)}:settled-side-chats`}
++            label={gt`Settled`}
++            icon={CircleCheckIcon}
++            rows={settledSideChats}
++            expanded={false}
++          >
++            {(visibleRows) => visibleRows.map(renderRelationshipRow)}
++          </ThreadLineageGroup>
+         </ThreadDetailsSection>
+       ) : null}
+     </TooltipProvider>
+diff --git a/apps/web/src/components/chat/useChatShortcuts.browser.test.tsx b/apps/web/src/components/chat/useChatShortcuts.browser.test.tsx
+index 2ee73f31fb..f5a9cd24cc 100644
+--- a/apps/web/src/components/chat/useChatShortcuts.browser.test.tsx
++++ b/apps/web/src/components/chat/useChatShortcuts.browser.test.tsx
+@@ -91,6 +91,7 @@ function Chat(props: {
+   queued?: string[];
+   contextReads?: string[];
+   copied?: string[];
++  settled?: string[];
+   previewFocus?: boolean;
+ }) {
+   useChatShortcuts({
+@@ -102,6 +103,7 @@ function Chat(props: {
+       ctrl("x", "thread.stop", true),
+       ctrl("u", "usage.cost"),
+       ctrl("c", "thread.copyReference", true),
++      ctrl("s", "thread.settle", true),
+       ...compileResolvedKeybindingsConfig([
+         { key: "mod+e", command: "chat.find", when: "composerFocus" },
+         { key: "ctrl+shift+enter", command: "thread.steerQueuedMessage" },
+@@ -140,6 +142,7 @@ function Chat(props: {
+     commands: {
+       "chat.find": () => void props.finds?.push("main"),
+       "thread.copyReference": () => void props.copied?.push("main"),
++      "thread.settle": () => void props.settled?.push("main"),
+       "thread.stop": () => void props.stops?.push("main"),
+       "thread.steerQueuedMessage": () => void props.queued?.push("main steer"),
+       "thread.editQueuedMessage": () => void props.queued?.push("main edit"),
+@@ -208,6 +211,7 @@ const sideChatKeybindings: ResolvedKeybindingsConfig = [
+   ctrl("m", "modelPicker.toggle", true),
+   ctrl("x", "thread.stop", true),
+   ctrl("c", "thread.copyReference", true),
++  ctrl("s", "thread.settle", true),
+   // The default find and queue rules, with ctrl for mod so they match on every platform.
+   ...compileResolvedKeybindingsConfig([
+     { key: "ctrl+f", command: "chat.find", when: "!terminalFocus && !previewFocus" },
+@@ -225,6 +229,7 @@ function SideChat(props: {
+   findCloses?: string[];
+   queued?: string[];
+   copied?: string[];
++  settled?: string[];
+ }) {
+   const [composerElement, setComposerElement] = useState<HTMLDivElement | null>(null);
+   useChatShortcuts({
+@@ -254,6 +259,7 @@ function SideChat(props: {
+     commands: {
+       "thread.stop": () => void props.stops.push("stop"),
+       "thread.copyReference": () => void props.copied?.push("side"),
++      "thread.settle": () => void props.settled?.push("side"),
+       "chat.find": () => void props.finds?.push("side"),
+       "thread.steerQueuedMessage": () => void props.queued?.push("side steer"),
+       "thread.editQueuedMessage": () => void props.queued?.push("side edit"),
+@@ -456,6 +462,24 @@ it("runs thread.copyReference for the side chat when focus is inside the side ch
+   expect(copied).toEqual(["side", "main"]);
+ });
+ 
++it("settles the chat that has focus", async () => {
++  const settled: string[] = [];
++  await using screen = await render(
++    <>
++      <Chat composerKeys={[]} settled={settled} />
++      <SideChat toggles={[]} stops={[]} settled={settled} />
++    </>,
++    options,
++  );
++
++  for (const target of ["Side chat composer", "Side chat timeline", "Main composer"]) {
++    await userEvent.click(screen.getByLabelText(target));
++    await userEvent.keyboard("{Control>}{Shift>}S{/Shift}{/Control}");
++  }
++
++  expect(settled).toEqual(["side", "side", "main"]);
++});
++
+ it("runs bare Escape stop only after inner Escape dismissals decline it", async () => {
+   const stops: string[] = [];
+   const findCloses: string[] = [];
+diff --git a/apps/web/src/components/chat/useChatShortcuts.ts b/apps/web/src/components/chat/useChatShortcuts.ts
+index 09bb3b3e8c..7061fbfc41 100644
+--- a/apps/web/src/components/chat/useChatShortcuts.ts
++++ b/apps/web/src/components/chat/useChatShortcuts.ts
+@@ -49,6 +49,7 @@ const SIDE_CHAT_OWN_COMMANDS: ReadonlySet<KeybindingCommand> = new Set([
+   "chat.find",
+   "thread.copyReference",
+   "thread.toggleRead",
++  "thread.settle",
+   "thread.steerQueuedMessage",
+   "thread.editQueuedMessage",
+   "thread.previousTurn",
+diff --git a/apps/web/src/components/chat/useThreadLifecycle.browser.test.tsx b/apps/web/src/components/chat/useThreadLifecycle.browser.test.tsx
+index 21947ff940..de9e363f55 100644
+--- a/apps/web/src/components/chat/useThreadLifecycle.browser.test.tsx
++++ b/apps/web/src/components/chat/useThreadLifecycle.browser.test.tsx
+@@ -39,6 +39,7 @@ vi.mock(import("../../state/entities"), async (importOriginal) => ({
+ }));
+ 
+ import { render } from "../../../test/render";
++import { registerSettleAndAdvance } from "../../settleAndAdvance";
+ import { useThreadLifecycle } from "./useThreadLifecycle";
+ 
+ const environmentId = EnvironmentId.make("environment:test");
+@@ -106,6 +107,7 @@ function RestoreBranchHarness(props: {
+   readonly focusComposer: () => void;
+   readonly shell?: EnvironmentThreadShell;
+   readonly onShortcuts?: (shortcuts: Shortcuts) => void;
++  readonly closeThreadTab?: () => void;
+   readonly resetLocalDispatch?: () => void;
+   readonly setThreadError?: (threadId: ThreadId | null, error: string | null) => void;
+ }) {
+@@ -143,6 +145,7 @@ function RestoreBranchHarness(props: {
+     beginLocalDispatch: () => undefined,
+     resetLocalDispatch: props.resetLocalDispatch ?? (() => undefined),
+     scrollToEnd: () => undefined,
++    closeThreadTab: props.closeThreadTab,
+     persistThreadSettingsForNextTurn: async () => ({ _tag: "Success", value: undefined }) as never,
+   });
+   props.onShortcuts?.(lifecycle.shortcuts);
+@@ -322,3 +325,64 @@ it.each([{ switchThread: false, resets: 1 }])(
+     expect(resetLocalDispatch).toHaveBeenCalledTimes(resets);
+   },
+ );
++
++it.each([
++  { name: "a used side chat", sideChat: true, used: true, ok: true, settles: 1, closes: 1 },
++  {
++    name: "a side chat the server refuses",
++    sideChat: true,
++    used: true,
++    ok: false,
++    settles: 1,
++    closes: 0,
++  },
++  { name: "an unused side chat", sideChat: true, used: false, ok: true, settles: 0, closes: 1 },
++  { name: "a subagent", sideChat: false, used: true, ok: true, settles: 0, closes: 0 },
++])("settles $name from its right panel tab", async ({ sideChat, used, ok, settles, closes }) => {
++  setup();
++  const settleThread = vi.fn(async () =>
++    ok
++      ? { _tag: "Success", value: undefined }
++      : { _tag: "Failure", cause: Cause.fail(new Error("Busy")) },
++  );
++  state.threadActions = { settleThread };
++  const closeThreadTab = vi.fn();
++  const sidebarSettle = vi.fn();
++  const unregister = registerSettleAndAdvance(sidebarSettle);
++  const thread = threadInput("thread:side", "main");
++  let shortcuts: Shortcuts | undefined;
++  await using _screen = await render(
++    <RestoreBranchHarness
++      thread={thread}
++      currentRouteThreadKeyRef={{ current: thread.routeThreadKey }}
++      refreshGitStatus={() => undefined}
++      focusComposer={() => undefined}
++      closeThreadTab={closeThreadTab}
++      shell={
++        {
++          id: thread.activeThreadId,
++          environmentId,
++          lineage: { sideChat },
++          latestUserMessageAt: used ? "2026-01-01T00:00:00.000Z" : null,
++          settledOverride: null,
++        } as unknown as EnvironmentThreadShell
++      }
++      onShortcuts={(next) => {
++        shortcuts = next;
++      }}
++    />,
++  );
++
++  const handled = shortcuts!["thread.settle"]({
++    event: new KeyboardEvent("keydown"),
++    terminalFocusOwner: null,
++  } as never);
++  await Promise.resolve();
++  await Promise.resolve();
++
++  expect(handled === false).toBe(!sideChat);
++  expect(settleThread).toHaveBeenCalledTimes(settles);
++  expect(closeThreadTab).toHaveBeenCalledTimes(closes);
++  expect(sidebarSettle).not.toHaveBeenCalled();
++  unregister();
++});
+diff --git a/apps/web/src/components/chat/useThreadLifecycle.tsx b/apps/web/src/components/chat/useThreadLifecycle.tsx
+index 1ace3a5eba..f7b2d53e11 100644
+--- a/apps/web/src/components/chat/useThreadLifecycle.tsx
++++ b/apps/web/src/components/chat/useThreadLifecycle.tsx
+@@ -147,6 +147,8 @@ interface ThreadLifecycleInput {
+   readonly beginLocalDispatch: LocalDispatchState["beginLocalDispatch"];
+   readonly resetLocalDispatch: LocalDispatchState["resetLocalDispatch"];
+   readonly scrollToEnd: (animated?: boolean) => void;
++  /** Set while the thread shows as a right panel tab. */
++  readonly closeThreadTab?: (() => void) | undefined;
+   readonly persistThreadSettingsForNextTurn: (input: {
+     threadId: ThreadId;
+     createdAt: string;
+@@ -197,6 +199,7 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
+     beginLocalDispatch,
+     resetLocalDispatch,
+     scrollToEnd,
++    closeThreadTab,
+     persistThreadSettingsForNextTurn,
+   } = input;
+   const gt = useGT();
+@@ -751,12 +754,26 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
+       if (eventDocument(event).querySelector(TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR) !== null)
+         return false;
+       if (!threadTriagePermitted(environmentId)) return false;
++      // A subagent shown as a tab belongs to its parent's work.
++      if (closeThreadTab && activeThreadShell?.lineage.sideChat !== true) return false;
+       // A held key would toggle back on every repeat; act on the first press only.
+       if (event.repeat || !activeThreadShell || !activeThreadRef || !serverConfigLoaded) return;
+       if (activeThreadSettled) {
+         void handleUnsettleActiveThread();
+         return;
+       }
++      if (closeThreadTab) {
++        // Closing a side chat that was never used deletes it, so there is nothing to settle.
++        if (activeThreadShell.latestUserMessageAt === null) {
++          closeThreadTab();
++          return;
++        }
++        void settleThread(activeThreadRef).then((result) => {
++          if (result._tag === "Success") closeThreadTab();
++          else toastThreadActionFailure(messages(msg("Failed to settle thread")))(result);
++        });
++        return;
++      }
+       if (settleAndAdvance(activeThreadRef)) return;
+       void settleThread(activeThreadRef).then(
+         toastThreadActionFailure(messages(msg("Failed to settle thread"))),
+diff --git a/docs/user/thread-sidebar.md b/docs/user/thread-sidebar.md
+index 2a52da5c65..4bd4dd5605 100644
+--- a/docs/user/thread-sidebar.md
++++ b/docs/user/thread-sidebar.md
+@@ -155,4 +155,5 @@ Ask a quick side question about a thread without polluting its history. A side c
+ - Side chats stay in their original project. To continue in another project, choose **Fork from this response** under a reply, then move the new thread. On web and desktop, **Context from** links back to the thread that supplied the side chat's context.
+ - **Find later**: Listed under **Side chats** in thread details (web/desktop) or above the composer (mobile); hidden from the main sidebar.
+ - **Bring results back**: Click **Add to chat** in the side chat, or `@`-mention its title in the parent composer (not readable by external OpenCode servers).
++- **Settle**: With focus in a side chat (web/desktop), press the `thread.settle` key. Its tab closes and it moves under **Settled** in the **Side chats** list. Sending a message there, or pressing the key again after you reopen it, brings it back.
+ - **Lifecycle**: Closing an unused side chat deletes it. Deleting or archiving the parent thread deletes or archives its side chats.

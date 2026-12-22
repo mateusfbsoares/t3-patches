@@ -11,6 +11,7 @@ All current changes target the desktop frontend. The updater reads only [patches
 | [Quiet Details](patches/frontend/quiet-details) | [0002](patches/frontend/quiet-details/0002-thread-details-open-keeps-focus.patch) | Opening details leaves focus in the composer. |
 | [Quote File Previews](patches/frontend/quote-file-previews) | [0001](patches/frontend/quote-file-previews/0001-quote-text-selection-in-all-file-previews.patch) | Quote a rendered selection and keep the original file and PDF canvas through the first send. |
 | [Response Usage](patches/frontend/response-usage) | [0001](patches/frontend/response-usage/0001-tokens-and-plan-limits-under-each-response.patch) | Every provider's live remaining limits, reset times and unused resets under the newest response and in a new chat, and heavy plan use under any response. |
+| [Side Chat Settle](patches/frontend/side-chat-settle) | [0001](patches/frontend/side-chat-settle/0001-settle-focused-side-chat.patch) | The settle key works inside a side chat, and settled side chats fold away in the thread details. |
 | [Side Chat Shortcut](patches/frontend/side-chat-shortcut) | [0001](patches/frontend/side-chat-shortcut/0001-ask-in-side-chat-shortcut.patch) | Adds a key command that opens a side chat citing the selection. |
 
 ## Maintaining a feature

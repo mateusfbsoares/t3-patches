@@ -1,0 +1,22 @@
+{
+  "title": "Side Chat Settle",
+  "ends": "An official nightly settles side chats and keeps settled ones apart. Then remove the patch, its catalog rows and the fork branch.",
+  "link": "https://github.com/pingdotgg/t3code/discussions/42780",
+  "watch": [
+    {
+      "label": "keys a side chat runs itself",
+      "file": "apps/web/src/components/chat/useChatShortcuts.ts",
+      "from": "const SIDE_CHAT_OWN_COMMANDS",
+      "to": "]);",
+      "fingerprint": "c4982c38ae5c9db7"
+    },
+    {
+      "label": "settle key command",
+      "file": "apps/web/src/components/chat/useThreadLifecycle.tsx",
+      "from": "    \"thread.settle\": (",
+      "to": "\n    },",
+      "fingerprint": "be9164c22ff27f0a"
+    }
+  ],
+  "reviewed": "v0.1.18-nightly.20261221.6574"
+}
