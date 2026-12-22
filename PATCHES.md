@@ -18,6 +18,7 @@ All current changes target the desktop frontend. The updater reads only [patches
 | [Side Chat Shortcut](patches/frontend/side-chat-shortcut) | [0001](patches/frontend/side-chat-shortcut/0001-ask-in-side-chat-shortcut.patch) | Adds a key command that opens a side chat citing the selection. |
 | [Sidebar Tabs](patches/frontend/sidebar-tabs) | [0001](patches/frontend/sidebar-tabs/0001-inbox-working-snoozed-settled-tabs.patch) | Shows the thread list's sections as tabs with live counts instead of shelves. |
 | [Sidebar Tabs](patches/frontend/sidebar-tabs) | [0002](patches/frontend/sidebar-tabs/0002-existing-sidebar-tests-use-tabs.patch) | Moves the official sidebar tests to the tabs. |
+| [Thread Snippet](patches/frontend/thread-snippet) | [0001](patches/frontend/thread-snippet/0001-latest-message-snippet-below-title.patch) | Shows a 1-line deterministic snippet of the latest prompt or reply below each thread title. |
 
 ## Maintaining a feature
 

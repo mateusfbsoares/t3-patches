@@ -1,0 +1,14 @@
+{
+  "title": "Thread Snippet",
+  "ends": "An official nightly shows a context refresher or latest-message snippet below the thread title. Then remove the patch, its catalog row and the fork branch.",
+  "link": "https://github.com/mateusfbsoares/t3-patches/tree/main/patches/frontend/thread-snippet",
+  "watch": [
+    {
+      "label": "sidebar card title and meta lines",
+      "file": "apps/web/src/components/sidebar/SidebarThreadRow.tsx",
+      "lines": "\\{titleLineItems\\}|\\{metaLine\\}",
+      "fingerprint": "8d1b472dedbb0152"
+    }
+  ],
+  "reviewed": "v0.1.18-nightly.20261221.6574"
+}

@@ -15,6 +15,7 @@ Unofficial patches for the T3 Code desktop app. This project is independent of T
 | [Side Chat Settle](patches/frontend/side-chat-settle) | Settle a side chat with the same key that settles threads. |
 | [Side Chat Shortcut](patches/frontend/side-chat-shortcut) | Press Ctrl+Alt+C to ask about the selected text in a side chat. |
 | [Sidebar Tabs](patches/frontend/sidebar-tabs) | Inbox, Working, Snoozed and Settled as tabs above the thread list, with live counts. |
+| [Thread Snippet](patches/frontend/thread-snippet) | Show a single-line deterministic snippet of the latest prompt or reply below each thread title. |
 
 The Linux patcher builds a custom frontend from the [upstream source](https://github.com/pingdotgg/t3code) at the installed desktop version. It reapplies your selection after desktop updates. It leaves the bundled app intact. [Patch catalog and maintenance](PATCHES.md) · [MIT license](LICENSE)
 
