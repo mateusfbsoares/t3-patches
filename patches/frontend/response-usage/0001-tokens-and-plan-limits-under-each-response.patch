@@ -1,9 +1,9 @@
 diff --git a/apps/web/src/components/RunUsageCoordinator.tsx b/apps/web/src/components/RunUsageCoordinator.tsx
 new file mode 100644
-index 00000000..74370a38
+index 00000000..bf245786
 --- /dev/null
 +++ b/apps/web/src/components/RunUsageCoordinator.tsx
-@@ -0,0 +1,97 @@
+@@ -0,0 +1,99 @@
 +import { executeAtomQuery, runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 +import { UsageDay } from "@t3tools/contracts";
 +import { useEffect, useState } from "react";
@@ -73,6 +73,8 @@ index 00000000..74370a38
 +    appAtomRegistry
 +      .get(serverEnvironment.providersValueAtom(environmentId))
 +      ?.find((provider) => provider.instanceId === instanceId),
++  providers: ({ environmentId }) =>
++    appAtomRegistry.get(serverEnvironment.providersValueAtom(environmentId)) ?? [],
 +  refresh: ({ environmentId, instanceId }) =>
 +    runAtomCommand(
 +      appAtomRegistry,
@@ -103,10 +105,10 @@ index 00000000..74370a38
 +}
 diff --git a/apps/web/src/components/chat/RunUsageLine.tsx b/apps/web/src/components/chat/RunUsageLine.tsx
 new file mode 100644
-index 00000000..c26c3eb4
+index 00000000..8c238a23
 --- /dev/null
 +++ b/apps/web/src/components/chat/RunUsageLine.tsx
-@@ -0,0 +1,100 @@
+@@ -0,0 +1,126 @@
 +import type { RunId } from "@t3tools/contracts";
 +import { useGT } from "gt-react";
 +import { use } from "react";
@@ -121,6 +123,7 @@ index 00000000..c26c3eb4
 +  runLimitChanges,
 +  runTokens,
 +  splitLimitChanges,
++  sumLeft,
 +} from "./runUsage.logic";
 +import { useRunLimits } from "./runUsageStore";
 +import { TimelineRowCtx } from "./timelineRowContext";
@@ -142,19 +145,31 @@ index 00000000..c26c3eb4
 +
 +  const short = (value: number) => formatContextWindowTokens(value, locale);
 +  const exact = (value: number) => new Intl.NumberFormat(locale).format(value);
++  const percent = (value: number) => formatRunPercent(value, locale);
 +  const atLeast = tokens?.partial ? "≥" : "";
 +  const shared = readings?.shared === true;
 +  const parts = [
 +    ...(tokens
 +      ? [gt`${atLeast + short(tokens.input)} in`, gt`${atLeast + short(tokens.output)} out`]
 +      : []),
-+    ...limits.map(({ label, change, used, group }) => {
-+      const total = gt`${formatRunPercent(used, locale)} used`;
++    ...limits.map(({ id, kind, label, change, used, group }) => {
++      // A model's own weekly limit is not part of the total, so only the first of a kind shows it.
++      const total =
++        kind !== undefined && limits.find((limit) => limit.kind === kind)?.id === id
++          ? sumLeft(readings?.left, kind)
++          : null;
++      const left = total
++        ? gt`${percent(total.left)} of ${percent(total.of)} left`
++        : gt`${percent(100 - used)} left`;
 +      return change === null
-+        ? `${label} ${total}`
-+        : `${label} ${formatRunChange({ change, used, shared, ...(group === undefined ? {} : { group }) }, locale)} (${total})`;
++        ? `${label} ${left}`
++        : `${label} ${formatRunChange({ change, used, shared, ...(group === undefined ? {} : { group }) }, locale)} (${left})`;
 +    }),
 +  ];
++  const kinds = [
++    { kind: "session", label: gt`Session` },
++    { kind: "weekly", label: gt`Weekly` },
++  ] as const;
 +  const details = [
 +    ...(tokens
 +      ? [
@@ -168,6 +183,19 @@ index 00000000..c26c3eb4
 +          ...(tokens.partial ? [gt`The provider reported only part of this turn.`] : []),
 +        ]
 +      : []),
++    ...(readings?.left ?? []).map((provider) => {
++      const values = kinds.flatMap(({ kind, label }) => {
++        const value = provider[kind];
++        return value === undefined ? [] : [`${label} ${percent(value)}`];
++      });
++      return gt`${provider.name} left: ${values.join(", ")}`;
++    }),
++    ...kinds.flatMap(({ kind, label }) => {
++      const total = sumLeft(readings?.left, kind);
++      return total
++        ? [gt`${label} used in total: ${percent(total.of - total.left)} of ${percent(total.of)}`]
++        : [];
++    }),
 +    ...(limits.length > 0
 +      ? split
 +        ? [
@@ -237,14 +265,15 @@ index 16b27a21..4694c11d 100644
  }
 diff --git a/apps/web/src/components/chat/runUsage.logic.test.ts b/apps/web/src/components/chat/runUsage.logic.test.ts
 new file mode 100644
-index 00000000..21ba139c
+index 00000000..d293f6eb
 --- /dev/null
 +++ b/apps/web/src/components/chat/runUsage.logic.test.ts
-@@ -0,0 +1,188 @@
+@@ -0,0 +1,247 @@
 +import { describe, expect, it } from "vite-plus/test";
 +import { RunAttemptId, RunId, type ServerProvider } from "@t3tools/contracts";
 +
 +import {
++  combinedLeft,
 +  formatRunChange,
 +  modelTokenRates,
 +  runCost,
@@ -252,6 +281,7 @@ index 00000000..21ba139c
 +  runLimitWindows,
 +  runTokens,
 +  splitLimitChanges,
++  sumLeft,
 +  type RunLimitReadings,
 +} from "./runUsage.logic";
 +
@@ -429,12 +459,69 @@ index 00000000..21ba139c
 +    expect(formatRunChange({ ...part, change: 0, group: 0 }, "en")).toBe("<1%");
 +  });
 +});
++
++describe("combinedLeft", () => {
++  const now = Date.parse("2026-12-22T12:00:00.000Z");
++  const later = "2026-12-22T16:00:00.000Z";
++  const provider = (driver: string, windows: ReadonlyArray<[string, string, number, string?]>) =>
++    ({
++      driver,
++      enabled: true,
++      usageLimits: {
++        checkedAt: "2026-12-22T11:59:00.000Z",
++        windows: windows.map(([id, kind, usedPercent, resetsAt = later]) => ({
++          id,
++          kind,
++          label: id,
++          usedPercent,
++          resetsAt,
++        })),
++      },
++    }) as unknown as ServerProvider;
++  const providers = [
++    provider("claudeAgent", [
++      ["five_hour", "session", 99],
++      ["seven_day", "weekly", 99],
++    ]),
++    provider("codex", [
++      ["primary", "session", 40, "2026-12-22T11:00:00.000Z"],
++      ["secondary", "weekly", 12],
++    ]),
++    provider("antigravity", [
++      ["3p-5h", "session", 90],
++      ["gemini-5h", "session", 5],
++      ["gemini-weekly", "weekly", 1],
++    ]),
++    provider("githubCopilot", [["premium", "session", 80]]),
++  ];
++  const own = {
++    driver: "claudeAgent",
++    windows: [
++      { id: "five_hour", kind: "session", label: "Session", used: 12 },
++      { id: "seven_day", kind: "weekly", label: "Weekly", used: 2 },
++    ],
++  } as const;
++
++  it("counts Claude, Codex and Antigravity for 100% each", () => {
++    const left = combinedLeft(providers, own, now);
++    expect(left.map(({ name }) => name)).toEqual(["Claude", "Codex", "Antigravity"]);
++    // Codex's session window has reset since its last reading.
++    expect(sumLeft(left, "session")).toEqual({ left: 88 + 100 + 95, of: 300 });
++    expect(sumLeft(left, "weekly")).toEqual({ left: 98 + 88 + 99, of: 300 });
++  });
++
++  it("leaves a provider without limits out of the total", () => {
++    const left = combinedLeft(providers.slice(0, 2), own, now);
++    expect(sumLeft(left, "weekly")).toEqual({ left: 186, of: 200 });
++    expect(sumLeft(undefined, "weekly")).toBeNull();
++  });
++});
 diff --git a/apps/web/src/components/chat/runUsage.logic.ts b/apps/web/src/components/chat/runUsage.logic.ts
 new file mode 100644
-index 00000000..683a627c
+index 00000000..fcc545a7
 --- /dev/null
 +++ b/apps/web/src/components/chat/runUsage.logic.ts
-@@ -0,0 +1,274 @@
+@@ -0,0 +1,342 @@
 +import type {
 +  OrchestrationV2ProviderTurn,
 +  OrchestrationV2RunAttempt,
@@ -447,6 +534,8 @@ index 00000000..683a627c
 +/** One plan window as the provider reported it, trimmed to what a finished run needs. */
 +export interface RunLimitWindow {
 +  readonly id: string;
++  /** Absent from runs stored before the combined total. */
++  readonly kind?: "session" | "weekly";
 +  readonly label: string;
 +  readonly used: number;
 +  readonly resetsAt?: string;
@@ -462,8 +551,17 @@ index 00000000..683a627c
 +  /** The runs it overlapped, recorded on both sides. */
 +  readonly overlaps?: ReadonlyArray<string>;
 +  readonly endAt?: number;
++  /** What each combined provider had left when the run settled. */
++  readonly left?: ReadonlyArray<ProviderLeft>;
 +  /** What an overlapping run used, to divide the change they caused together. */
 +  readonly spend?: RunSpend;
++}
++
++export interface ProviderLeft {
++  readonly driver: string;
++  readonly name: string;
++  readonly session?: number;
++  readonly weekly?: number;
 +}
 +
 +export interface RunSpend {
@@ -545,12 +643,61 @@ index 00000000..683a627c
 +      const family = /^(gemini|claude|gpt)-/.exec(model)?.[1];
 +      return !pool || family === undefined || (pool === "gemini") === (family === "gemini");
 +    })
-+    .map(({ id, label, usedPercent, resetsAt }) => ({
++    .map(({ id, kind, label, usedPercent, resetsAt }) => ({
 +      id,
++      kind: kind === "session" ? ("session" as const) : ("weekly" as const),
 +      label,
 +      used: usedPercent,
 +      ...(resetsAt === undefined ? {} : { resetsAt }),
 +    }));
++}
++
++/** Each of these counts for 100% of the combined total. */
++const COMBINED_PROVIDERS = [
++  { driver: "claudeAgent", name: "Claude" },
++  { driver: "codex", name: "Codex" },
++  { driver: "antigravity", name: "Antigravity" },
++] as const;
++
++/**
++ * What every combined provider has left. The run's own provider contributes the windows the run
++ * spent; Antigravity otherwise contributes its Gemini pool.
++ */
++export function combinedLeft(
++  providers: ReadonlyArray<Pick<ServerProvider, "driver" | "enabled" | "usageLimits">>,
++  own: { readonly driver: string; readonly windows: ReadonlyArray<RunLimitWindow> },
++  now: number,
++): ReadonlyArray<ProviderLeft> {
++  return COMBINED_PROVIDERS.flatMap(({ driver, name }) => {
++    const provider = providers.find(
++      (entry) => entry.driver === driver && entry.enabled && entry.usageLimits?.windows.length,
++    );
++    const windows =
++      own.driver === driver
++        ? own.windows
++        : provider
++          ? runLimitWindows(provider, driver === "antigravity" ? "gemini-" : "")
++          : [];
++    const left = (kind: "session" | "weekly") => {
++      const window = windows.find((entry) => entry.kind === kind);
++      if (!window) return {};
++      // An idle provider's last reading can predate its reset.
++      const reset = window.resetsAt !== undefined && Date.parse(window.resetsAt) <= now;
++      return { [kind]: reset ? 100 : 100 - window.used };
++    };
++    const entry: ProviderLeft = { driver, name, ...left("session"), ...left("weekly") };
++    return entry.session === undefined && entry.weekly === undefined ? [] : [entry];
++  });
++}
++
++/** The combined percentage left, out of 100 for each provider that has this window. */
++export function sumLeft(
++  left: ReadonlyArray<ProviderLeft> | undefined,
++  kind: "session" | "weekly",
++): { readonly left: number; readonly of: number } | null {
++  const values = (left ?? []).flatMap((entry) => entry[kind] ?? []);
++  if (values.length === 0) return null;
++  return { left: values.reduce((sum, value) => sum + value, 0), of: values.length * 100 };
 +}
 +
 +export interface TokenRates {
@@ -643,14 +790,22 @@ index 00000000..683a627c
 +  const last = group.reduce((left, right) => (right.endAt > left.endAt ? right : left));
 +  if (!first.start || !last.end) return null;
 +  const changes = runLimitChanges({ at: first.at, start: first.start, end: last.end });
-+  return own.end.map(({ id, label, used }) => {
++  return own.end.map(({ id, kind, label, used }) => {
 +    const change = changes.find((window) => window.id === id)?.change ?? null;
-+    return { id, label, used, change: change === null ? null : change * share, group: change };
++    return {
++      id,
++      kind,
++      label,
++      used,
++      change: change === null ? null : change * share,
++      group: change,
++    };
 +  });
 +}
 +
 +export interface RunLimitChange {
 +  readonly id: string;
++  readonly kind?: "session" | "weekly" | undefined;
 +  readonly label: string;
 +  readonly used: number;
 +  /** Percentage points the window moved; null without a comparable reading from before the run. */
@@ -677,7 +832,7 @@ index 00000000..683a627c
 +      if (!moved || start.used === 0) change = end.used - start.used;
 +      if (change !== null && change < 0) change = null;
 +    }
-+    return { id: end.id, label: end.label, used: end.used, change };
++    return { id: end.id, kind: end.kind, label: end.label, used: end.used, change };
 +  });
 +}
 +
@@ -790,10 +945,10 @@ index 00000000..bf3f0198
 +}
 diff --git a/apps/web/src/components/chat/runUsageTracker.test.ts b/apps/web/src/components/chat/runUsageTracker.test.ts
 new file mode 100644
-index 00000000..32e0dde0
+index 00000000..f3f33cf8
 --- /dev/null
 +++ b/apps/web/src/components/chat/runUsageTracker.test.ts
-@@ -0,0 +1,99 @@
+@@ -0,0 +1,100 @@
 +import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 +import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 +import { ProviderDriverKind, RunId } from "@t3tools/contracts";
@@ -812,6 +967,7 @@ index 00000000..32e0dde0
 +      windows: [{ id: "five_hour", kind: "session", label: "Session", usedPercent: account.used }],
 +    },
 +  }),
++  providers: () => [],
 +  refresh: async () => {
 +    account.refreshes += 1;
 +  },
@@ -895,10 +1051,10 @@ index 00000000..32e0dde0
 +});
 diff --git a/apps/web/src/components/chat/runUsageTracker.ts b/apps/web/src/components/chat/runUsageTracker.ts
 new file mode 100644
-index 00000000..ce9554f6
+index 00000000..a1b92e10
 --- /dev/null
 +++ b/apps/web/src/components/chat/runUsageTracker.ts
-@@ -0,0 +1,140 @@
+@@ -0,0 +1,152 @@
 +import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 +import {
 +  ORCHESTRATION_V2_HANDOFF_BLOCKING_RUN_STATUSES,
@@ -909,7 +1065,12 @@ index 00000000..ce9554f6
 +  type ServerProvider,
 +} from "@t3tools/contracts";
 +
-+import { runLimitWindows, type RunLimitWindow, type RunSpend } from "./runUsage.logic";
++import {
++  combinedLeft,
++  runLimitWindows,
++  type RunLimitWindow,
++  type RunSpend,
++} from "./runUsage.logic";
 +import { markRunsOverlapping, readRunLimits, updateRunLimits } from "./runUsageStore";
 +
 +/** A run first seen later than this has already spent something. */
@@ -940,6 +1101,7 @@ index 00000000..ce9554f6
 +/** Where readings come from: the live provider snapshot, and a request to read it again. */
 +export interface RunUsageSource {
 +  readonly read: (account: Account) => Pick<ServerProvider, "driver" | "usageLimits"> | undefined;
++  readonly providers: (account: Account) => ReadonlyArray<ServerProvider>;
 +  readonly refresh: (account: Account) => Promise<unknown>;
 +  /** What a settled run used, read from its thread. */
 +  readonly spend: (run: AccountRun) => Promise<RunSpend | undefined>;
@@ -982,7 +1144,13 @@ index 00000000..ce9554f6
 +    }
 +    await run.started;
 +    const end = await takeReading(source, run);
-+    if (end?.length) updateRunLimits(run.runId, { end, endAt });
++    if (!end?.length) return;
++    const left = combinedLeft(
++      source.providers(run),
++      { driver: source.read(run)?.driver ?? "", windows: end },
++      Date.now(),
++    );
++    updateRunLimits(run.runId, { end, endAt, left });
 +  };
 +
 +  return (threads: ReadonlyArray<EnvironmentThreadShell>) => {
