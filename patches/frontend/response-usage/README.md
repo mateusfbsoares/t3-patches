@@ -4,11 +4,11 @@ Shows what each plan has left right now under the newest response and in a new c
 
 ```text
   Codex        100%                88% 4d 2h     2🎟 (9d 4h)
-> Claude       64% (+12%) 3h 12m   95% 5d 6h     🎟 (2d 16h)
+> Claude       64% (-12%) 3h 12m   95% 5d 6h     🎟 (2d 16h)
   Antigravity  98% 41m             100% 6d 1h
 ```
 
-Each provider has its logo and color. The arrow and bold text mark the one that answered. The first column is the session limit and the second the weekly limit: how much is left, then the time until it resets by itself. This turn's use follows in red parentheses when it is 10% or more. Smaller amounts are only in the hover. `–` marks a session limit with nothing to show. Older responses show only what their own turn used, and nothing if that was under 10%. On the newest response, the ticket means an unused limit reset, with the time until it expires in parentheses. With several, their number comes first and the time is for the earliest. Hover the rows for exact token counts, cache reads and writes, reasoning tokens and subagent work.
+Each provider has its logo and color. The arrow and bold text mark the one that answered. The first column is the session limit and the second the weekly limit: how much is left, then the time until it resets by itself. What this turn took off follows in red parentheses when it is 10% or more. Smaller amounts are only in the hover. `–` marks a session limit with nothing to show. Older responses show only what their own turn used, and nothing if that was under 10%. On the newest response, the ticket means an unused limit reset, with the time until it expires in parentheses. With several, their number comes first and the time is for the earliest. Hover the rows for exact token counts, cache reads and writes, reasoning tokens and subagent work.
 
 A new chat shows the same rows between the headline and the message box, before anything is sent. There the arrow and bold text mark the provider selected in the model picker, with its reasoning level beside the logo, and follow the picker as you change it:
 
@@ -22,7 +22,7 @@ A model without reasoning levels shows none, and a very short window hides the r
 
 - **Tokens** are only in the hover. To list input (↑) and output (↓) in the rows too, set `SHOW_TOKENS` to `true` in `runUsage.logic.ts`; `NOTABLE_CHANGE` there is the 10%. They come from the per-turn totals T3 Code already stores, so with the switch on, past responses show them too. Input counts every model call in the turn, and each call resends the conversation. Most of it is usually cached.
 - **Plan limits** are not stored per turn. The patch reads the provider's limits when a run settles, and when one starts if the last reading no longer holds. It keeps both readings in this app's local storage for the latest 1,500 runs. Responses from before the patch, or from while the app was closed, have only tokens.
-- Claude and Codex report whole percentages, so `<1%` means the number did not move and `+1%` can be a small step across a rounding edge. Antigravity reports fractions.
+- Claude and Codex report whole percentages, so `<1%` means the number did not move and `-1%` can be a small step across a rounding edge. Antigravity reports fractions.
 - `≈` marks a turn that overlapped others on the same account. Providers report one number per account, so the patch measures the change from the first overlapping start to the last end and gives each turn its part by token cost. Costs use the model's own prices from T3 Code's usage history, or typical price ratios when every turn ran the same model. It is an estimate: providers do not publish how tokens count toward a plan.
 - `≤` appears while an overlapping turn is still running, or when one reported no tokens or started before the app opened. The number then includes the other turns.
 - **Resets** are remembered until they expire or the provider reports none. Claude rate limits the request that lists them, and T3 Code drops them when it is refused. After you use one, the ticket can stay until the next successful read.

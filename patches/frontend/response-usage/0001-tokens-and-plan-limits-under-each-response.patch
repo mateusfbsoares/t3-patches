@@ -982,7 +982,7 @@ index 00000000..b732b3ef
 +}
 diff --git a/apps/web/src/components/chat/runUsage.logic.test.ts b/apps/web/src/components/chat/runUsage.logic.test.ts
 new file mode 100644
-index 00000000..958e1759
+index 00000000..99ca86d7
 --- /dev/null
 +++ b/apps/web/src/components/chat/runUsage.logic.test.ts
 @@ -0,0 +1,269 @@
@@ -1083,8 +1083,8 @@ index 00000000..958e1759
 +describe("formatRunChange", () => {
 +  it("never calls a rounded reading zero", () => {
 +    expect(formatRunChange({ change: 0, used: 12, shared: false }, "en")).toBe("<1%");
-+    expect(formatRunChange({ change: 2, used: 12, shared: false }, "en")).toBe("+2%");
-+    expect(formatRunChange({ change: 0.42, used: 5.3, shared: false }, "en")).toBe("+0.4%");
++    expect(formatRunChange({ change: 2, used: 12, shared: false }, "en")).toBe("-2%");
++    expect(formatRunChange({ change: 0.42, used: 5.3, shared: false }, "en")).toBe("-0.4%");
 +    expect(formatRunChange({ change: 2, used: 12, shared: true }, "en")).toBe("≤2%");
 +  });
 +});
@@ -1257,7 +1257,7 @@ index 00000000..958e1759
 +});
 diff --git a/apps/web/src/components/chat/runUsage.logic.ts b/apps/web/src/components/chat/runUsage.logic.ts
 new file mode 100644
-index 00000000..4a428895
+index 00000000..bd85d7e8
 --- /dev/null
 +++ b/apps/web/src/components/chat/runUsage.logic.ts
 @@ -0,0 +1,422 @@
@@ -1681,7 +1681,7 @@ index 00000000..4a428895
 +  const step = Number.isInteger(change) && Number.isInteger(used) ? 1 : 0.1;
 +  const visible = formatRunPercent(Math.max(change, step), locale);
 +  if (shared && group == null) return `≤${visible}`;
-+  return change < step ? `<${visible}` : `+${visible}`;
++  return change < step ? `<${visible}` : `-${visible}`;
 +}
 diff --git a/apps/web/src/components/chat/runUsageStore.ts b/apps/web/src/components/chat/runUsageStore.ts
 new file mode 100644
