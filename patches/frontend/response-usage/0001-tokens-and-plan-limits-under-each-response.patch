@@ -1,3 +1,41 @@
+diff --git a/apps/web/src/components/ChatView.tsx b/apps/web/src/components/ChatView.tsx
+index 467f28b4..902f56f1 100644
+--- a/apps/web/src/components/ChatView.tsx
++++ b/apps/web/src/components/ChatView.tsx
+@@ -367,6 +367,7 @@ import {
+   type ComposerPromptHistory,
+ } from "./chat/composerPromptHistory";
+ import { DraftHeroHeadline } from "./chat/DraftHeroHeadline";
++import { DraftHeroUsage } from "./chat/DraftHeroUsage";
+ import { ExpandedImageDialogHost, openExpandedImagePreview } from "./chat/ExpandedImageDialog";
+ import { pendingDraftWork } from "./chat/pendingDraftWork";
+ import {
+@@ -4453,6 +4454,25 @@ export default function ChatView(props: ChatViewProps) {
+                           activeProjectRef={activeProjectRef}
+                           activeProjectTitle={activeProject?.title ?? null}
+                         />
++                        <DraftHeroUsage
++                          environmentId={environmentId}
++                          providerStatuses={providerStatuses as ServerProvider[]}
++                          settings={settings}
++                          activeProjectId={activeProject?.id ?? null}
++                          threadRef={composerDraftTarget}
++                          threadModelSelection={composerThreadModelSelection}
++                          projectModelSelection={activeProjectDefaultModelSelection}
++                          candidateInstanceIds={[
++                            composerThreadModelSelection?.instanceId,
++                            activeThread?.runtime?.providerInstanceId,
++                            activeProjectDefaultModelSelection?.instanceId,
++                          ]}
++                          lockedProvider={modelPickerLockedProvider}
++                          lockedInstanceId={
++                            composerThreadModelSelection?.instanceId ??
++                            activeThread?.runtime?.providerInstanceId
++                          }
++                        />
+                       </div>
+                     </div>
+                   ) : null}
 diff --git a/apps/web/src/components/RunUsageCoordinator.tsx b/apps/web/src/components/RunUsageCoordinator.tsx
 new file mode 100644
 index 00000000..1de36dcf
@@ -148,12 +186,61 @@ index 00000000..1de36dcf
 +  }, []);
 +  return null;
 +}
+diff --git a/apps/web/src/components/chat/DraftHeroUsage.tsx b/apps/web/src/components/chat/DraftHeroUsage.tsx
+new file mode 100644
+index 00000000..caf92131
+--- /dev/null
++++ b/apps/web/src/components/chat/DraftHeroUsage.tsx
+@@ -0,0 +1,43 @@
++import type { EnvironmentId } from "@t3tools/contracts";
++
++import { getComposerReasoningLabel } from "./composerProviderState";
++import { NewChatUsage } from "./RunUsageLine";
++import { useComposerProviderModel } from "./useComposerProviderModel";
++
++/** Plan limits above a new chat's composer, following the provider and model its picker selects. */
++export function DraftHeroUsage({
++  environmentId,
++  ...composer
++}: { readonly environmentId: EnvironmentId } & Omit<
++  Parameters<typeof useComposerProviderModel>[0],
++  "promptInjectionState" | "threadStarted"
++>) {
++  const {
++    selectedInstanceId,
++    selectedProvider,
++    selectedModel,
++    selectedProviderModels,
++    composerModelOptions,
++  } = useComposerProviderModel({
++    ...composer,
++    promptInjectionState: "none",
++    threadStarted: false,
++  });
++  return (
++    // A window this short has no room above the composer.
++    <div className="pointer-events-auto flex justify-center pt-3 [@media(max-height:24rem)]:hidden">
++      <NewChatUsage
++        environmentId={environmentId}
++        instanceId={selectedInstanceId}
++        driver={selectedProvider}
++        model={selectedModel}
++        effort={getComposerReasoningLabel(
++          selectedProviderModels,
++          selectedModel,
++          selectedProvider,
++          composerModelOptions?.[selectedInstanceId],
++        )}
++      />
++    </div>
++  );
++}
 diff --git a/apps/web/src/components/chat/RunUsageGrid.tsx b/apps/web/src/components/chat/RunUsageGrid.tsx
 new file mode 100644
-index 00000000..36649e92
+index 00000000..1b194fc4
 --- /dev/null
 +++ b/apps/web/src/components/chat/RunUsageGrid.tsx
-@@ -0,0 +1,157 @@
+@@ -0,0 +1,167 @@
 +import { PROVIDER_DISPLAY_NAMES, ProviderDriverKind } from "@t3tools/contracts";
 +import { useGT } from "gt-react";
 +import {
@@ -172,8 +259,10 @@ index 00000000..36649e92
 +export interface RunUsageGridRow {
 +  readonly driver: string;
 +  readonly name: string;
-+  /** The run used this provider. */
++  /** The run used this provider, or the new chat will. */
 +  readonly own: boolean;
++  /** The reasoning level a new chat will use. */
++  readonly effort?: string | null | undefined;
 +  readonly session?: LimitCell | undefined;
 +  readonly weekly?: LimitCell | undefined;
 +  readonly tokens?: { readonly input: string; readonly output: string } | undefined;
@@ -203,12 +292,19 @@ index 00000000..36649e92
 +  );
 +}
 +
-+/** One line per provider, in columns, with an arrow at the one the run used. */
-+export function RunUsageGrid({ rows }: { readonly rows: ReadonlyArray<RunUsageGridRow> }) {
++/** One line per provider, in columns, with an arrow at the one the run used or the chat will use. */
++export function RunUsageGrid({
++  rows,
++  ownLabel,
++}: {
++  readonly rows: ReadonlyArray<RunUsageGridRow>;
++  /** What the arrow means, for screen readers. */
++  readonly ownLabel: string;
++}) {
 +  const gt = useGT();
 +  return (
 +    <span className="grid w-fit grid-cols-[repeat(7,auto)] items-center gap-x-3 gap-y-0.5 text-xs tabular-nums">
-+      {rows.map(({ driver, name, own, session, weekly, tokens, resets }) => {
++      {rows.map(({ driver, name, own, effort, session, weekly, tokens, resets }) => {
 +        const driverKind = ProviderDriverKind.make(driver);
 +        return (
 +          <span
@@ -222,17 +318,18 @@ index 00000000..36649e92
 +              {own ? (
 +                <>
 +                  <ChevronRightIcon aria-hidden className="size-3" strokeWidth={3} />
-+                  <span className="sr-only">{gt`Used for this response`}</span>
++                  <span className="sr-only">{ownLabel}</span>
 +                </>
 +              ) : null}
 +            </span>
-+            <span className="col-start-2 inline-flex">
++            <span className="col-start-2 inline-flex items-center gap-1.5 whitespace-nowrap">
 +              <ProviderInstanceIcon
 +                driverKind={driverKind}
 +                displayName={PROVIDER_DISPLAY_NAMES[driverKind] ?? name}
 +                iconClassName="size-3"
 +              />
 +              <span className="sr-only">{name}</span>
++              {effort ? <span>{effort}</span> : null}
 +            </span>
 +            {session || weekly ? (
 +              <span className="col-start-3 whitespace-nowrap">
@@ -313,11 +410,17 @@ index 00000000..36649e92
 +}
 diff --git a/apps/web/src/components/chat/RunUsageLine.tsx b/apps/web/src/components/chat/RunUsageLine.tsx
 new file mode 100644
-index 00000000..1e40714d
+index 00000000..96c07d3e
 --- /dev/null
 +++ b/apps/web/src/components/chat/RunUsageLine.tsx
-@@ -0,0 +1,212 @@
-+import type { RunId, ScopedThreadRef } from "@t3tools/contracts";
+@@ -0,0 +1,294 @@
++import type {
++  EnvironmentId,
++  ProviderDriverKind,
++  ProviderInstanceId,
++  RunId,
++  ScopedThreadRef,
++} from "@t3tools/contracts";
 +import { useAtomValue } from "@effect/atom-react";
 +import { formatDuration } from "@t3tools/shared/usageLimitsCopy";
 +import { useGT, useMessages } from "gt-react";
@@ -329,7 +432,7 @@ index 00000000..1e40714d
 +import { useQuietThreadProjection } from "../../state/entities";
 +import { serverEnvironment } from "../../state/server";
 +import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-+import { usableResets, useKnownResets } from "./resetCredits";
++import { usableResets, useKnownResets, type KnownResets } from "./resetCredits";
 +import {
 +  formatRunChange,
 +  formatRunPercent,
@@ -343,7 +446,7 @@ index 00000000..1e40714d
 +  splitLimitChanges,
 +  type ProviderRow,
 +} from "./runUsage.logic";
-+import { RunUsageGrid } from "./RunUsageGrid";
++import { RunUsageGrid, type RunUsageGridRow } from "./RunUsageGrid";
 +import { useRunLimits } from "./runUsageStore";
 +import { TimelineRowCtx } from "./timelineRowContext";
 +
@@ -357,6 +460,131 @@ index 00000000..1e40714d
 +  return <RunUsage threadRef={threadRef} runId={runId} />;
 +}
 +
++/** How the rows and their hover write what a provider has left. */
++function usePlanText(now: number) {
++  const gt = useGT();
++  const m = useMessages();
++  const locale = useFormattingLocale();
++  const percent = (value: number) => formatRunPercent(value, locale);
++  const timeLeft = (until: string) => formatDuration(Date.parse(until) - now, m);
++  const kinds = [
++    { kind: "session", label: gt`Session` },
++    { kind: "weekly", label: gt`Weekly` },
++  ] as const;
++
++  const leftDetails = (row: ProviderRow): ReadonlyArray<string> => {
++    const values = kinds.flatMap(({ kind, label }) => {
++      const value = row[kind];
++      if (value === undefined) return [];
++      const resetsAt = row[`${kind}ResetsAt`];
++      const amount = `${label} ${percent(value)}`;
++      return [resetsAt ? gt`${amount} (resets in ${timeLeft(resetsAt)})` : amount];
++    });
++    if (values.length === 0) return [];
++    const left = gt`${row.name} left now: ${values.join(", ")}`;
++    const age = row.checkedAt === undefined ? 0 : now - Date.parse(row.checkedAt);
++    return [age < 60_000 ? left : gt`${left} (checked ${formatDuration(age, m)} ago)`];
++  };
++  const resetDetail = ({ name, count, labels, expiresAt }: KnownResets) => {
++    const kind = labels.length > 0 ? labels.join(", ") : gt`Limit reset`;
++    return expiresAt
++      ? gt`${name}: ${kind} × ${count}, expires in ${timeLeft(expiresAt)}`
++      : gt`${name}: ${kind} × ${count}`;
++  };
++  const cell = (row: ProviderRow, kind: "session" | "weekly", change: string | null) => {
++    const value = row[kind];
++    const resetsAt = row[`${kind}ResetsAt`];
++    if (value === undefined && change === null) return undefined;
++    return {
++      left: value === undefined ? null : percent(Math.round(value)),
++      change,
++      resetsIn: resetsAt === undefined ? null : timeLeft(resetsAt),
++      stale: limitsAreStale(row.checkedAt, now),
++    };
++  };
++  const resetFigure = (resets: ReadonlyArray<KnownResets>, driver: string) => {
++    const reset = resets.find((entry) => entry.driver === driver);
++    return (
++      reset && {
++        count: reset.count,
++        timeLeft: reset.expiresAt === undefined ? null : timeLeft(reset.expiresAt),
++      }
++    );
++  };
++  return { leftDetails, resetDetail, cell, resetFigure };
++}
++
++/** What each provider's plan has left before a new chat starts, marking the selected one. */
++export function NewChatUsage({
++  environmentId,
++  instanceId,
++  driver,
++  model,
++  effort,
++}: {
++  readonly environmentId: EnvironmentId;
++  readonly instanceId: ProviderInstanceId;
++  readonly driver: ProviderDriverKind;
++  readonly model: string;
++  readonly effort: string | null;
++}) {
++  const gt = useGT();
++  const providers = useAtomValue(serverEnvironment.providersValueAtom(environmentId));
++  const knownResets = useKnownResets(environmentId);
++  const now = Date.parse(`${useNowMinute()}:00Z`);
++  const text = usePlanText(now);
++  const provider = providers?.find((entry) => entry.instanceId === instanceId);
++  const rows = liveProviderRows(
++    providers ?? [],
++    { driver, name: provider?.displayName ?? driver, instanceId, model },
++    now,
++  );
++  if (!rows.some(({ session, weekly }) => session !== undefined || weekly !== undefined)) {
++    return null;
++  }
++  const resets = usableResets(knownResets, now);
++  return (
++    <UsageRows
++      ownLabel={gt`Selected for this chat`}
++      details={[...rows.flatMap(text.leftDetails), ...resets.map(text.resetDetail)]}
++      rows={rows.map((row) => ({
++        driver: row.driver,
++        name: row.name,
++        own: row.own,
++        effort: row.own ? effort : null,
++        session: text.cell(row, "session", null),
++        weekly: text.cell(row, "weekly", null),
++        resets: text.resetFigure(resets, row.driver),
++      }))}
++    />
++  );
++}
++
++function UsageRows({
++  rows,
++  ownLabel,
++  details,
++}: {
++  readonly rows: ReadonlyArray<RunUsageGridRow>;
++  readonly ownLabel: string;
++  readonly details: ReadonlyArray<string>;
++}) {
++  return (
++    <SharedTooltipTrigger
++      render={<div data-run-usage="" className="mt-1 w-fit max-w-full overflow-x-auto" />}
++      label={
++        <span className="flex flex-col">
++          {details.map((detail) => (
++            <span key={detail}>{detail}</span>
++          ))}
++        </span>
++      }
++    >
++      <RunUsageGrid rows={rows} ownLabel={ownLabel} />
++    </SharedTooltipTrigger>
++  );
++}
++
 +function RunUsage({
 +  threadRef,
 +  runId,
@@ -365,13 +593,13 @@ index 00000000..1e40714d
 +  readonly runId: RunId;
 +}) {
 +  const gt = useGT();
-+  const m = useMessages();
 +  const locale = useFormattingLocale();
 +  const thread = useQuietThreadProjection(threadRef);
 +  const providers = useAtomValue(serverEnvironment.providersValueAtom(threadRef.environmentId));
 +  const stored = useRunLimits();
 +  const knownResets = useKnownResets(threadRef.environmentId);
 +  const now = Date.parse(`${useNowMinute()}:00Z`);
++  const text = usePlanText(now);
 +  const run = thread?.projection.runs.find(({ id }) => id === runId);
 +  if (!thread || !run) return null;
 +
@@ -400,8 +628,6 @@ index 00000000..1e40714d
 +
 +  const short = (value: number) => formatContextWindowTokens(value, locale);
 +  const exact = (value: number) => new Intl.NumberFormat(locale).format(value);
-+  const percent = (value: number) => formatRunPercent(value, locale);
-+  const timeLeft = (until: string) => formatDuration(Date.parse(until) - now, m);
 +  const atLeast = tokens?.partial ? "≥" : "";
 +  const shared = readings?.shared === true;
 +  const changes = limits.map((limit) => ({
@@ -421,10 +647,6 @@ index 00000000..1e40714d
 +            locale,
 +          ),
 +  }));
-+  const kinds = [
-+    { kind: "session", label: gt`Session` },
-+    { kind: "weekly", label: gt`Weekly` },
-+  ] as const;
 +  const details = [
 +    ...(tokens
 +      ? [
@@ -441,25 +663,8 @@ index 00000000..1e40714d
 +    ...changes.flatMap(({ label, change }) =>
 +      change === null ? [] : [gt`${label}: ${change} this turn`],
 +    ),
-+    ...rows.flatMap((row) => {
-+      const values = kinds.flatMap(({ kind, label }) => {
-+        const value = row[kind];
-+        if (value === undefined) return [];
-+        const resetsAt = row[`${kind}ResetsAt`];
-+        const amount = `${label} ${percent(value)}`;
-+        return [resetsAt ? gt`${amount} (resets in ${timeLeft(resetsAt)})` : amount];
-+      });
-+      if (values.length === 0) return [];
-+      const left = gt`${row.name} left now: ${values.join(", ")}`;
-+      const age = row.checkedAt === undefined ? 0 : now - Date.parse(row.checkedAt);
-+      return [age < 60_000 ? left : gt`${left} (checked ${formatDuration(age, m)} ago)`];
-+    }),
-+    ...resets.map(({ name, count, labels, expiresAt }) => {
-+      const kind = labels.length > 0 ? labels.join(", ") : gt`Limit reset`;
-+      return expiresAt
-+        ? gt`${name}: ${kind} × ${count}, expires in ${timeLeft(expiresAt)}`
-+        : gt`${name}: ${kind} × ${count}`;
-+    }),
++    ...rows.flatMap(text.leftDetails),
++    ...resets.map(text.resetDetail),
 +    ...(limits.length > 0
 +      ? split
 +        ? [
@@ -481,19 +686,9 @@ index 00000000..1e40714d
 +
 +  const gridRows = rows.map((row) => {
 +    const cell = (kind: "session" | "weekly") => {
-+      const value = row[kind];
-+      const resetsAt = row[`${kind}ResetsAt`];
 +      const used = row.own ? changes.find((entry) => entry.kind === kind) : undefined;
-+      const change = used?.notable ? used.change : null;
-+      if (value === undefined && change === null) return undefined;
-+      return {
-+        left: value === undefined ? null : percent(Math.round(value)),
-+        change,
-+        resetsIn: resetsAt === undefined ? null : timeLeft(resetsAt),
-+        stale: limitsAreStale(row.checkedAt, now),
-+      };
++      return text.cell(row, kind, used?.notable ? used.change : null);
 +    };
-+    const reset = resets.find((entry) => entry.driver === row.driver);
 +    return {
 +      driver: row.driver,
 +      name: row.name,
@@ -504,30 +699,14 @@ index 00000000..1e40714d
 +        SHOW_TOKENS && row.own && tokens
 +          ? { input: atLeast + short(tokens.input), output: atLeast + short(tokens.output) }
 +          : undefined,
-+      resets: reset && {
-+        count: reset.count,
-+        timeLeft: reset.expiresAt === undefined ? null : timeLeft(reset.expiresAt),
-+      },
++      resets: text.resetFigure(resets, row.driver),
 +    };
 +  });
 +
 +  // An older response that used little of the plan has nothing to show.
 +  if (!gridRows.some(({ session, weekly, tokens }) => session || weekly || tokens)) return null;
 +
-+  return (
-+    <SharedTooltipTrigger
-+      render={<div data-run-usage="" className="mt-1 w-fit max-w-full overflow-x-auto" />}
-+      label={
-+        <span className="flex flex-col">
-+          {details.map((detail) => (
-+            <span key={detail}>{detail}</span>
-+          ))}
-+        </span>
-+      }
-+    >
-+      <RunUsageGrid rows={gridRows} />
-+    </SharedTooltipTrigger>
-+  );
++  return <UsageRows rows={gridRows} ownLabel={gt`Used for this response`} details={details} />;
 +}
 diff --git a/apps/web/src/components/chat/TimelineAssistantRows.tsx b/apps/web/src/components/chat/TimelineAssistantRows.tsx
 index 16b27a21..4694c11d 100644
@@ -557,6 +736,90 @@ index 16b27a21..4694c11d 100644
      </div>
    );
  }
+diff --git a/apps/web/src/components/chat/composerProviderState.tsx b/apps/web/src/components/chat/composerProviderState.tsx
+index 805fd612..c10c5b95 100644
+--- a/apps/web/src/components/chat/composerProviderState.tsx
++++ b/apps/web/src/components/chat/composerProviderState.tsx
+@@ -10,12 +10,14 @@ import {
+ } from "@t3tools/contracts";
+ import {
+   buildExplicitProviderOptionSelectionsFromDescriptors,
++  getProviderOptionCurrentLabel,
+   getProviderOptionCurrentValue,
+   getProviderOptionDescriptors,
+   isClaudeUltrathinkPrompt,
+   resolveSelectableModel,
+   withImplicitFastModeDefault,
+ } from "@t3tools/shared/model";
++import { isReasoningSelect } from "@t3tools/client-runtime/model-traits";
+ 
+ import type { DraftId } from "../../composerDraftStore";
+ import { getProviderModelCapabilities, keepsUnavailableModelOptions } from "../../providerModels";
+@@ -135,6 +137,26 @@ export function getComposerProviderState(input: ComposerProviderStateInput): Com
+   };
+ }
+ 
++/** The reasoning level the picker shows, defaults included; null for a model without one. */
++export function getComposerReasoningLabel(
++  models: ReadonlyArray<ServerProviderModel>,
++  model: string,
++  provider: ProviderDriverKind,
++  modelOptions: ReadonlyArray<ProviderOptionSelection> | null | undefined,
++): string | null {
++  const { caps, selections } = resolveComposerOptionSelections(
++    models,
++    model,
++    provider,
++    modelOptions,
++    undefined,
++  );
++  const descriptor = getProviderOptionDescriptors({ caps, selections }).find(
++    (entry) => entry.type === "select" && isReasoningSelect(entry),
++  );
++  return getProviderOptionCurrentLabel(descriptor) ?? null;
++}
++
+ /** The caret stays on the same character when stepping strips a typed Ultrathink prefix. */
+ export function getComposerReasoningStep(
+   input: {
+diff --git a/apps/web/src/components/chat/composerReasoningLabel.test.ts b/apps/web/src/components/chat/composerReasoningLabel.test.ts
+new file mode 100644
+index 00000000..f3b4ed68
+--- /dev/null
++++ b/apps/web/src/components/chat/composerReasoningLabel.test.ts
+@@ -0,0 +1,32 @@
++import { ProviderDriverKind, type ServerProviderModel } from "@t3tools/contracts";
++import { expect, it } from "vite-plus/test";
++
++import { getComposerReasoningLabel } from "./composerProviderState";
++
++const claude = ProviderDriverKind.make("claudeAgent");
++const model = (optionDescriptors: ReadonlyArray<unknown>) =>
++  [
++    { slug: "opus", name: "Opus", isCustom: false, capabilities: { optionDescriptors } },
++  ] as unknown as ReadonlyArray<ServerProviderModel>;
++const context = { id: "contextWindow", label: "Context", type: "select", currentValue: "1m" };
++const effort = { id: "effort", label: "Reasoning", type: "select", currentValue: "high" };
++const models = model([
++  { ...context, options: [{ id: "1m", label: "1M" }] },
++  {
++    ...effort,
++    options: [
++      { id: "high", label: "High", isDefault: true },
++      { id: "max", label: "Max" },
++    ],
++  },
++]);
++
++it("names the picked reasoning level, or the model's default", () => {
++  expect(getComposerReasoningLabel(models, "opus", claude, undefined)).toBe("High");
++  const picked = [{ id: "effort", value: "max" }];
++  expect(getComposerReasoningLabel(models, "opus", claude, picked)).toBe("Max");
++});
++
++it("has no level for a model without one", () => {
++  expect(getComposerReasoningLabel(model([]), "opus", claude, undefined)).toBeNull();
++});
 diff --git a/apps/web/src/components/chat/resetCredits.test.ts b/apps/web/src/components/chat/resetCredits.test.ts
 new file mode 100644
 index 00000000..7ee71670
