@@ -4,6 +4,7 @@ Unofficial patches for the T3 Code desktop app. This project is independent of T
 
 | Desktop frontend | What changes |
 | --- | --- |
+| [Enter Finishes Dictation](patches/frontend/enter-finishes-dictation) | Press Enter while dictating to write the text without sending. Ctrl+Enter sends it. |
 | [Quiet Details](patches/frontend/quiet-details) | Start new threads with details closed. Keep typing in the composer when opening details. |
 | [Quote File Previews](patches/frontend/quote-file-previews) | Quote selected text from rendered sidebar previews, including page numbers for PDFs. |
 | [Response Usage](patches/frontend/response-usage) | Show what Codex, Claude and Antigravity have left right now and when it resets, and which responses used a lot. |

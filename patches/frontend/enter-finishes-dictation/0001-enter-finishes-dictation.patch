@@ -1,0 +1,284 @@
+diff --git a/apps/web/src/components/ComposerPromptEditorTiptap.tsx b/apps/web/src/components/ComposerPromptEditorTiptap.tsx
+index a773b894..340f7ab3 100644
+--- a/apps/web/src/components/ComposerPromptEditorTiptap.tsx
++++ b/apps/web/src/components/ComposerPromptEditorTiptap.tsx
+@@ -257,6 +257,8 @@ export interface ComposerPromptEditorProps {
+   ) => void;
+   onVisibleSelectionChange?: () => void;
+   onCommandKeyDown?: (key: string, event: KeyboardEvent, isTaskItem?: boolean) => boolean;
++  /** Runs before the editor's own Enter handling, code blocks included, so a caller can claim it. */
++  onEnterBeforeEdit?: (event: KeyboardEvent) => boolean;
+   onPageScrollKeyDown?: (key: TimelineScrollKey, repeat: boolean) => boolean;
+   onPageScrollKeyUp?: (key: string) => void;
+   onPageScrollRelease?: () => void;
+@@ -1387,6 +1389,7 @@ function ComposerPromptEditorTiptapInner(
+     onChange,
+     onVisibleSelectionChange,
+     onCommandKeyDown,
++    onEnterBeforeEdit,
+     onPageScrollKeyDown,
+     onPageScrollKeyUp,
+     onPageScrollRelease,
+@@ -1409,6 +1412,7 @@ function ComposerPromptEditorTiptapInner(
+     onChange,
+     onVisibleSelectionChange,
+     onCommandKeyDown,
++    onEnterBeforeEdit,
+     onPageScrollKeyDown,
+     onPageScrollRelease,
+     isPathQueryActive,
+@@ -1958,6 +1962,21 @@ function ComposerPromptEditorTiptapInner(
+               view.dispatch(tr),
+             );
+           }
++          if (event.key === "Enter") {
++            // On Android and iOS (iPadOS Safari included) ProseMirror replays Enter as a made-up
++            // event whose `code` is always "Enter" and that has no modifiers. Restore the real
++            // keydown's code (empty for a software keyboard) and Shift, so Shift+Enter stays a newline.
++            // A thread pop-out's keys are `KeyboardEvent`s of its own window.
++            const editorWindow = view.dom.ownerDocument.defaultView ?? window;
++            if (!(event instanceof editorWindow.KeyboardEvent)) {
++              Object.assign(event, lastKeydownRef.current);
++            }
++            if (readCallbacks().onEnterBeforeEdit?.(event)) {
++              event.preventDefault();
++              event.stopPropagation();
++              return true;
++            }
++          }
+           if (
+             event.key === "Enter" &&
+             richText &&
+@@ -1984,14 +2003,6 @@ function ComposerPromptEditorTiptapInner(
+           }
+           const handler = readCallbacks().onCommandKeyDown;
+           if (event.key === "Enter") {
+-            // On Android and iOS (iPadOS Safari included) ProseMirror replays Enter as a made-up
+-            // event whose `code` is always "Enter" and that has no modifiers. Restore the real
+-            // keydown's code (empty for a software keyboard) and Shift, so Shift+Enter stays a newline.
+-            // A thread pop-out's keys are `KeyboardEvent`s of its own window.
+-            const editorWindow = view.dom.ownerDocument.defaultView ?? window;
+-            if (!(event instanceof editorWindow.KeyboardEvent)) {
+-              Object.assign(event, lastKeydownRef.current);
+-            }
+             const instance = (view.dom as TiptapEditorHTMLElement).editor;
+             const isTaskItem = richText && (instance?.isActive("taskItem") ?? false);
+             const isListItem = richText && (instance?.isActive("listItem") ?? false);
+diff --git a/apps/web/src/components/chat/ChatComposer.tsx b/apps/web/src/components/chat/ChatComposer.tsx
+index 4e2aab80..dfb3b8cc 100644
+--- a/apps/web/src/components/chat/ChatComposer.tsx
++++ b/apps/web/src/components/chat/ChatComposer.tsx
+@@ -123,6 +123,7 @@ import {
+   composerSubmissionIntentForKey,
+   composerStateAtPromptEnd,
+   detectComposerTrigger,
++  enterFinishesDictation,
+   expandCollapsedComposerCursor,
+   formatAssistantCitationForComposer,
+   isPathSuggestionCurrent,
+@@ -3118,9 +3119,33 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+     submitComposerRef.current = (mode, intent, options) =>
+       submitComposerStable(undefined, mode, intent, options);
+   }, [submitComposerStable]);
++  // Like Claude and Codex, plain Enter while recording only finishes the recording into the
++  // composer; a second Enter sends, queued until transcription settles if it is still running.
++  // Every key path checks this first: the window listener, and the editor before its own Enter
++  // handling, which would otherwise keep recording in a code block or under a Mod+Enter shortcut.
++  const finishDictationOnEnter = (event: KeyboardEvent) => {
++    if (
++      !voiceInputActive ||
++      !enterFinishesDictation({
++        event,
++        phase: speechInput.state.phase,
++        isSoftwareKeyboardOpen,
++        hasSoftwareKeyboard,
++      })
++    ) {
++      return false;
++    }
++    event.preventDefault();
++    void speechInput.stop();
++    return true;
++  };
+   useDictationSubmissionShortcut({
+     enabled: voiceInputActive && !speechInput.preparing,
+     onKeyDown: (event) => {
++      if (finishDictationOnEnter(event)) {
++        event.stopImmediatePropagation();
++        return;
++      }
+       const intent = composerSubmissionIntentForKey({
+         event,
+         keybindings,
+@@ -3144,6 +3169,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+           activeTurnDefault: followUpBehavior,
+         }),
+         intent,
++        { fromShortcut: true },
+       );
+     },
+   });
+@@ -3281,6 +3307,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+       cancelHeldSend();
+       return true;
+     }
++    if (finishDictationOnEnter(event)) return true;
+     return composerCommandKeyHandler({
+       keybindings,
+       getShortcutContext,
+@@ -3878,6 +3905,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+   };
+ 
+   const onComposerCommandKeyStable = useStableCallback(onComposerCommandKey);
++  const finishDictationOnEnterStable = useStableCallback(finishDictationOnEnter);
+   const isPathQueryActiveStable = useStableCallback(
+     () => resolveActiveComposerTrigger().trigger?.kind === "path",
+   );
+@@ -5316,6 +5344,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+                     className={cn(showMobilePendingAnswerActions && "max-sm:pb-12")}
+                     onChange={onPromptChangeStable}
+                     onCommandKeyDown={onComposerCommandKeyStable}
++                    onEnterBeforeEdit={finishDictationOnEnterStable}
+                     onPageScrollKeyDown={onPageScrollKeyDown}
+                     onPageScrollKeyUp={onPageScrollKeyUp}
+                     onPageScrollRelease={onPageScrollRelease}
+diff --git a/apps/web/src/composer-logic.test.ts b/apps/web/src/composer-logic.test.ts
+index 04f9399a..67053e91 100644
+--- a/apps/web/src/composer-logic.test.ts
++++ b/apps/web/src/composer-logic.test.ts
+@@ -13,6 +13,7 @@ import {
+   composerSubmissionIntentForKey,
+   composerStateAtPromptEnd,
+   detectComposerTrigger,
++  enterFinishesDictation,
+   expandCollapsedComposerCursor,
+ } from "./composer-logic";
+ import { carryDisplacedCustomAnswerIntoPrompt } from "./pendingUserInput";
+@@ -215,6 +216,79 @@ describe("composerSubmissionIntentForKey", () => {
+   });
+ });
+ 
++describe("enterFinishesDictation", () => {
++  const enter = {
++    key: "Enter",
++    code: "Enter",
++    metaKey: false,
++    ctrlKey: false,
++    altKey: false,
++    shiftKey: false,
++  };
++  const noKeyboard = { isSoftwareKeyboardOpen: false, hasSoftwareKeyboard: false };
++  const submit = {
++    keybindings: DEFAULT_RESOLVED_KEYBINDINGS,
++    context: {},
++    platform: "Linux",
++    ...noKeyboard,
++    isDraftThread: false,
++    prompt: "fix the footer",
++  };
++
++  it.each(["enter", "mod-enter", "mod-enter-multiline"] as const)(
++    "finishes the recording without sending on plain Enter with %s to send",
++    (sendShortcut) => {
++      expect(enterFinishesDictation({ event: enter, phase: "recording", ...noKeyboard })).toBe(
++        true,
++      );
++      // The caller stops recording and returns before it resolves a submission.
++      expect(composerSubmissionIntentForKey({ ...submit, event: enter, sendShortcut })).toBe(
++        sendShortcut === "mod-enter" ? null : "foreground",
++      );
++    },
++  );
++
++  it.each(["transcribing", "post-processing"] as const)(
++    "lets a second Enter while %s submit, queued behind the transcript",
++    (phase) => {
++      expect(enterFinishesDictation({ event: enter, phase, ...noKeyboard })).toBe(false);
++      expect(composerSubmissionIntentForKey({ ...submit, event: enter })).toBe("foreground");
++    },
++  );
++
++  it.each([
++    ["an IME confirmation", { keyCode: 229 }, noKeyboard],
++    ["a composing key", { isComposing: true }, noKeyboard],
++    ["a held key repeat", { repeat: true }, noKeyboard],
++    ["Shift+Enter", { shiftKey: true }, noKeyboard],
++    ["Alt+Enter", { altKey: true }, noKeyboard],
++    // A deliberate send: like the send button, it finishes and sends in one go.
++    ["Cmd+Enter", { metaKey: true }, noKeyboard],
++    ["Ctrl+Enter", { ctrlKey: true }, noKeyboard],
++    ["the open on-screen keyboard's Enter", {}, { ...noKeyboard, isSoftwareKeyboardOpen: true }],
++    [
++      "an on-screen keyboard's Enter with no physical key behind it",
++      { code: "" },
++      { ...noKeyboard, hasSoftwareKeyboard: true },
++    ],
++  ] as const)("leaves %s alone while recording", (_label, overrides, keyboard) => {
++    expect(
++      enterFinishesDictation({
++        event: { ...enter, ...overrides },
++        phase: "recording",
++        ...keyboard,
++      }),
++    ).toBe(false);
++  });
++
++  it("still finishes on an injected Enter where there is no software keyboard", () => {
++    // Dictation and macro tools on a computer send Enter with an empty `code`; theirs counts.
++    expect(
++      enterFinishesDictation({ event: { ...enter, code: "" }, phase: "recording", ...noKeyboard }),
++    ).toBe(true);
++  });
++});
++
+ describe("detectComposerTrigger", () => {
+   it.each(["\u3000"])("detects completion after Unicode space %j", (space) => {
+     for (const [token, kind, query] of [
+diff --git a/apps/web/src/composer-logic.ts b/apps/web/src/composer-logic.ts
+index 6776e059..d31807c3 100644
+--- a/apps/web/src/composer-logic.ts
++++ b/apps/web/src/composer-logic.ts
+@@ -7,6 +7,7 @@ import type {
+ } from "@t3tools/contracts";
+ import { composerRequiresModifier } from "@t3tools/client-runtime/composer-shortcut-context";
+ import type { ComposerPathSearchTarget } from "@t3tools/client-runtime/state/threads";
++import type { VoiceInputPhase } from "@t3tools/client-runtime/voice-input";
+ import {
+   serializeAssistantCitation,
+   withAssistantCitationComment,
+@@ -50,6 +51,35 @@ export function formatAssistantCitationForComposer(citation: AssistantCitation,
+   return `${serializeAssistantCitation(withAssistantCitationComment(citation, comment))} `;
+ }
+ 
++/**
++ * Plain Enter while recording finishes dictation and sends nothing, whatever the send shortcut.
++ * Cmd or Ctrl+Enter is a deliberate send, so like the send button it finishes and sends.
++ * A software keyboard's Enter is told apart as in composerSubmissionIntentForKey and left alone.
++ */
++export function enterFinishesDictation(input: {
++  event: ShortcutEventLike & { isComposing?: boolean; keyCode?: number; repeat?: boolean };
++  phase: VoiceInputPhase;
++  isSoftwareKeyboardOpen: boolean;
++  /** Whether the client can show a software keyboard at all, open or not. */
++  hasSoftwareKeyboard: boolean;
++}): boolean {
++  const { event } = input;
++  const isSoftwareKeyboardEnter =
++    input.isSoftwareKeyboardOpen || (input.hasSoftwareKeyboard && event.code === "");
++  return (
++    input.phase === "recording" &&
++    event.key === "Enter" &&
++    !event.shiftKey &&
++    !event.altKey &&
++    !event.metaKey &&
++    !event.ctrlKey &&
++    !event.isComposing &&
++    event.keyCode !== 229 &&
++    !event.repeat &&
++    !isSoftwareKeyboardEnter
++  );
++}
++
+ export function composerSubmissionIntentForKey(input: {
+   event: ShortcutEventLike & { isComposing?: boolean; keyCode?: number; repeat?: boolean };
+   keybindings: ResolvedKeybindingsConfig;

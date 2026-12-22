@@ -4,6 +4,8 @@ All current changes target the desktop frontend. The updater reads only [patches
 
 | Feature | Patch | Effect |
 | --- | --- | --- |
+| [Enter Finishes Dictation](patches/frontend/enter-finishes-dictation) | [0001](patches/frontend/enter-finishes-dictation/0001-enter-finishes-dictation.patch) | Enter while dictating writes the transcript without sending. From an open upstream PR. |
+| [Enter Finishes Dictation](patches/frontend/enter-finishes-dictation) | [0002](patches/frontend/enter-finishes-dictation/0002-ctrl-enter-sends-dictation.patch) | Ctrl+Enter while dictating sends in the open thread. |
 | [Quiet Details](patches/frontend/quiet-details) | [0001](patches/frontend/quiet-details/0001-thread-details-closed-by-default.patch) | Details starts closed and remembers when opened. |
 | [Quiet Details](patches/frontend/quiet-details) | [0002](patches/frontend/quiet-details/0002-thread-details-open-keeps-focus.patch) | Opening details leaves focus in the composer. |
 | [Quote File Previews](patches/frontend/quote-file-previews) | [0001](patches/frontend/quote-file-previews/0001-quote-text-selection-in-all-file-previews.patch) | Quote a rendered selection and keep the original file and PDF canvas through the first send. |
@@ -11,7 +13,7 @@ All current changes target the desktop frontend. The updater reads only [patches
 
 ## Maintaining a feature
 
-1. Check upstream Ideas and link the relevant discussion in the feature README. Retire changes when upstream ships them.
+1. Check upstream Ideas and link the relevant discussion in the feature README. Once a nightly ships the change, retire the feature: delete its folder, its rows here and in the README, and its fork branch.
 2. Work from a clean upstream tag. Save only the relevant diff in a numbered patch, add the feature README and update this table. The patch files are authoritative. No submodules are needed.
 3. Run `bin/selected-patches` to list the available paths. Build the feature alone and with the full set using the [installer](README.md). Check the status for skipped patches.
 4. To reproduce a feature in a separate upstream clone with the tag fetched, run the example below. The helper creates a local branch using a temporary index. It refuses to overwrite existing branches and never pushes. Review the diff before publishing it to your fork.

@@ -1,0 +1,105 @@
+diff --git a/apps/web/src/components/chat/ChatComposer.tsx b/apps/web/src/components/chat/ChatComposer.tsx
+index dfb3b8cc..0e9c537a 100644
+--- a/apps/web/src/components/chat/ChatComposer.tsx
++++ b/apps/web/src/components/chat/ChatComposer.tsx
+@@ -124,6 +124,7 @@ import {
+   composerStateAtPromptEnd,
+   detectComposerTrigger,
+   enterFinishesDictation,
++  enterSendsDictation,
+   expandCollapsedComposerCursor,
+   formatAssistantCitationForComposer,
+   isPathSuggestionCurrent,
+@@ -3124,6 +3125,20 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+   // Every key path checks this first: the window listener, and the editor before its own Enter
+   // handling, which would otherwise keep recording in a code block or under a Mod+Enter shortcut.
+   const finishDictationOnEnter = (event: KeyboardEvent) => {
++    if (voiceInputActive && enterSendsDictation(event)) {
++      event.preventDefault();
++      submitComposer(
++        undefined,
++        resolveComposerDispatchMode({
++          running: phase === "running" || phase === "connecting",
++          alternateModifier: false,
++          canSteer,
++          activeTurnDefault: followUpBehavior,
++        }),
++        "foreground",
++      );
++      return true;
++    }
+     if (
+       !voiceInputActive ||
+       !enterFinishesDictation({
+diff --git a/apps/web/src/composer-logic.test.ts b/apps/web/src/composer-logic.test.ts
+index 67053e91..ff8cf90a 100644
+--- a/apps/web/src/composer-logic.test.ts
++++ b/apps/web/src/composer-logic.test.ts
+@@ -14,6 +14,7 @@ import {
+   composerStateAtPromptEnd,
+   detectComposerTrigger,
+   enterFinishesDictation,
++  enterSendsDictation,
+   expandCollapsedComposerCursor,
+ } from "./composer-logic";
+ import { carryDisplacedCustomAnswerIntoPrompt } from "./pendingUserInput";
+@@ -289,6 +290,30 @@ describe("enterFinishesDictation", () => {
+   });
+ });
+ 
++describe("enterSendsDictation", () => {
++  const ctrlEnter = {
++    key: "Enter",
++    code: "Enter",
++    metaKey: false,
++    ctrlKey: true,
++    altKey: false,
++    shiftKey: false,
++  };
++
++  it.each([
++    ["Ctrl+Enter", {}, true],
++    ["Cmd+Enter", { ctrlKey: false, metaKey: true }, true],
++    ["plain Enter", { ctrlKey: false }, false],
++    ["Ctrl+Shift+Enter", { shiftKey: true }, false],
++    ["Ctrl+Alt+Enter", { altKey: true }, false],
++    ["a held key repeat", { repeat: true }, false],
++    ["a composing key", { isComposing: true }, false],
++    ["an IME confirmation", { keyCode: 229 }, false],
++  ] as const)("%s", (_label, overrides, sends) => {
++    expect(enterSendsDictation({ ...ctrlEnter, ...overrides })).toBe(sends);
++  });
++});
++
+ describe("detectComposerTrigger", () => {
+   it.each(["\u3000"])("detects completion after Unicode space %j", (space) => {
+     for (const [token, kind, query] of [
+diff --git a/apps/web/src/composer-logic.ts b/apps/web/src/composer-logic.ts
+index d31807c3..f8229b57 100644
+--- a/apps/web/src/composer-logic.ts
++++ b/apps/web/src/composer-logic.ts
+@@ -80,6 +80,24 @@ export function enterFinishesDictation(input: {
+   );
+ }
+ 
++/**
++ * Ctrl or Cmd+Enter while dictating finishes and sends in the open thread. Outside dictation the
++ * same chord can queue, send in the background or move to the next thread.
++ */
++export function enterSendsDictation(
++  event: ShortcutEventLike & { isComposing?: boolean; keyCode?: number; repeat?: boolean },
++): boolean {
++  return (
++    event.key === "Enter" &&
++    (event.ctrlKey || event.metaKey) &&
++    !event.shiftKey &&
++    !event.altKey &&
++    !event.isComposing &&
++    event.keyCode !== 229 &&
++    !event.repeat
++  );
++}
++
+ export function composerSubmissionIntentForKey(input: {
+   event: ShortcutEventLike & { isComposing?: boolean; keyCode?: number; repeat?: boolean };
+   keybindings: ResolvedKeybindingsConfig;
