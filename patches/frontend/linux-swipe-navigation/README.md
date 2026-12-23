@@ -6,7 +6,7 @@ A small round arrow slides in from the edge of the chat as you swipe. A short pu
 
 Official T3 Code already has this gesture on macOS only. This patch turns it on for Linux and restyles the arrow on Linux and macOS. On Linux, a longer pull is required to move the arrow the full distance.
 
-The desktop app reports when your fingers lift. If that report never comes, the swipe gives up after 3 seconds without navigating. It is off in a web browser on Linux, which has no such report. Mouse wheel tilts move in whole notches and never navigate. Horizontal scrolling inside code blocks, tables, previews and dialogs keeps scrolling instead of navigating, as on macOS.
+The desktop app reports when your fingers lift. If that report never comes, the arrow fades when a fresh scroll begins or after 1.5 seconds without wheel input. The unfinished swipe is canceled. It is off in a web browser on Linux, which has no such report. Mouse wheel tilts move in whole notches and never navigate. Horizontal scrolling inside code blocks, tables, previews and dialogs keeps scrolling instead of navigating, as on macOS.
 
 Run `./install.sh linux-swipe-navigation` from the repository root, then [activate the frontend](../../../README.md#activate-once).
 
