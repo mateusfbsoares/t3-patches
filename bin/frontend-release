@@ -76,6 +76,10 @@ def activate(state, tag, candidate=None):
         summaries = live / "thread-summaries.json"
         if summaries.is_file():
             os.link(summaries, stage / summaries.name)
+        # The update indicator's report outlives each frontend, so it never goes blank on a restart.
+        report = state / "update-status.json"
+        if report.is_file():
+            shutil.copy2(report, stage / report.name)
         index = stage / "index.html"
         previous = live / "index.html"
         now = max(time.time_ns(), previous.stat().st_mtime_ns + 2_000_000 if previous.exists() else 0)

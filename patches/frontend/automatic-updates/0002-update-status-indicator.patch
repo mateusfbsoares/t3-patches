@@ -1,0 +1,402 @@
+diff --git a/apps/web/src/automaticUpdates.browser.test.tsx b/apps/web/src/automaticUpdates.browser.test.tsx
+index 0602c6ecee..d94c5b4056 100644
+--- a/apps/web/src/automaticUpdates.browser.test.tsx
++++ b/apps/web/src/automaticUpdates.browser.test.tsx
+@@ -3,7 +3,12 @@ import type { DesktopUpdateState } from "@t3tools/contracts";
+ import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
+ 
+ import { render, stubGlobal } from "../test/render";
+-import { advanceAutomaticUpdate, startAutomaticUpdates } from "./automaticUpdates";
++import {
++  advanceAutomaticUpdate,
++  startAutomaticUpdates,
++  type UpdaterStatus,
++} from "./automaticUpdates";
++import { describeAutomaticUpdate } from "./components/sidebar/automaticUpdateIndicator.logic";
+ import { SidebarUpdatePill } from "./components/sidebar/SidebarUpdatePill";
+ 
+ type Shell = Pick<EnvironmentThreadShell, "pendingBackgroundTasks"> & {
+@@ -161,3 +166,85 @@ it("restarts only after five quiet minutes without working threads, and hides th
+     vi.useRealTimers();
+   }
+ });
++
++const report = (
++  state: UpdaterStatus["state"],
++  version: string | null,
++  reason: string | null = null,
++): UpdaterStatus => ({ state, installed: base.currentVersion, version, reason });
++
++it.each([
++  ["no report yet", null, base, { kind: "unknown" }],
++  [
++    "nothing newer",
++    report("current", null),
++    base,
++    { kind: "current", installed: base.currentVersion },
++  ],
++  // The app restarted into the prepared version before the script ran again.
++  [
++    "just installed",
++    report("ready", NEXT),
++    { ...base, currentVersion: NEXT },
++    { kind: "current", installed: NEXT },
++  ],
++  [
++    "preparing",
++    report("preparing", NEXT),
++    base,
++    { kind: "preparing", version: NEXT, retryReason: null },
++  ],
++  [
++    "retrying",
++    report("retrying", NEXT, "Cannot fetch tag."),
++    base,
++    { kind: "preparing", version: NEXT, retryReason: "Cannot fetch tag." },
++  ],
++  ["ready", report("ready", NEXT), base, { kind: "ready", version: NEXT }],
++  [
++    "downloading",
++    report("ready", NEXT),
++    { ...base, status: "downloading", availableVersion: NEXT, downloadPercent: 40 },
++    { kind: "downloading", version: NEXT, percent: 40 },
++  ],
++  [
++    "held",
++    report("held", NEXT, "A patch no longer matches."),
++    base,
++    {
++      kind: "held",
++      version: NEXT,
++      installed: base.currentVersion,
++      reason: "A patch no longer matches.",
++    },
++  ],
++  ["paused", report("paused", NEXT), base, { kind: "paused", version: NEXT }],
++] as const)("indicator: %s", (_name, status, desktop, expected) => {
++  expect(describeAutomaticUpdate(status, desktop as DesktopUpdateState)).toEqual(expected);
++});
++
++it("shows the updater's report in the sidebar without a button", async () => {
++  const bridge = fakeBridge({});
++  using _bridge = stubGlobal("desktopBridge", bridge);
++  const files: Record<string, unknown> = {
++    "/prepared-update.json": null,
++    "/update-status.json": report("held", NEXT, "A patch no longer matches."),
++  };
++  using _fetch = stubGlobal("fetch", async (path: string) =>
++    files[path] ? new Response(JSON.stringify(files[path])) : new Response("", { status: 404 }),
++  );
++  await using screen = await render(<SidebarUpdatePill />);
++  const stop = startAutomaticUpdates(bridge);
++  try {
++    await vi.waitFor(() =>
++      expect(
++        screen.container
++          .querySelector('[data-automatic-update="held"]')
++          ?.getAttribute("aria-label"),
++      ).toContain("A patch no longer matches."),
++    );
++    expect(screen.container.querySelector("button")).toBeNull();
++  } finally {
++    stop();
++  }
++});
+diff --git a/apps/web/src/automaticUpdates.ts b/apps/web/src/automaticUpdates.ts
+index f3a97c8697..3c73b80ab0 100644
+--- a/apps/web/src/automaticUpdates.ts
++++ b/apps/web/src/automaticUpdates.ts
+@@ -9,6 +9,8 @@ import { useThreadPopoutStore } from "./threadPopoutStore";
+ 
+ /** The updater script writes this once its patched frontend for that version passed every check. */
+ const PREPARED_UPDATE_PATH = "/prepared-update.json";
++/** The updater script writes what it last did here, for the sidebar's update indicator. */
++const UPDATER_STATUS_PATH = "/update-status.json";
+ const CHECK_INTERVAL_MS = 60_000;
+ const IDLE_MS = 5 * 60_000;
+ const MAX_ATTEMPTS = 2;
+@@ -63,6 +65,70 @@ function countAttempt(version: string): boolean {
+   }
+ }
+ 
++/** What the hourly updater script last reported about the next version. */
++export interface UpdaterStatus {
++  /**
++   * current: nothing newer is out. preparing: the patches are being built and tested for `version`.
++   * ready: they passed, and the app installs `version` once idle. held: they do not work with
++   * `version` yet. paused: uncommitted patch changes hold the checks. retrying: a check could not
++   * finish and runs again within the hour.
++   */
++  readonly state: "current" | "preparing" | "ready" | "held" | "paused" | "retrying";
++  readonly installed: string;
++  readonly version: string | null;
++  readonly reason: string | null;
++}
++
++const UPDATER_STATES: ReadonlySet<string> = new Set([
++  "current",
++  "preparing",
++  "ready",
++  "held",
++  "paused",
++  "retrying",
++]);
++
++let updaterStatus: UpdaterStatus | null = null;
++const statusListeners = new Set<() => void>();
++function setUpdaterStatus(next: UpdaterStatus | null): void {
++  if (JSON.stringify(next) === JSON.stringify(updaterStatus)) return;
++  updaterStatus = next;
++  for (const listener of statusListeners) listener();
++}
++
++/** The updater script's last report, or null before it wrote one. */
++export function useUpdaterStatus(): UpdaterStatus | null {
++  return useSyncExternalStore(
++    (listener) => {
++      statusListeners.add(listener);
++      return () => statusListeners.delete(listener);
++    },
++    () => updaterStatus,
++  );
++}
++
++const optionalText = (value: unknown) => (typeof value === "string" && value ? value : null);
++
++export function parseUpdaterStatus(file: unknown): UpdaterStatus | null {
++  if (typeof file !== "object" || file === null) return null;
++  const { state, installed, version, reason } = file as Record<string, unknown>;
++  if (typeof state !== "string" || !UPDATER_STATES.has(state) || typeof installed !== "string")
++    return null;
++  return {
++    state: state as UpdaterStatus["state"],
++    installed,
++    version: optionalText(version),
++    reason: optionalText(reason),
++  };
++}
++
++async function readUpdaterStatus(): Promise<void> {
++  const response = await fetch(UPDATER_STATUS_PATH, { cache: "no-store" });
++  setUpdaterStatus(
++    response.ok ? parseUpdaterStatus(await response.json().catch(() => null)) : null,
++  );
++}
++
+ async function readPreparedVersion(): Promise<string | null> {
+   const response = await fetch(PREPARED_UPDATE_PATH, { cache: "no-store" });
+   if (!response.ok) return null;
+@@ -153,9 +219,15 @@ export function startAutomaticUpdates(bridge: UpdateBridge): () => void {
+   watchPopouts();
+   const stopPopouts = useThreadPopoutStore.subscribe(watchPopouts);
+ 
++  const refreshStatus = () =>
++    void readUpdaterStatus().catch((error: unknown) =>
++      console.warn("Could not read the updater status.", error),
++    );
++  refreshStatus();
+   let running = false;
+   let lastTickAt = Date.now();
+   const timer = setInterval(() => {
++    refreshStatus();
+     // Checks stop while the computer sleeps. Someone just woke it, so that counts as activity.
+     if (Date.now() - lastTickAt > 3 * CHECK_INTERVAL_MS) onInput();
+     lastTickAt = Date.now();
+diff --git a/apps/web/src/components/sidebar/AutomaticUpdateIndicator.tsx b/apps/web/src/components/sidebar/AutomaticUpdateIndicator.tsx
+new file mode 100644
+index 0000000000..35fe82f9da
+--- /dev/null
++++ b/apps/web/src/components/sidebar/AutomaticUpdateIndicator.tsx
+@@ -0,0 +1,114 @@
++import {
++  CheckIcon,
++  CircleArrowUpIcon,
++  PauseIcon,
++  RotateCwIcon,
++  TriangleAlertIcon,
++} from "lucide-react";
++import { useGT } from "gt-react";
++
++import { useUpdaterStatus } from "../../automaticUpdates";
++import { cn } from "../../lib/utils";
++import { useDesktopUpdateState } from "../../state/desktopUpdate";
++import { SidebarMenuItem } from "../ui/sidebar";
++import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
++import { describeAutomaticUpdate } from "./automaticUpdateIndicator.logic";
++import { DesktopUpdateStatusIcon } from "./DesktopUpdateStatusIcon";
++
++/**
++ * Shows, without asking for anything, whether T3 Code is up to date, getting the patches ready for
++ * a new version, about to install it, or staying on its version for now. Updates still install by
++ * themselves.
++ */
++export function AutomaticUpdateIndicator() {
++  const gt = useGT();
++  const indicator = describeAutomaticUpdate(useUpdaterStatus(), useDesktopUpdateState());
++
++  let icon = <CheckIcon className="size-4" />;
++  let tone: "quiet" | "active" | "warning" = "quiet";
++  let title: string;
++  let detail: string;
++  switch (indicator.kind) {
++    case "unknown":
++      title = gt`Updates install by themselves`;
++      detail = gt`The updater has not reported on new versions yet. It checks every hour.`;
++      break;
++    case "current":
++      title = gt`T3 Code is up to date`;
++      detail = gt`Version ${{ version: indicator.installed }}. New versions install by themselves once your patches are ready for them.`;
++      break;
++    case "preparing":
++      icon = <RotateCwIcon className="size-4" />;
++      tone = "active";
++      title = gt`Getting your patches ready for ${{ version: indicator.version }}`;
++      detail = indicator.retryReason
++        ? gt`The last try could not finish (${{ reason: indicator.retryReason }}). It tries again within the hour, then the update installs by itself.`
++        : gt`Your patches are being built and tested on the new version. Once they pass, it installs by itself.`;
++      break;
++    case "downloading":
++      icon = (
++        <DesktopUpdateStatusIcon
++          downloadPercent={indicator.percent}
++          isCheckAnimating={false}
++          status="downloading"
++        />
++      );
++      tone = "active";
++      title = gt`Downloading ${{ version: indicator.version }}`;
++      detail = gt`Your patches are ready for it. It installs by itself after five minutes without input while no thread is working.`;
++      break;
++    case "ready":
++      icon = <CircleArrowUpIcon className="size-4" />;
++      tone = "active";
++      title = gt`${{ version: indicator.version }} installs when you are away`;
++      detail = gt`Your patches are ready for it. T3 Code restarts into it after five minutes without input while no thread is working.`;
++      break;
++    case "held":
++      icon = <TriangleAlertIcon className="size-4" />;
++      tone = "warning";
++      title = gt`Staying on ${{ version: indicator.installed }} for now`;
++      detail = indicator.reason
++        ? gt`${{ version: indicator.version }} is out, but your patches do not work with it yet: ${{ reason: indicator.reason }} Nothing is broken. Ask a thread to repair the patches in t3-patches, and the update then installs by itself.`
++        : gt`${{ version: indicator.version }} is out, but your patches do not work with it yet. Nothing is broken. Ask a thread to repair the patches in t3-patches, and the update then installs by itself.`;
++      break;
++    case "paused":
++      icon = <PauseIcon className="size-4" />;
++      tone = "warning";
++      title = gt`Updates are paused`;
++      detail = gt`${{ version: indicator.version }} is out, but t3-patches has uncommitted changes. The checks continue once they are committed.`;
++      break;
++  }
++
++  return (
++    <SidebarMenuItem
++      data-sidebar-update=""
++      className="ms-auto shrink-0 [[data-sidebar-update]+&]:ms-0"
++    >
++      <Tooltip>
++        <TooltipTrigger
++          render={
++            <span
++              role="status"
++              aria-label={gt`${{ title }}. ${{ detail }}`}
++              data-automatic-update={indicator.kind}
++              className={cn(
++                "inline-flex size-8 items-center justify-center rounded-full",
++                tone === "quiet" && "text-(--sidebar-icon-color) opacity-60",
++                tone === "active" && "bg-sidebar-control-surface text-sidebar-foreground",
++                tone === "warning" && "text-warning-foreground",
++              )}
++            >
++              {icon}
++            </span>
++          }
++        />
++        <TooltipPopup align="center" side="top">
++          <div className="max-w-64 text-left">
++            <div className="font-medium">{title}</div>
++            <div className="text-muted-foreground">{detail}</div>
++          </div>
++        </TooltipPopup>
++      </Tooltip>
++    </SidebarMenuItem>
++  );
++}
+diff --git a/apps/web/src/components/sidebar/SidebarUpdatePill.tsx b/apps/web/src/components/sidebar/SidebarUpdatePill.tsx
+index 707dbca860..fb77bd03ea 100644
+--- a/apps/web/src/components/sidebar/SidebarUpdatePill.tsx
++++ b/apps/web/src/components/sidebar/SidebarUpdatePill.tsx
+@@ -10,6 +10,7 @@ import { type ComponentProps, type ReactNode, useId, useRef, useState } from "re
+ import { flushSync } from "react-dom";
+ import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+ import { useAutomaticUpdates } from "../../automaticUpdates";
++import { AutomaticUpdateIndicator } from "./AutomaticUpdateIndicator";
+ import { isElectron } from "../../env";
+ import { useLocalStorage } from "../../hooks/useLocalStorage";
+ import { useMediaQuery } from "../../hooks/useMediaQuery";
+@@ -278,7 +279,7 @@ function ManualUpdateNotice({
+ }
+ 
+ export function SidebarUpdatePill() {
+-  return useAutomaticUpdates() ? null : <SidebarUpdateControl />;
++  return useAutomaticUpdates() ? <AutomaticUpdateIndicator /> : <SidebarUpdateControl />;
+ }
+ 
+ function SidebarUpdateControl() {
+diff --git a/apps/web/src/components/sidebar/automaticUpdateIndicator.logic.ts b/apps/web/src/components/sidebar/automaticUpdateIndicator.logic.ts
+new file mode 100644
+index 0000000000..c72dad130a
+--- /dev/null
++++ b/apps/web/src/components/sidebar/automaticUpdateIndicator.logic.ts
+@@ -0,0 +1,51 @@
++import type { DesktopUpdateState } from "@t3tools/contracts";
++
++import type { UpdaterStatus } from "../../automaticUpdates";
++
++export type AutomaticUpdateIndicator =
++  | { readonly kind: "unknown" }
++  | { readonly kind: "current"; readonly installed: string }
++  | { readonly kind: "preparing"; readonly version: string; readonly retryReason: string | null }
++  | { readonly kind: "downloading"; readonly version: string; readonly percent: number | null }
++  | { readonly kind: "ready"; readonly version: string }
++  | {
++      readonly kind: "held";
++      readonly version: string;
++      readonly installed: string;
++      readonly reason: string | null;
++    }
++  | { readonly kind: "paused"; readonly version: string };
++
++/** What the sidebar says about updates, from the updater script's report and the app's own state. */
++export function describeAutomaticUpdate(
++  status: UpdaterStatus | null,
++  desktop: DesktopUpdateState | null,
++): AutomaticUpdateIndicator {
++  const installed = desktop?.currentVersion ?? status?.installed ?? null;
++  const version = status?.version ?? null;
++  // The app already runs the version the report is about, and the script has not run since.
++  if (status && installed !== null && (version === null || version === installed))
++    return { kind: "current", installed };
++  if (!status || version === null) return { kind: "unknown" };
++  switch (status.state) {
++    case "ready":
++      if (desktop?.status === "downloading" && desktop.availableVersion === version)
++        return { kind: "downloading", version, percent: desktop.downloadPercent };
++      return { kind: "ready", version };
++    case "preparing":
++      return { kind: "preparing", version, retryReason: null };
++    case "retrying":
++      return { kind: "preparing", version, retryReason: status.reason };
++    case "held":
++      return {
++        kind: "held",
++        version,
++        installed: installed ?? status.installed,
++        reason: status.reason,
++      };
++    case "paused":
++      return { kind: "paused", version };
++    case "current":
++      return { kind: "current", installed: installed ?? status.installed };
++  }
++}

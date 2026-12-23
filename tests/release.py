@@ -16,6 +16,7 @@ class ReleaseTest(unittest.TestCase):
             live = state / "frontend"
             live.mkdir()
             (live / "thread-summaries.json").write_text("private")
+            (state / "update-status.json").write_text('{"state":"current","installed":"v0"}')
 
             def run(tag, *args, ok=True):
                 result = subprocess.run([BIN, state, tag, *args], capture_output=True, text=True)
@@ -34,6 +35,7 @@ class ReleaseTest(unittest.TestCase):
 
             index = live / "index.html"
             run("v1", build("A"), "revision", "first")
+            self.assertEqual((live / "update-status.json").read_text(), '{"state":"current","installed":"v0"}')
             old, mtime = index.read_text(), index.stat().st_mtime_ns
             broken = build("bad")
             (broken / "index.html").unlink()

@@ -1,11 +1,23 @@
 # Automatic Updates
 
-T3 Code nightlies install by themselves, and the update button leaves the sidebar.
+T3 Code nightlies install by themselves. In place of the update button, a small icon in the sidebar says where things stand. Nothing to click.
 
 1. Every hour, `bin/prepare-next-version` looks for a newer version on your release track (nightly or stable). It builds and tests your selected patches against it in a separate folder, without touching the running app.
 2. When every check passes, the app downloads exactly that version.
 3. The app restarts into it after five minutes without keyboard, mouse or dictation input, and only while no thread is working, waiting for your answer or running a task it waits for. A dev server left running does not hold an update back, and stops with the app like on any restart.
 4. The frontend prepared in step 1 goes live right after the restart, so patches never disappear for a while.
+
+Hover the icon for details:
+
+| Icon | Means |
+| --- | --- |
+| Faint check | Up to date. |
+| Circling arrow | A new version is out, and your patches are being built and tested for it. |
+| Up arrow, or a progress ring while it downloads | The patches passed. It installs the next time you are away. |
+| Warning triangle | Your patches do not work with the new version yet, so T3 Code stays on its version. The hover says why. |
+| Pause | Uncommitted changes in t3-patches pause the checks. |
+
+`bin/prepare-next-version` writes what it did to `update-status.json` in the custom UI folder after each run, and the app reads it every minute.
 
 If your patches are not ready for a version, the app stays on the one it has. You get one notification that says why, also kept in `events.jsonl`. The next version is tried as soon as it is out.
 
