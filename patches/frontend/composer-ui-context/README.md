@@ -4,8 +4,10 @@ Attaches a compact log of what happened in T3 Code while you were composing or d
 
 - Recording starts on the first keystroke in the composer or when dictation starts — never before.
 - While composing or dictating, it logs the mouse hover trail across T3 Code (filtering brief pass-through jitter while keeping what is hovered at send time), clicks, opened hover cards/popovers/tooltips/dialogs/toasts, text selections, route changes, and dictation intervals.
-- On send, the context is appended inside a `<t3_ui_context>` block (skipped for slash commands like `/compact` or `/clear`) and the session resets. Clearing the draft while not dictating also resets it.
-- In the chat timeline, the block stays hidden behind a compact collapsible **UI context** button below your message, and is stripped from copy text, prompt links, and Up-arrow prompt history.
+- On send, the context goes out as a text attachment named `t3-ui-context.txt` (skipped for slash commands like `/compact` or `/clear`) and the session resets. Clearing the draft while not dictating also resets it.
+- The prompt itself only carries T3 Code's one-line pointer to the saved file, about 30 tokens, never the context. The agent opens the file only when it needs it, for example when you say "this" or "the one I'm hovering" without naming it. Tell your agent when to read it in its instructions; the file name says what it is.
+- It uses T3 Code's own path-only attachment for large pastes, so every provider gets it the same way. If the server can't take uploads, the message is full, or the upload fails or takes over 3 seconds, the message goes without it.
+- In the chat timeline, the file shows as a **UI context** attachment under your message. Messages sent before 0002 carried the context inline in a `<t3_ui_context>` block; it stays hidden behind a collapsible **UI context** button and is stripped from copy text, prompt links and Up-arrow prompt history.
 
 Run `./install.sh composer-ui-context` from the repository root, then [activate the frontend](../../../README.md#activate-once).
 
