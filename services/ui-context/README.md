@@ -25,7 +25,7 @@ Agents only read the file if their instructions say so. For example: "The UI con
 
 ## How it works
 
-- It listens on `127.0.0.1:47613` only and accepts writes from the desktop frontend (`t3code://app`), a local Vite dev server, or local programs that send no browser origin. Web pages can't write to it.
+- It listens on `127.0.0.1:47613` only. It accepts writes that send no browser origin, which is what the desktop frontend at `t3code://app` and local programs do, and from a local Vite dev server. Web pages always send their origin, so they can't write to it.
 - Files are readable only by you. Writes replace the file in one step, so a reader never sees half a file.
 - If the service is down, the frontend drops the context after at most 2 seconds without holding up the message. Only this computer's desktop app writes here; the phone and other connected machines don't.
 - Set `T3_UI_CONTEXT_DIR` in the unit to save somewhere else.

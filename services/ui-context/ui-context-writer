@@ -98,8 +98,10 @@ class Handler(BaseHTTPRequestHandler):
     def reply(self, status):
         self.send_response(status)
         origin = self.headers.get("Origin")
-        if origin and ORIGIN.match(origin):
-            self.send_header("Access-Control-Allow-Origin", origin)
+        # The desktop's t3code://app scheme sends no Origin, yet its CORS check needs an answer.
+        # Web pages always send one, so "*" here never admits them.
+        if origin is None or ORIGIN.match(origin):
+            self.send_header("Access-Control-Allow-Origin", origin or "*")
             self.send_header("Access-Control-Allow-Methods", "POST")
             self.send_header("Access-Control-Allow-Headers", "Content-Type")
             self.send_header("Access-Control-Allow-Private-Network", "true")
