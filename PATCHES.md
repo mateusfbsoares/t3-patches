@@ -37,6 +37,8 @@ All current changes target the desktop frontend. The updater reads only [patches
 | [Thread Snippet](patches/frontend/thread-snippet) | [0001](patches/frontend/thread-snippet/0001-latest-message-snippet-below-title.patch) | Replaces each thread title with a live generated title and shows its description below in all rows, hover cards and the chat header, from the optional [Thread Summaries](services/thread-summaries) service, or else falls back to T3 Code's title and the latest message. Hover cards add the time working, snoozed or settled. |
 | [Thread Snippet](patches/frontend/thread-snippet) | [0002](patches/frontend/thread-snippet/0002-snippet-in-sidebar-tab-hover.patch) | Also shows those lines and times in the Sidebar Tabs hover previews. |
 | [Thread Snippet](patches/frontend/thread-snippet) | [0003](patches/frontend/thread-snippet/0003-existing-sidebar-tests-expect-full-titles.patch) | Updates the official sidebar tests for full titles. |
+| [Thread Snooze Hover](patches/frontend/thread-snooze-hover) | [0001](patches/frontend/thread-snooze-hover/0001-hover-snooze-time-to-change-duration.patch) | Keeps the snooze time badge visible on snoozed rows and opens a hover picker to the right to change the snooze duration or wake the thread, yielding the row's details hover card cleanly. |
+| [Thread Snooze Hover](patches/frontend/thread-snooze-hover) | [0002](patches/frontend/thread-snooze-hover/0002-hover-snooze-time-in-sidebar-tab-preview.patch) | Also opens the snooze duration hover picker from the snooze time badge in the Sidebar Tabs hover preview. |
 
 ## Maintaining a feature
 

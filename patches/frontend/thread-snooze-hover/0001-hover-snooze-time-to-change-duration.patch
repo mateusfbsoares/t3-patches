@@ -1,0 +1,338 @@
+diff --git a/apps/web/src/components/sidebar/SidebarThreadRow.tsx b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
+index db5ab8c7..07152f50 100644
+--- a/apps/web/src/components/sidebar/SidebarThreadRow.tsx
++++ b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
+@@ -3,6 +3,7 @@ import { useSharedThreadPullRequestBadge } from "~/state/pullRequests";
+ import { useAtomMount, useAtomValue } from "@effect/atom-react";
+ import { asLaunchingThread } from "@t3tools/client-runtime/state/thread-inbox";
+ import { ThreadHoverCard, ThreadHoverCardTrigger } from "../ThreadHoverCard";
++import { SnoozeHoverPicker } from "./SnoozeHoverPicker";
+ import { ThreadTerminalStatusButton } from "../ThreadStatusIndicators";
+ import { discardComposerDraft } from "../../lib/discardComposerDraft";
+ import { formatWorktreePathForDisplay } from "../../worktreeCleanup";
+@@ -1332,6 +1333,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+     onSnooze(threadRef, preset);
+   };
+   const [snoozeMenuOpenRaw, setSnoozeMenuOpen] = useState(false);
++  const [snoozeHoverOpenRaw, setSnoozeHoverOpen] = useState(false);
+   // If the turn isn't queued even at zero message age, no clock reading
+   // could make it queued. Skip the clock reset and its extra render as the
+   // thread streams. Otherwise keep the clock in state so the compiler can't freeze it.
+@@ -1365,6 +1367,10 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+   // Closing here, not just masking, keeps the menu from reopening when the button returns.
+   if (snoozeMenuOpenRaw && !showSnoozeButton) setSnoozeMenuOpen(false);
+   const snoozeMenuOpen = snoozeMenuOpenRaw && showSnoozeButton;
++  const snoozeHoverSupported =
++    variantAction === "unsnooze" && props.snoozedUntil !== null && props.snoozeSupported;
++  if (snoozeHoverOpenRaw && !snoozeHoverSupported) setSnoozeHoverOpen(false);
++  const snoozeHoverOpen = snoozeHoverOpenRaw && snoozeHoverSupported;
+   const hasStatusSlotControls = props.settlementSupported || showSnoozeButton || hasUnsentDraft;
+   const jumpHintLabel = snoozeMenuOpen ? null : props.jumpLabel;
+   const handlePrClick = (event: ReactMouseEvent<HTMLElement>, targetUrl?: string) => {
+@@ -2042,7 +2048,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+         ) : null}
+         <ThreadHoverCardTrigger
+           card={detailsTooltip}
+-          disabled={isRenaming || snoozeMenuOpen || sortable?.isDragging || props.preview}
++          disabled={
++            isRenaming || snoozeMenuOpen || snoozeHoverOpen || sortable?.isDragging || props.preview
++          }
+           render={
+             <div
+               ref={rowRef}
+@@ -2136,7 +2144,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+                 <span
+                   className={cn(
+                     "inline-flex justify-end tabular-nums text-secondary-label transition-opacity",
+-                    hoverControlRenders && "group-any-hover/sidebar-row:opacity-0",
++                    hoverControlRenders &&
++                      !snoozeHoverSupported &&
++                      "group-any-hover/sidebar-row:opacity-0",
+                     // Snooze and Settle are wider than the time, so they take its place instead of
+                     // covering the title. Hidden, it must not take their clicks.
+                     hoverControlRenders &&
+@@ -2151,11 +2161,33 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+                       <PendingSyncLabel />
+                     </span>
+                   ) : variantAction === "unsnooze" && props.snoozedUntil !== null ? (
+-                    <span className="inline-flex items-center gap-1 text-xs text-info-foreground tabular-nums">
+-                      {/* The clock tells a wake time from an age at a glance. */}
+-                      <AlarmClockIcon aria-hidden className="size-3" />
+-                      <SnoozeWakeLabel snoozedUntil={props.snoozedUntil} />
+-                    </span>
++                    snoozeHoverSupported ? (
++                      <SnoozeHoverPicker
++                        snoozedUntil={props.snoozedUntil}
++                        environmentId={thread.environmentId}
++                        timestampFormat={props.timestampFormat}
++                        onSnooze={handleSnoozePreset}
++                        onUnsnooze={() => onUnsnooze(threadRef)}
++                        onOpenChange={setSnoozeHoverOpen}
++                        side="right"
++                        align="start"
++                        sideOffset={8}
++                        className={cn(
++                          "gap-1 px-1 py-0.5 text-xs text-info-foreground tabular-nums transition-colors hover:bg-info/15",
++                          snoozeHoverOpen && "bg-info/15",
++                        )}
++                      >
++                        {/* The clock tells a wake time from an age at a glance. */}
++                        <AlarmClockIcon aria-hidden className="size-3" />
++                        <SnoozeWakeLabel snoozedUntil={props.snoozedUntil} />
++                      </SnoozeHoverPicker>
++                    ) : (
++                      <span className="inline-flex items-center gap-1 text-xs text-info-foreground tabular-nums">
++                        {/* The clock tells a wake time from an age at a glance. */}
++                        <AlarmClockIcon aria-hidden className="size-3" />
++                        <SnoozeWakeLabel snoozedUntil={props.snoozedUntil} />
++                      </span>
++                    )
+                   ) : (inFolder || isWokeStatus) && topStatus ? (
+                     // Folder rows have no status line, so the status takes the time slot.
+                     // Outline rows keep the room for the title and show the icon alone.
+@@ -2187,8 +2219,13 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+                     onClick={handleUnsnoozeClick}
+                     onPointerDown={handleActionPointerDown}
+                     className={cn(
+-                      "pointer-events-none absolute inset-y-0 right-0 -mr-1 inline-flex cursor-pointer items-center gap-1 rounded-md bg-transparent px-1.5 text-xs text-muted-foreground opacity-0 transition-opacity hover:text-foreground focus-visible:pointer-events-auto focus-visible:opacity-100 group-any-hover/sidebar-row:pointer-events-auto group-any-hover/sidebar-row:opacity-100",
+-                      controlsTakeRoom,
++                      "pointer-events-none inline-flex cursor-pointer items-center gap-1 rounded-md bg-transparent px-1.5 text-xs text-muted-foreground opacity-0 transition-opacity hover:text-foreground focus-visible:pointer-events-auto focus-visible:opacity-100 group-any-hover/sidebar-row:pointer-events-auto group-any-hover/sidebar-row:opacity-100",
++                      snoozeHoverSupported
++                        ? cn(
++                            "hidden group-any-hover/sidebar-row:inline-flex focus-visible:inline-flex",
++                            snoozeHoverOpen && "pointer-events-auto inline-flex opacity-100",
++                          )
++                        : cn("absolute inset-y-0 right-0 -mr-1", controlsTakeRoom),
+                     )}
+                   >
+                     <AlarmClockOffIcon className="mb-px size-3" />
+diff --git a/apps/web/src/components/sidebar/SnoozeHoverPicker.browser.test.tsx b/apps/web/src/components/sidebar/SnoozeHoverPicker.browser.test.tsx
+new file mode 100644
+index 00000000..5f6d5c4a
+--- /dev/null
++++ b/apps/web/src/components/sidebar/SnoozeHoverPicker.browser.test.tsx
+@@ -0,0 +1,46 @@
++import { EnvironmentId } from "@t3tools/contracts";
++import { INDEFINITE_SNOOZE_UNTIL } from "@t3tools/contracts/settings";
++import { expect, it, vi } from "vite-plus/test";
++import { page } from "vite-plus/test/browser";
++
++import "~/index.css";
++import { render } from "../../../test/render";
++import { SnoozeHoverPicker } from "./SnoozeHoverPicker";
++
++it("opens snooze presets on hover and changes snooze without activating the parent row", async () => {
++  const onParentClick = vi.fn();
++  const onSnooze = vi.fn();
++  const onUnsnooze = vi.fn();
++
++  await using screen = await render(
++    <div role="button" aria-label="Row" tabIndex={0} onClick={onParentClick} className="p-4">
++      <SnoozeHoverPicker
++        snoozedUntil={INDEFINITE_SNOOZE_UNTIL}
++        environmentId={EnvironmentId.make("local")}
++        timestampFormat="24-hour"
++        onSnooze={onSnooze}
++        onUnsnooze={onUnsnooze}
++      >
++        <span>∞ left</span>
++      </SnoozeHoverPicker>
++    </div>,
++  );
++
++  await screen.getByRole("button", { name: "Change snooze duration" }).hover();
++  const picker = page.getByTestId("snooze-hover-picker");
++  await expect.element(picker).toBeVisible();
++  await expect.element(picker.getByRole("menuitem", { name: "Indefinitely" })).toBeVisible();
++  await expect.element(picker.getByRole("menuitem", { name: "Wake now" })).toBeVisible();
++
++  await picker.getByRole("menuitem", { name: /1 hour|Later today|Tomorrow/i }).first().click();
++  expect(onSnooze).toHaveBeenCalledTimes(1);
++  expect(onSnooze.mock.calls[0]?.[0]?.snoozedUntil).toEqual(expect.any(String));
++  expect(onParentClick).not.toHaveBeenCalled();
++  await expect.element(picker).not.toBeInTheDocument();
++
++  await screen.getByRole("button", { name: "Change snooze duration" }).hover();
++  await expect.element(picker).toBeVisible();
++  await picker.getByRole("menuitem", { name: "Wake now" }).click();
++  expect(onUnsnooze).toHaveBeenCalledTimes(1);
++  expect(onParentClick).not.toHaveBeenCalled();
++});
+diff --git a/apps/web/src/components/sidebar/SnoozeHoverPicker.tsx b/apps/web/src/components/sidebar/SnoozeHoverPicker.tsx
+new file mode 100644
+index 00000000..cbab610e
+--- /dev/null
++++ b/apps/web/src/components/sidebar/SnoozeHoverPicker.tsx
+@@ -0,0 +1,172 @@
++import type { EnvironmentId } from "@t3tools/contracts";
++import type { TimestampFormat } from "@t3tools/contracts/settings";
++import { isIndefiniteSnooze } from "@t3tools/client-runtime/state/thread-settled";
++import { T, useGT, useMessages } from "gt-react";
++import { AlarmClockOffIcon, CheckIcon } from "lucide-react";
++import { type ReactNode, useState } from "react";
++
++import { cn } from "~/lib/utils";
++import { requestCustomSnooze } from "../customSnoozeDialogStore";
++import { pickSnoozePreset, resolveSnoozePresets, type SnoozePreset } from "../Sidebar.snooze";
++import { PreviewCard, PreviewCardPopup, PreviewCardTrigger } from "../ui/preview-card";
++
++const OPEN_DELAY_MS = 100;
++const CLOSE_DELAY_MS = 180;
++
++/** Hovering a snoozed thread's remaining time opens a picker to change its snooze duration. */
++export function SnoozeHoverPicker({
++  snoozedUntil,
++  environmentId,
++  timestampFormat,
++  onSnooze,
++  onUnsnooze,
++  onOpenChange,
++  side = "right",
++  align = "start",
++  sideOffset = 8,
++  className,
++  children,
++}: {
++  snoozedUntil: string;
++  environmentId: EnvironmentId;
++  timestampFormat: TimestampFormat;
++  onSnooze: (preset: Pick<SnoozePreset, "snoozedUntil">) => void;
++  onUnsnooze?: () => void;
++  onOpenChange?: (open: boolean) => void;
++  side?: "right" | "bottom" | "left" | "top";
++  align?: "start" | "center" | "end";
++  sideOffset?: number;
++  className?: string;
++  children: ReactNode;
++}) {
++  const gt = useGT();
++  const messages = useMessages();
++  const [open, setOpen] = useState(false);
++
++  const handleOpenChange = (next: boolean) => {
++    setOpen(next);
++    onOpenChange?.(next);
++  };
++
++  const presets = open
++    ? // oxlint-disable-next-line react/purity -- Presets are resolved only while the picker is open, so each opening reads a fresh time.
++      resolveSnoozePresets(new Date(), timestampFormat, environmentId, messages)
++    : [];
++  const currentIndefinite = isIndefiniteSnooze(snoozedUntil);
++
++  return (
++    <PreviewCard open={open} onOpenChange={handleOpenChange}>
++      <PreviewCardTrigger
++        delay={OPEN_DELAY_MS}
++        closeDelay={CLOSE_DELAY_MS}
++        render={
++          <span
++            role="button"
++            tabIndex={0}
++            aria-label={gt`Change snooze duration`}
++            aria-haspopup="menu"
++            aria-expanded={open}
++            onPointerDown={(event) => event.stopPropagation()}
++            onClick={(event) => {
++              event.stopPropagation();
++              handleOpenChange(!open);
++            }}
++            onDoubleClick={(event) => event.stopPropagation()}
++            onKeyDown={(event) => {
++              if (event.key === "Enter" || event.key === " ") {
++                event.preventDefault();
++                event.stopPropagation();
++                handleOpenChange(!open);
++              }
++            }}
++            className={cn(
++              "inline-flex cursor-pointer items-center rounded-sm outline-hidden ring-ring focus-visible:ring-2",
++              className,
++            )}
++          />
++        }
++      >
++        {children}
++      </PreviewCardTrigger>
++      <PreviewCardPopup
++        side={side}
++        align={align}
++        sideOffset={sideOffset}
++        className="w-56 p-1"
++        onClick={(event) => event.stopPropagation()}
++        onPointerDown={(event) => event.stopPropagation()}
++      >
++        <div role="menu" aria-label={gt`Change snooze`} data-testid="snooze-hover-picker">
++          <p className="px-2 py-1 text-[11px] font-medium text-muted-foreground">
++            <T>Change snooze</T>
++          </p>
++          {presets.map((preset) => {
++            const isCurrent = preset.id === "indefinite" && currentIndefinite;
++            return (
++              <button
++                key={preset.id}
++                type="button"
++                role="menuitem"
++                onClick={(event) => {
++                  event.stopPropagation();
++                  const picked = pickSnoozePreset(
++                    presets,
++                    preset.id,
++                    timestampFormat,
++                    environmentId,
++                    messages,
++                  );
++                  handleOpenChange(false);
++                  if (picked) onSnooze(picked);
++                }}
++                className={cn(
++                  "flex w-full cursor-pointer items-center justify-between gap-3 rounded-sm px-2 py-1.5 text-left text-xs outline-hidden hover:bg-accent focus-visible:bg-accent",
++                  isCurrent && "font-medium text-info-foreground",
++                )}
++              >
++                <span className="flex min-w-0 items-center gap-1.5 truncate">
++                  {preset.label}
++                  {isCurrent ? <CheckIcon aria-hidden className="size-3 shrink-0" /> : null}
++                </span>
++                {preset.whenLabel ? (
++                  <span className="shrink-0 text-muted-foreground tabular-nums">
++                    {preset.whenLabel}
++                  </span>
++                ) : null}
++              </button>
++            );
++          })}
++          {presets.length > 0 ? <div role="separator" className="my-1 h-px bg-border" /> : null}
++          <button
++            type="button"
++            role="menuitem"
++            onClick={async (event) => {
++              event.stopPropagation();
++              handleOpenChange(false);
++              const choice = await requestCustomSnooze();
++              if (choice) onSnooze(choice);
++            }}
++            className="flex w-full cursor-pointer items-center justify-between gap-3 rounded-sm px-2 py-1.5 text-left text-xs outline-hidden hover:bg-accent focus-visible:bg-accent"
++          >
++            <T>Custom…</T>
++          </button>
++          {onUnsnooze ? (
++            <button
++              type="button"
++              role="menuitem"
++              onClick={(event) => {
++                event.stopPropagation();
++                handleOpenChange(false);
++                onUnsnooze();
++              }}
++              className="flex w-full cursor-pointer items-center gap-1.5 rounded-sm px-2 py-1.5 text-left text-xs text-muted-foreground outline-hidden hover:bg-accent hover:text-foreground focus-visible:bg-accent focus-visible:text-foreground"
++            >
++              <AlarmClockOffIcon aria-hidden className="size-3 shrink-0" />
++              <T>Wake now</T>
++            </button>
++          ) : null}
++        </div>
++      </PreviewCardPopup>
++    </PreviewCard>
++  );
++}

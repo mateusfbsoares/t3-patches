@@ -29,6 +29,7 @@ Unofficial patches for the T3 Code desktop app. This project is independent of T
 | [Sidebar Tabs](patches/frontend/sidebar-tabs) | Inbox, Working, Snoozed and Settled as tabs above the thread list, with live counts. |
 | [Snoozed Order](patches/frontend/snoozed-order) | Order snoozed threads closest-wake on top, indefinite on the bottom, with ties sorted most recently snoozed first. |
 | [Thread Snippet](patches/frontend/thread-snippet) | Replace each thread title with a live generated title and show its description below, or fall back to T3 Code's title and the latest message without the [service that writes them](services/thread-summaries). Hovers also say how long a thread has been working, snoozed or settled. |
+| [Thread Snooze Hover](patches/frontend/thread-snooze-hover) | Hover a snoozed thread's remaining time in the sidebar or tab hover preview to open a right-side picker and change its snooze duration in one click. |
 
 The Linux patcher builds a custom frontend from the [upstream source](https://github.com/pingdotgg/t3code) at the installed desktop version. It reapplies your selection after desktop updates. It leaves the bundled app intact. [Patch catalog and maintenance](PATCHES.md) · [MIT license](LICENSE)
 

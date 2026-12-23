@@ -1,0 +1,15 @@
+{
+  "title": "Thread Snooze Hover",
+  "ends": "An official nightly lets you hover a snoozed thread's remaining snooze time to change its snooze duration. Then remove the patch, its catalog rows and the fork branch.",
+  "link": "https://github.com/mateusfbsoares/t3-patches/tree/main/patches/frontend/thread-snooze-hover",
+  "watch": [
+    {
+      "label": "snoozed row wake badge",
+      "file": "apps/web/src/components/sidebar/SidebarThreadRow.tsx",
+      "from": "variantAction === \"unsnooze\" && props.snoozedUntil !== null",
+      "to": "Wake thread now",
+      "fingerprint": "79e41f6c0dbe9603"
+    }
+  ],
+  "reviewed": "v0.1.18-nightly.20261221.6574"
+}
