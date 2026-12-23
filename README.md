@@ -22,6 +22,7 @@ Unofficial patches for the T3 Code desktop app. This project is independent of T
 | [Pop-out Window List](patches/frontend/popout-window-list) | See which threads are open in their own windows at the top of the sidebar, and click one to bring it forward. |
 | [Quiet Details](patches/frontend/quiet-details) | Start new threads with details closed. Keep typing in the composer when opening details. |
 | [Quote File Previews](patches/frontend/quote-file-previews) | Quote selected text from rendered sidebar previews, including page numbers for PDFs. |
+| [Read Aloud Language Voices](patches/frontend/read-aloud-language-voices) | Replies are read with the Kokoro voice for their language: pf_dora for Portuguese, af_heart for English. |
 | [Read From Here Shortcut](patches/frontend/read-from-here-shortcut) | Press Ctrl+Shift+R to read a reply aloud from the selection, or from the word closest to the mouse. Esc stops, and F5 reloads the app instead. |
 | [Response Usage](patches/frontend/response-usage) | Show what Codex, Claude and Antigravity have left right now and when it resets, also before starting a chat, and which responses used a lot. Click a provider to move every active thread to it, except the ones you locked. |
 | [Restore Thread Windows](patches/frontend/restore-thread-windows) | Threads you had open in their own windows open again, maximized or at the same size, when the app restarts. |
