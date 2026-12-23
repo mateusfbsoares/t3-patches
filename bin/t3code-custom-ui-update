@@ -49,7 +49,23 @@ status() {
 fail() {
   trap - ERR
   status "blocked: $1"
-  announce "build-failed:${tag:-unknown}:${patch_hash:-}:$1" build-failed "T3 Code custom frontend update blocked" "$1 The previous files remain in place. If the app version changed, choose View → Restore Bundled Frontend. Ask the 🩹 T3 Patches thread to review the failure."
+  local id="build-failed:${tag:-unknown}:${patch_hash:-}:$1" title="T3 Code custom frontend update blocked"
+  local kept="T3 Code keeps running your last working patched frontend." out rc
+  case $1 in
+    # Something moved while building; the next run (a file change or the hourly timer) retries by itself.
+    "Patches changed during application." | "Patches changed during validation." | "Desktop updated during validation.")
+      log "$1 The next run tries again."
+      exit 1 ;;
+  esac
+  # Optional AI layer, off unless $STATE/autofix exists: see bin/patch-autofix.
+  out=$("$ROOT/bin/patch-autofix" "$STATE" "${tag:-unknown}" "${patch_hash:-}" "$1" 2>/dev/null) && rc=0 || rc=$?
+  case $rc in
+    0) announce "build-autofix:${tag:-unknown}:${out##*$'\t'}" build-failed "Fixing your T3 Code patches" \
+         "$1 $kept ${out%%$'\t'*} Nothing to do now: its reply in T3 Code will say what changed." "${out##*$'\t'}" ;;
+    4 | 5) log "$1 ${out%%$'\t'*}" ;;
+    *) announce "$id" build-failed "$title" \
+         "$1 $kept${out:+ $out} To fix it, open a T3 Code thread and ask it to repair the patches in t3-patches." ;;
+  esac
   exit 1
 }
 trap 'fail "Unexpected updater failure at line $LINENO."' ERR

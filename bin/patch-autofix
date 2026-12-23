@@ -1,0 +1,108 @@
+#!/usr/bin/env bash
+# Optional AI layer on top of the deterministic updater: when a rebuild fails, start one T3 Code
+# thread that fixes the patches. The updater never calls an AI provider itself; it only runs this
+# after a failure, and gives the plain manual notification whenever this script declines.
+#
+#   patch-autofix <state dir> <tag> <fingerprint> <reason>
+#
+# Off unless the local file <state dir>/autofix exists (it is not part of this repository):
+#   project=<T3 project id, or a path inside a T3 project>      required
+#   model=<provider instance id>/<model slug>                   optional, e.g. claudeAgent/claude-opus-5-6
+#
+# Prints one plain sentence for the notification. Exit status:
+#   0  a new fixing thread was started; stdout is "<sentence><TAB><thread link>"
+#   5  a fixing thread for this version is still open; stdout is "<sentence><TAB><thread link>"
+#   4  patch files are being edited right now, so whoever edits them owns the fix
+#   3  declined (off, T3 unreachable, too many attempts): the caller gives the manual instructions
+set -euo pipefail
+
+STATE=$1 TAG=$2 FINGERPRINT=$3 REASON=$4
+ROOT=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
+T3_CLI=${T3_CLI:-$HOME/.t3/bin/t3}
+MAX_THREADS=${T3_AUTOFIX_MAX:-2}
+STALE_SECONDS=${T3_AUTOFIX_STALE:-7200}
+CONFIG=$STATE/autofix
+RECORD=$STATE/autofix.d/$TAG
+
+[[ -r $CONFIG ]] || exit 3
+project=$(sed -n 's/^project=//p' "$CONFIG" | tail -n 1)
+model=$(sed -n 's/^model=//p' "$CONFIG" | tail -n 1)
+project=${project/#\~/$HOME}
+[[ -n $project ]] || { echo "The automatic fix has no project set, so no thread was opened."; exit 3; }
+if [[ ! -x $T3_CLI ]]; then T3_CLI=$(command -v t3 || true); fi
+[[ -n $T3_CLI ]] || { echo "The t3 command is missing, so no fixing thread was opened."; exit 3; }
+
+# Uncommitted patch edits mean an agent (or Mateus) is in the middle of changing them.
+dirty=$(git -C "$ROOT" status --porcelain -- patches bin tests | cut -c4-)
+if [[ -n $dirty ]]; then
+  newest=0
+  while IFS= read -r f; do
+    f=${f##* -> }
+    [[ -e $ROOT/$f ]] || continue
+    m=$(find "$ROOT/$f" -printf '%T@\n' | cut -d. -f1 | sort -n | tail -n 1)
+    (( m > newest )) && newest=$m
+  done <<<"$dirty"
+  if (( $(date +%s) - newest < STALE_SECONDS )); then
+    echo "Patch files are being edited right now, so the fix is left to whoever is editing them."
+    exit 4
+  fi
+  echo "Some patch files were changed over $((STALE_SECONDS / 3600)) hours ago and never committed, so no fixing thread was opened on top of them."
+  exit 3
+fi
+
+json_field() { # field, JSON on stdin -> value of .thread.<field> or .<field>
+  node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const j=JSON.parse(s);const t=j.thread??j;const v=t[process.argv[1]];process.stdout.write(v==null?"":String(v))}catch{}})' "$1"
+}
+thread_field() { "$T3_CLI" thread show "$1" --json 2>/dev/null | json_field "$2"; }
+
+mkdir -p "$STATE/autofix.d"
+attempts=0
+if [[ -f $RECORD ]]; then
+  attempts=$(grep -c . "$RECORD" || true)
+  last=$(tail -n 1 "$RECORD" | cut -f1)
+  if [[ -n $last ]]; then
+    shown=$("$T3_CLI" thread show "$last" --json 2>/dev/null || true)
+    if [[ $(json_field settled <<<"$shown") == false && $(json_field archived <<<"$shown") == false ]]; then
+      printf 'A thread is already fixing it.\t%s\n' "$(json_field link <<<"$shown")"
+      exit 5
+    fi
+  fi
+fi
+if (( attempts >= MAX_THREADS )); then
+  echo "$attempts automatic fixing threads already tried this version, so no more were opened."
+  exit 3
+fi
+
+version=${TAG#v}
+message=$(cat <<EOF
+The automatic rebuild of Mateus's T3 Code patches failed for T3 Code $version. The updater opened this thread to fix it; nobody asked in chat, and Mateus will read your final reply.
+
+Reason given by the updater: $REASON
+
+Where to look:
+- Patches and updater: $ROOT (read README.md and PATCHES.md first)
+- Updater status: $STATE/status
+- Logs: $STATE/semantic.log (TypeScript), $STATE/tests.log, $STATE/build.log, $STATE/install.log, and \`journalctl --user -u t3code-custom-ui.service\`
+- Official source at that version, with the patches applied as far as they went: $STATE/src
+
+What to do:
+1. Find why it failed and update the patches so they apply, type-check, pass the tests and build against $version. Follow the "T3 Code local patches" rules.
+2. Check the fix with \`systemctl --user start t3code-custom-ui.service\`, then read $STATE/status until it says deployed.
+3. Commit and push t3-patches.
+4. If the official app now does what a patch did, don't delete the patch: tell Mateus and let him decide.
+5. Never choose View → Restore Bundled Frontend, and never post anything upstream.
+6. End with a short reply for Mateus: what broke, what you changed, whether it is deployed, and anything he has to decide.
+EOF
+)
+args=(thread start "$project" - --title "Fix T3 patches for $version" --json)
+if [[ -n $model ]]; then args+=(--provider "${model%%/*}" --model "${model#*/}"); fi
+if ! out=$(printf '%s' "$message" | "$T3_CLI" "${args[@]}" 2>&1); then
+  echo "T3 Code could not open a fixing thread: $(printf '%s' "$out" | tail -n 1 | cut -c1-160)"
+  exit 3
+fi
+id=$(json_field threadId <<<"$out")
+[[ -n $id ]] || id=$(json_field id <<<"$out")
+[[ -n $id ]] || id=$(printf '%s' "$out" | grep -oE '(mcp:)?[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}' | head -n 1 || true)
+[[ -n $id ]] || { echo "T3 Code opened a thread but did not say which one, so check the sidebar."; exit 3; }
+printf '%s\t%s\t%s\n' "$id" "$FINGERPRINT" "$(date -Is)" >>"$RECORD"
+printf 'A new thread, “Fix T3 patches for %s”, is fixing it now.\t%s\n' "$version" "$(thread_field "$id" link)"
