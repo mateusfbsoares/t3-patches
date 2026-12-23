@@ -16,7 +16,7 @@ Unofficial patches for the T3 Code desktop app. This project is independent of T
 | [Exact Scroll Position](patches/frontend/exact-scroll-position) | Reopens threads exactly where you left them after a reload or restart, and stops replaying a quote when you come back to its thread. |
 | [Last Turn Button](patches/frontend/last-turn-button) | The up arrow above the minimap pins your latest prompt, then steps back one prompt per click. Requires Anchor Prompt on Reply. |
 | [Model Picker Motions](patches/frontend/model-picker-motions) | Move through the model picker's list (Favorites or the chosen provider) with Ctrl+Shift+J and Ctrl+Shift+K while typing in its search box, then pick with Enter. |
-| [Panel Focus Shortcuts](patches/frontend/panel-focus-shortcuts) | Jump to the main chat (Ctrl+Shift+H) or side panel (Ctrl+Shift+L). Ctrl+Tab cycles right-panel tabs while focus is in that panel, and switches threads elsewhere. |
+| [Panel Focus Shortcuts](patches/frontend/panel-focus-shortcuts) | Jump to the main chat (Ctrl+Shift+H) or side panel (Ctrl+Shift+L). Ctrl+Tab cycles right-panel tabs while focus is in that panel, and switches threads from the main chat while the thread list shows. |
 | [Persistent Navigation History](patches/frontend/persistent-navigation-history) | Keep up to 15 thread visits and resume Back and Forward where you left off after a restart. |
 | [Pinned Thread Tabs](patches/frontend/pinned-thread-tabs) | Right-click any thread to pin it as a quick-access tab beside the back and forward arrows. Settling the thread unpins it automatically. |
 | [Pop-out Window List](patches/frontend/popout-window-list) | See which threads are open in their own windows at the top of the sidebar, and click one to bring it forward. |

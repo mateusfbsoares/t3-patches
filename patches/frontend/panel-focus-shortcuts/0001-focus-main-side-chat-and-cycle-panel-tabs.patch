@@ -1,5 +1,27 @@
+diff --git a/apps/server/src/keybindings.test.ts b/apps/server/src/keybindings.test.ts
+index 2b7e190fda..5261eb0fce 100644
+--- a/apps/server/src/keybindings.test.ts
++++ b/apps/server/src/keybindings.test.ts
+@@ -268,10 +268,14 @@ it.layer(NodeServices.layer)("keybindings", (it) => {
+       yield* keybindings.syncDefaultKeybindingsOnStartup;
+       const persisted = yield* readKeybindingsConfig(keybindingsConfigPath);
+       assert.deepEqual(
+-        persisted.filter((rule) => rule.key.endsWith("+tab")),
++        persisted.filter((rule) => rule.key.endsWith("+tab") && rule.command.startsWith("thread.")),
+         [
+-          { key: "ctrl+tab", command: "thread.next", when: "isDesktop" },
+-          { key: "ctrl+shift+tab", command: "thread.previous", when: "isDesktop" },
++          { key: "ctrl+tab", command: "thread.next", when: "isDesktop && threadSidebarOpen" },
++          {
++            key: "ctrl+shift+tab",
++            command: "thread.previous",
++            when: "isDesktop && threadSidebarOpen",
++          },
+         ],
+       );
+       assert.deepEqual(
 diff --git a/apps/web/src/components/ChatView.tsx b/apps/web/src/components/ChatView.tsx
-index a82141aa73..6b2bf33e75 100644
+index efa637318e..ccd3dd175f 100644
 --- a/apps/web/src/components/ChatView.tsx
 +++ b/apps/web/src/components/ChatView.tsx
 @@ -12,7 +12,7 @@ import {
@@ -11,7 +33,7 @@ index a82141aa73..6b2bf33e75 100644
  import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
  import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
  import { queuedRunEditBlockedReason } from "@t3tools/client-runtime/queued-run-edit";
-@@ -3361,6 +3361,15 @@ export default function ChatView(props: ChatViewProps) {
+@@ -3367,6 +3367,15 @@ export default function ChatView(props: ChatViewProps) {
          if (!activeRightPanelSurface) return false;
          if (!event.repeat) closeActiveRightPanelSurfaceStable();
        },
@@ -29,10 +51,10 @@ index a82141aa73..6b2bf33e75 100644
        },
 diff --git a/apps/web/src/components/chat/panelFocusShortcuts.browser.test.tsx b/apps/web/src/components/chat/panelFocusShortcuts.browser.test.tsx
 new file mode 100644
-index 0000000000..541788cea5
+index 0000000000..312dc7e926
 --- /dev/null
 +++ b/apps/web/src/components/chat/panelFocusShortcuts.browser.test.tsx
-@@ -0,0 +1,124 @@
+@@ -0,0 +1,153 @@
 +import { ThreadId } from "@t3tools/contracts";
 +import { compileResolvedKeybindingsConfig, DEFAULT_KEYBINDINGS } from "@t3tools/shared/keybindings";
 +import { useState } from "react";
@@ -54,7 +76,11 @@ index 0000000000..541788cea5
 +  ),
 +);
 +
-+function Harness(props: { readonly commands: ChatShortcutCommands; readonly isDesktop?: boolean }) {
++function Harness(props: {
++  readonly commands: ChatShortcutCommands;
++  readonly isDesktop?: boolean;
++  readonly sidebarOpen?: boolean;
++}) {
 +  const [mainComposer, setMainComposer] = useState<HTMLDivElement | null>(null);
 +  const [sideComposer, setSideComposer] = useState<HTMLDivElement | null>(null);
 +  const getShortcutContext = () => ({
@@ -109,6 +135,9 @@ index 0000000000..541788cea5
 +
 +  return (
 +    <div>
++      <div data-slot="sidebar" data-state={props.sidebarOpen === false ? "collapsed" : "expanded"}>
++        <nav data-app-sidebar="" />
++      </div>
 +      <div ref={setMainComposer}>
 +        <textarea aria-label="Main composer" />
 +      </div>
@@ -132,7 +161,7 @@ index 0000000000..541788cea5
 +    "thread.previous": () => void ran.push("previousThread"),
 +  };
 +
-+  await render(<Harness commands={commands} />);
++  await using _screen = await render(<Harness commands={commands} />);
 +
 +  const mainInput = page.getByRole("textbox", { name: "Main composer" });
 +  const sideInput = page.getByRole("textbox", { name: "Side composer" });
@@ -156,6 +185,28 @@ index 0000000000..541788cea5
 +    "previousTab",
 +    "focusMain",
 +  ]);
++});
++
++it("moves between threads with Ctrl+Tab only while the thread list shows", async () => {
++  const ran: string[] = [];
++  const commands: ChatShortcutCommands = {
++    "rightPanel.nextTab": () => void ran.push("nextTab"),
++    "rightPanel.previousTab": () => void ran.push("previousTab"),
++    "thread.next": () => void ran.push("nextThread"),
++    "thread.previous": () => void ran.push("previousThread"),
++  };
++
++  await using _screen = await render(<Harness commands={commands} sidebarOpen={false} />);
++
++  await page.getByRole("textbox", { name: "Main composer" }).click();
++  await userEvent.keyboard("{Control>}{Tab}{/Control}");
++  await userEvent.keyboard("{Control>}{Shift>}{Tab}{/Shift}{/Control}");
++  // The side chat still cycles the panel's tabs.
++  await page.getByRole("textbox", { name: "Side composer" }).click();
++  await userEvent.keyboard("{Control>}{Tab}{/Control}");
++  await userEvent.keyboard("{Control>}{Shift>}{Tab}{/Shift}{/Control}");
++
++  expect(ran).toEqual(["nextTab", "previousTab"]);
 +});
 diff --git a/apps/web/src/components/chat/useChatShortcuts.ts b/apps/web/src/components/chat/useChatShortcuts.ts
 index 09bb3b3e8c..281d614ee2 100644
@@ -259,18 +310,19 @@ index 937d91b14d..3cdae2c487 100644
    "diff.toggle": msg("Diff: Toggle"),
    "preview.toggle": msg("Preview: Toggle"),
 diff --git a/apps/web/src/keybindings.ts b/apps/web/src/keybindings.ts
-index 869c08e87f..ef588d5d13 100644
+index 869c08e87f..d0945079c4 100644
 --- a/apps/web/src/keybindings.ts
 +++ b/apps/web/src/keybindings.ts
-@@ -26,6 +26,7 @@ import {
+@@ -26,6 +26,8 @@ import {
  } from "@t3tools/shared/keybindings";
  import { isElectron } from "./env";
  import { isEditableFocused } from "./lib/editableFocus";
 +import { isRightPanelFocused } from "./lib/rightPanelFocus";
++import { isThreadSidebarOpen } from "./lib/threadSidebarOpen";
  import { projectScriptIdFromCommand } from "./projectScripts";
  import { getKeyboardLayoutMap } from "@t3tools/shared/keyboardLayout";
  
-@@ -313,6 +314,12 @@ function matchShortcutCommand(
+@@ -313,6 +315,18 @@ function matchShortcutCommand(
      ) {
        resolved.editableFocus = isEditableFocused(event.target ?? document.activeElement);
      }
@@ -279,6 +331,12 @@ index 869c08e87f..ef588d5d13 100644
 +      typeof document !== "undefined"
 +    ) {
 +      resolved.rightPanelFocus = isRightPanelFocused(event.target ?? document.activeElement);
++    }
++    if (
++      (extraContext?.threadSidebarOpen ?? options?.context?.threadSidebarOpen) === undefined &&
++      typeof document !== "undefined"
++    ) {
++      resolved.threadSidebarOpen = isThreadSidebarOpen(event.target ?? document.activeElement);
 +    }
      context = resolved;
      return resolved;
@@ -298,6 +356,27 @@ index 0000000000..0e694b92e7
 +/** Whether a key event's target, or the focused element, sits in the right panel. */
 +export function isRightPanelFocused(target: EventTarget | null = document.activeElement): boolean {
 +  return isElementOfAnyWindow(target) && target.closest(RIGHT_PANEL_SELECTOR) !== null;
++}
+diff --git a/apps/web/src/lib/threadSidebarOpen.ts b/apps/web/src/lib/threadSidebarOpen.ts
+new file mode 100644
+index 0000000000..800fec0b1f
+--- /dev/null
++++ b/apps/web/src/lib/threadSidebarOpen.ts
+@@ -0,0 +1,15 @@
++import { isElementOfAnyWindow } from "./ownerWindow";
++
++/**
++ * Whether the thread list on the left shows in the window a key event happened in. A thread
++ * pop-out has no thread list, so it never shows there.
++ */
++export function isThreadSidebarOpen(target: EventTarget | null = document.activeElement): boolean {
++  const doc = isElementOfAnyWindow(target) ? target.ownerDocument : document;
++  if (typeof doc?.querySelector !== "function") return false;
++  const sidebar = doc.querySelector("[data-app-sidebar]")?.closest('[data-slot="sidebar"]');
++  if (!sidebar) return false;
++  // A narrow window shows the thread list as a sheet, open while it is mounted and shown.
++  if (sidebar.getAttribute("data-mobile") === "true") return sidebar.hasAttribute("data-open");
++  return sidebar.getAttribute("data-state") === "expanded";
 +}
 diff --git a/packages/contracts/src/keybindings.ts b/packages/contracts/src/keybindings.ts
 index 1b5636653f..5fa2844950 100644
@@ -322,13 +401,21 @@ index 1b5636653f..5fa2844950 100644
    "pullRequest.copyNumber",
    "diff.toggle",
 diff --git a/packages/shared/src/keybindings.ts b/packages/shared/src/keybindings.ts
-index 093c9ea23a..da30561f39 100644
+index 093c9ea23a..30ca33ed34 100644
 --- a/packages/shared/src/keybindings.ts
 +++ b/packages/shared/src/keybindings.ts
-@@ -165,6 +165,14 @@ export const DEFAULT_KEYBINDINGS: ReadonlyArray<KeybindingRule> = [
+@@ -163,8 +163,20 @@ export const DEFAULT_KEYBINDINGS: ReadonlyArray<KeybindingRule> = [
+   { key: "mod+shift+]", command: "thread.next" },
+   { key: "cmd+shift+[", command: "terminal.previous", when: "terminalFocus && isMac" },
    { key: "cmd+shift+]", command: "terminal.next", when: "terminalFocus && isMac" },
-   { key: "ctrl+tab", command: "thread.next", when: "isDesktop" },
-   { key: "ctrl+shift+tab", command: "thread.previous", when: "isDesktop" },
+-  { key: "ctrl+tab", command: "thread.next", when: "isDesktop" },
+-  { key: "ctrl+shift+tab", command: "thread.previous", when: "isDesktop" },
++  { key: "ctrl+tab", command: "thread.next", when: "isDesktop && threadSidebarOpen" },
++  {
++    key: "ctrl+shift+tab",
++    command: "thread.previous",
++    when: "isDesktop && threadSidebarOpen",
++  },
 +  { key: "mod+shift+h", command: "chat.focusMain" },
 +  { key: "mod+shift+l", command: "rightPanel.focus" },
 +  { key: "ctrl+tab", command: "rightPanel.nextTab", when: "isDesktop && rightPanelFocus" },
