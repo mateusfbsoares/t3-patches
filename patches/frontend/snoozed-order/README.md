@@ -6,4 +6,4 @@ Officially, `sortSnoozedThreads` only compares `snoozedUntil`. Because every ind
 
 Run `./install.sh snoozed-order` from the repository root, then [activate the frontend](../../../README.md#activate-once).
 
-**Retire when** upstream tie-breaks `sortSnoozedThreads` by `snoozedAt` descending (most recently snoozed first).
+**Retire when** upstream tie-breaks `sortSnoozedThreads` by `snoozedAt` descending (most recently snoozed first). Upstream request: [Discussion #63586](https://github.com/pingdotgg/t3code/discussions/63586).

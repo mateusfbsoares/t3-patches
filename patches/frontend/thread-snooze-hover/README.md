@@ -7,4 +7,4 @@ Hovering a snoozed thread's remaining snooze time opens a compact picker to the 
 
 Run `./install.sh thread-snooze-hover` from the repository root, then [activate the frontend](../../../README.md#activate-once).
 
-**Retire when** upstream lets you hover a snoozed thread's remaining time to change its snooze duration.
+**Retire when** upstream lets you hover a snoozed thread's remaining time to change its snooze duration. Upstream request: [Discussion #63587](https://github.com/pingdotgg/t3code/discussions/63587).
