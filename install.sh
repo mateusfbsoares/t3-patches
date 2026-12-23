@@ -21,15 +21,17 @@ else
     if path=$(command -v "$tool"); then dirname "$path"; fi
   done | awk '!seen[$0]++' | paste -sd: -)
   mkdir -p "$UNITS"
-  {
-    cat "$ROOT/systemd/t3code-custom-ui.service"
+  unit() { # name script
+    cat "$ROOT/systemd/$1.service"
     printf 'Environment="PATH=%s:/usr/local/bin:/usr/bin:/bin"\n' "$dirs"
     printf 'Environment="XDG_DATA_HOME=%s"\n' "${STATE%/*}"
-    printf 'ExecStart="%s/bin/t3code-custom-ui-update"\n' "$ROOT"
-  } > "$UNITS/t3code-custom-ui.service"
-  cp "$ROOT/systemd/t3code-custom-ui."{path,timer} "$UNITS/"
+    printf 'ExecStart="%s/bin/%s"\n' "$ROOT" "$2"
+  }
+  unit t3code-custom-ui t3code-custom-ui-update >"$UNITS/t3code-custom-ui.service"
+  unit t3code-custom-ui-next prepare-next-version >"$UNITS/t3code-custom-ui-next.service"
+  cp "$ROOT/systemd/t3code-custom-ui."{path,timer} "$ROOT/systemd/t3code-custom-ui-next.timer" "$UNITS/"
   systemctl --user daemon-reload
-  systemctl --user enable --now t3code-custom-ui.path t3code-custom-ui.timer
+  systemctl --user enable --now t3code-custom-ui.path t3code-custom-ui.timer t3code-custom-ui-next.timer
   systemctl --user start t3code-custom-ui.service
 fi
 cat "$STATE/status"

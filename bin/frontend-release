@@ -47,6 +47,11 @@ def activate(state, tag, candidate=None):
         directory = releases / target["release"]
         shutil.copytree(dist, directory / "www")
         files = manifest(directory / "www")
+        # A build prepared for the next version comes with its own list of files.
+        prepared = Path(dist).parent / "files.json"
+        if prepared.is_file() and json.loads(prepared.read_text()) != files:
+            shutil.rmtree(directory)
+            sys.exit("Damaged prepared build")
         if "index.html" not in files or "thread-summaries.json" in files:
             sys.exit("Invalid web output")
         write(directory / "files.json", files)

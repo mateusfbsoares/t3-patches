@@ -1,0 +1,86 @@
+#!/usr/bin/env bash
+# Builds and tests the patches for the newest T3 Code version before it is installed, in a separate
+# folder. Only when every check passes does it write prepared-update.json, which tells the Automatic
+# Updates patch to install that version. Otherwise the app stays on the version it has.
+# Deterministic, no AI. Runs hourly and after each deployment. Exits at once when nothing changed.
+set -euo pipefail
+ROOT=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
+STATE=${T3_CUSTOM_UI_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/t3code-custom-ui}
+NEXT=$STATE/next
+READY=$STATE/frontend/prepared-update.json
+log() { echo "[t3code-next] $*"; }
+
+selection=(all)
+if [[ -f $STATE/selection ]]; then mapfile -t selection <"$STATE/selection"; fi
+grep -q '^automatic-updates/' <<<"$("$ROOT/bin/selected-patches" "${selection[@]}")" || { rm -f "$NEXT/version" "$READY"; log "Automatic Updates is not selected."; exit 0; }
+[[ -f $STATE/frontend/index.html ]] || { log "No custom frontend is deployed yet."; exit 0; }
+
+mkdir -p "$NEXT"
+exec 8>"$NEXT/prepare.lock"
+flock -n 8 || { log "Already running."; exit 0; }
+
+installed=$("$ROOT/bin/t3code-custom-ui-update" --installed-version)
+latest=$("$ROOT/bin/latest-release" "$installed") || exit 0
+if [[ -z $latest ]]; then
+  rm -f "$READY" "$NEXT/version"
+  log "$installed is the newest version."
+  exit 0
+fi
+# Someone is still editing. Testing half a change would only raise a false alarm.
+if [[ -n $(git -C "$ROOT" status --porcelain -- patches bin tests 2>/dev/null) ]]; then
+  log "Waiting: the patches have uncommitted changes."
+  exit 0
+fi
+
+# A failure stays a failure until the patches or T3 Code change. Try again now and then anyway.
+attempt="$latest $(git -C "$ROOT" rev-parse HEAD 2>/dev/null || echo unknown)"
+if [[ -f $NEXT/failed && $(<"$NEXT/failed") == "$attempt" && -n $(find "$NEXT/failed" -mmin -720) ]]; then
+  log "$latest already failed with these patches."
+  exit 0
+fi
+
+[[ -f $READY && $(<"$READY") == "{\"version\":\"$latest\"}" ]] || rm -f "$READY"
+printf '%s\n' "$latest" >"$NEXT/version"
+printf '%s\n' "${selection[@]}" >"$NEXT/selection"
+if T3_CUSTOM_UI_HOME=$NEXT T3_VERSION_FILE=$NEXT/version T3_CUSTOM_UI_PREPARE=$STATE \
+  "$ROOT/bin/t3code-custom-ui-update"; then
+  printf '{"version":"%s"}\n' "$latest" >"$READY.tmp"
+  mv "$READY.tmp" "$READY"
+  log "$latest is ready. T3 Code installs it by itself once it is idle."
+  exit 0
+fi
+
+rm -f "$READY"
+status=$(<"$NEXT/status")
+[[ $status == blocked:* ]] || { log "Preparation stopped early."; exit 1; }
+reason=${status#blocked: }
+reason=${reason%% target=*}
+patches=$(sed -n 's/.* fingerprint=\([^ ]*\).*/\1/p' <<<"$status")
+case $reason in
+  "Cannot fetch tag"* | "Dependency installation failed"* | "Patches changed"*)
+    log "Trying again within the hour: $reason"
+    exit 0
+    ;;
+esac
+printf '%s\n' "$attempt" >"$NEXT/failed"
+title="T3 Code is staying on its current version for now"
+detail="Version $latest is out, but your patches are not ready for it: ${reason//v$latest/$latest} Nothing is broken: T3 Code and your patches keep working as they are."
+# The same problem in every later nightly is one event, not one per nightly.
+id="update-held:$patches:${reason//v$latest/}" url=""
+# Optional AI layer, off unless $STATE/autofix exists: see bin/patch-autofix.
+out=$("$ROOT/bin/patch-autofix" "$STATE" "v$latest" "$patches" "$reason" "$NEXT" 2>/dev/null) && rc=0 || rc=$?
+case $rc in
+  0)
+    url=${out##*$'\t'} id="update-autofix:$latest:$url" title="Getting your T3 Code patches ready for an update"
+    detail+=" ${out%%$'\t'*} Nothing to do now: the update installs by itself once that works."
+    ;;
+  4 | 5)
+    log "$latest is not ready: $reason ${out%%$'\t'*}"
+    exit 0
+    ;;
+  *) detail+="${out:+ $out} To move on, open a T3 Code thread and ask it to repair the patches in t3-patches. The update then installs by itself." ;;
+esac
+if new=$("$ROOT/bin/record-event" "$STATE/events.jsonl" "$id" update-held "$title" "$detail" "$url") && [[ -n $new ]]; then
+  command -v notify-send >/dev/null && notify-send -a "T3 Code custom UI" "$title" "$detail" || true
+fi
+log "$title. $detail"

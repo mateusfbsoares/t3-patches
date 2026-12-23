@@ -1,0 +1,43 @@
+#!/usr/bin/env node
+// Prints the newest T3 Code version on the installed version's track (nightly or stable) that has a
+// Linux update to install, if it is newer. Uses GitHub's public API without an account. No AI.
+//
+//   latest-release <installed version>
+const api = process.env.GITHUB_API_URL || "https://api.github.com";
+const installed = process.argv[2];
+const parse = (version) => {
+  const match = /^(\d+)\.(\d+)\.(\d+)(?:-nightly\.(\d+)\.(\d+))?$/.exec(version || "");
+  return match && { nightly: match[4] !== undefined, parts: match.slice(1).map((part) => Number(part || 0)) };
+};
+const newer = (a, b) => {
+  const index = a.parts.findIndex((part, i) => part !== b.parts[i]);
+  return index >= 0 && a.parts[index] > b.parts[index];
+};
+
+async function main() {
+  const current = parse(installed);
+  if (!current) throw new Error(`Unknown version format: ${installed}`);
+  const feed = `${current.nightly ? "nightly" : "latest"}-linux${process.arch === "arm64" ? "-arm64" : ""}.yml`;
+  const response = await fetch(`${api}/repos/pingdotgg/t3code/releases?per_page=30`, {
+    headers: { Accept: "application/vnd.github+json", "User-Agent": "t3-patches" },
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!response.ok) throw new Error(`GitHub answered ${response.status}`);
+  let best = current;
+  let found = "";
+  for (const release of await response.json()) {
+    const version = String(release.tag_name).replace(/^v/, "");
+    const parsed = parse(version);
+    if (release.draft || !parsed || parsed.nightly !== current.nightly || !newer(parsed, best)) continue;
+    if (!release.assets.some((asset) => asset.name === feed)) continue;
+    best = parsed;
+    found = version;
+  }
+  if (found) console.log(found);
+}
+
+main().catch((error) => {
+  // Offline is normal on a laptop. The next hourly run tries again.
+  console.error(`Could not look for a new T3 Code version: ${error.message}`);
+  process.exit(1);
+});

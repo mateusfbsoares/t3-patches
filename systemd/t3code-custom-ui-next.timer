@@ -1,0 +1,10 @@
+[Unit]
+Description=Look for a new T3 Code version every hour and prepare it (no-op when up to date)
+
+[Timer]
+OnStartupSec=5min
+OnUnitInactiveSec=1h
+Unit=t3code-custom-ui-next.service
+
+[Install]
+WantedBy=timers.target

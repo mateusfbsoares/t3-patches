@@ -1,0 +1,36 @@
+diff --git a/apps/web/src/components/ChatView.browser.test.tsx b/apps/web/src/components/ChatView.browser.test.tsx
+index 57d814af36..cc550996c6 100644
+--- a/apps/web/src/components/ChatView.browser.test.tsx
++++ b/apps/web/src/components/ChatView.browser.test.tsx
+@@ -25,7 +25,7 @@ import * as DateTime from "effect/DateTime";
+ import * as Schema from "effect/Schema";
+ import * as Effect from "effect/Effect";
+ import * as Stream from "effect/Stream";
+-import { expect, it, vi } from "vite-plus/test";
++import { beforeEach, expect, it, vi } from "vite-plus/test";
+ import { cdp, page, userEvent } from "vite-plus/test/browser";
+ 
+ // The route loads ChatView lazily, and its first transform (React Compiler over ~4k lines)
+@@ -143,6 +143,13 @@ vi.mock(import("~/lib/imageCompression"), async (original) => {
+ 
+ import { stripUiContextFromPrompt, uiContextTracker } from "~/lib/uiContextTracker";
+ 
++// Official tests check exact messages and attachments, so typing in them records no UI context.
++beforeEach(({ task }) => {
++  if (task.name.startsWith("patch gate")) return;
++  const recording = vi.spyOn(uiContextTracker, "peekFormattedContext").mockReturnValue(null);
++  return () => recording.mockRestore();
++});
++
+ it("patch gate observes real draft updates and clearing", async () => {
+   using _environment = installFakeEnvironment([]);
+   await using _app = await openApp("/");
+@@ -1556,8 +1563,6 @@ it("sends a Codex follow-up on a cold Claude thread without compacting first", a
+     acceptCommands: true,
+     providers: [CLAUDE_PROVIDER, CODEX_PROVIDER],
+   });
+-  // Typing records UI context, which goes out as an attachment upload.
+-  using _uploads = acceptAttachmentUploads();
+   await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+   await expect.element(page.getByText(`Answer 2 for ${thread.id}.`)).toBeVisible();
+   const compactAndSend = page.getByRole("button", { name: "Compact and send" });

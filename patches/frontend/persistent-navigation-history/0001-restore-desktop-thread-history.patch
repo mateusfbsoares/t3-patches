@@ -2,14 +2,14 @@ diff --git a/apps/web/src/appInit.tsx b/apps/web/src/appInit.tsx
 index 338906cc880..0b6f3f21b7a 100644
 --- a/apps/web/src/appInit.tsx
 +++ b/apps/web/src/appInit.tsx
-@@ -58,6 +58,7 @@ import {
-   syncDocumentWindowControlsOverlayClass,
- } from "./lib/windowControlsOverlay";
+@@ -62,6 +62,7 @@ import {
  import { startProviderAuthDelivery } from "./providerAuthDelivery";
-+import { startDesktopNavigationPersistence } from "./desktopNavigationPersistence";
  import { getRouter, type AppRouter } from "./router";
  import { useThreadPopoutStore } from "./threadPopoutStore";
++import { startDesktopNavigationPersistence } from "./desktopNavigationPersistence";
  import { appAtomRegistry } from "./rpc/atomRegistry";
+ import { environmentProjects } from "./state/projects";
+ import { primaryRelayTracingAllowedAtom, primaryServerConfigAtom } from "./state/server";
 @@ -278,9 +279,10 @@ function startThreadOverlayRetention(router: AppRouter): void {
   * Starts every app-lifetime service once, before the first render, and returns the router.
   * They run for the life of the page, so their disposers are dropped here.

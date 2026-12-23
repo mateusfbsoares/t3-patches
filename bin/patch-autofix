@@ -3,7 +3,9 @@
 # thread that fixes the patches. The updater never calls an AI provider itself; it only runs this
 # after a failure, and gives the plain manual notification whenever this script declines.
 #
-#   patch-autofix <state dir> <tag> <fingerprint> <reason>
+#   patch-autofix <state dir> <tag> <fingerprint> <reason> [next version's state dir]
+#
+# The last argument is for bin/prepare-next-version: that version is not installed yet.
 #
 # Off unless the local file <state dir>/autofix exists (it is not part of this repository):
 #   project=<T3 project id, or a path inside a T3 project>      required
@@ -11,12 +13,13 @@
 #
 # Prints one plain sentence for the notification. Exit status:
 #   0  a new fixing thread was started; stdout is "<sentence><TAB><thread link>"
-#   5  a fixing thread for this version is still open; stdout is "<sentence><TAB><thread link>"
+#   5  a fixing thread for this version is still open, or one for another version is still working; stdout is "<sentence><TAB><thread link>"
 #   4  patch files are being edited right now, so whoever edits them owns the fix
 #   3  declined (off, T3 unreachable, too many attempts): the caller gives the manual instructions
 set -euo pipefail
 
-STATE=$1 TAG=$2 FINGERPRINT=$3 REASON=$4
+STATE=$1 TAG=$2 FINGERPRINT=$3 REASON=$4 NEXT=${5:-}
+LOGS=${NEXT:-$STATE}
 ROOT=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
 T3_CLI=${T3_CLI:-$HOME/.t3/bin/t3}
 MAX_THREADS=${T3_AUTOFIX_MAX:-2}
@@ -56,6 +59,15 @@ json_field() { # field, JSON on stdin -> value of .thread.<field> or .<field>
 thread_field() { "$T3_CLI" thread show "$1" --json 2>/dev/null | json_field "$2"; }
 
 mkdir -p "$STATE/autofix.d"
+# New versions come out every few hours. Two threads must not edit the same patches at once.
+newest=$(find "$STATE/autofix.d" -type f ! -name "$TAG" -printf '%T@ %p\n' | sort -rn | sed -n '1s/^[^ ]* //p')
+if [[ -n $newest ]]; then
+  shown=$("$T3_CLI" thread show "$(tail -n 1 "$newest" | cut -f1)" --json 2>/dev/null || true)
+  if [[ $(json_field status <<<"$shown") == running ]]; then
+    printf 'A thread is already fixing the patches for another version.\t%s\n' "$(json_field link <<<"$shown")"
+    exit 5
+  fi
+fi
 attempts=0
 if [[ -f $RECORD ]]; then
   attempts=$(grep -c . "$RECORD" || true)
@@ -74,20 +86,29 @@ if (( attempts >= MAX_THREADS )); then
 fi
 
 version=${TAG#v}
+if [[ -n $NEXT ]]; then
+  situation="T3 Code $version is not installed yet. The app stays on its current version, and nothing is broken, until the patches pass every check against $version. Then it updates by itself."
+  recheck="Commit your change locally (uncommitted patches are not tested). Then run \`systemctl --user start t3code-custom-ui-next.service\` and read $LOGS/status until it says deployed. That does not touch the installed app."
+else
+  situation="T3 Code $version is installed and runs the last frontend that worked."
+  recheck="Check the fix with \`systemctl --user start t3code-custom-ui.service\`, then read $STATE/status until it says deployed."
+fi
 message=$(cat <<EOF
 The automatic rebuild of Mateus's T3 Code patches failed for T3 Code $version. The updater opened this thread to fix it; nobody asked in chat, and Mateus will read your final reply.
+
+$situation
 
 Reason given by the updater: $REASON
 
 Where to look:
 - Patches and updater: $ROOT (read README.md and PATCHES.md first)
-- Updater status: $STATE/status
-- Logs: $STATE/semantic.log (TypeScript), $STATE/tests.log, $STATE/build.log, $STATE/install.log, and \`journalctl --user -u t3code-custom-ui.service\`
-- Official source at that version, with the patches applied as far as they went: $STATE/src
+- Updater status: $LOGS/status
+- Logs: $LOGS/semantic.log (TypeScript), $LOGS/tests.log, $LOGS/build.log, $LOGS/install.log, and \`journalctl --user -u t3code-custom-ui${NEXT:+-next}.service\`
+- Official source at that version, with the patches applied as far as they went: $LOGS/src
 
 What to do:
 1. Find why it failed and update the patches so they apply, type-check, pass the tests and build against $version. Follow the "T3 Code local patches" rules.
-2. Check the fix with \`systemctl --user start t3code-custom-ui.service\`, then read $STATE/status until it says deployed.
+2. $recheck
 3. Commit and push t3-patches.
 4. If the official app now does what a patch did, don't delete the patch: tell Mateus and let him decide.
 5. Never choose View → Restore Bundled Frontend, and never post anything upstream.

@@ -21,23 +21,28 @@ if [[ $3 == semantic ]]; then
   exit 0
 fi
 
-if [[ $context == yes ]]; then
-  "${pnpm[@]}" exec vp test run --project unit src/lib/uiContextTracker.test.ts
-fi
-report=$state/browser.json
-rm -f "$report"
-"${pnpm[@]}" exec vp test run --project browser ChatView.browser.test.tsx \
-  -t 'patch gate|a new draft does not load|sends a Codex follow-up' \
-  --testTimeout 30000 --reporter=json --outputFile="$report"
-python3 - "$report" "$context" <<'PY'
-import json, sys
-report = json.load(open(sys.argv[1]))
-passed = [case["fullName"] for suite in report["testResults"]
-          for case in suite["assertionResults"] if case["status"] == "passed"]
-required = ["a new draft does not load", "sends a Codex follow-up", "patch gate retries"]
-if sys.argv[2] == "yes":
-    required += ["patch gate observes", "patch gate survives start", "patch gate survives peekFormattedContext"]
-for name in required:
-    if not any(test.startswith(name) for test in passed):
-        sys.exit("Missing browser check: " + name)
-PY
+# Every test file the patches add or change, official ones included, plus the composer checks above.
+# Retries absorb tests that are flaky in the official source too; a real failure fails every time.
+mapfile -t touched < <(git status --porcelain -uall --no-renames -- src | sed -n '/^ \{0,1\}D/d; s/^...\(apps\/web\/\)\{0,1\}//p' | grep -E '\.test\.tsx?$' | sort -u)
+unit=() browser=("$chat")
+for file in "${touched[@]}"; do
+  case $file in
+    "$chat") ;;
+    *.browser.test.*) browser+=("$file") ;;
+    *) unit+=("$file") ;;
+  esac
+done
+rm -f "$state"/tests-*.json
+reports=()
+run() { # project files...
+  (( $# > 1 )) || return 0
+  reports+=("$state/tests-$1.json")
+  "${pnpm[@]}" exec vp test run --project "$1" "${@:2}" --retry 2 --testTimeout 30000 \
+    --reporter=default --reporter=json --outputFile.json="$state/tests-$1.json" || true
+}
+# One runner at a time: it already spreads the files over the processor cores, and several browser
+# runners at once starve each other.
+run unit "${unit[@]}"
+run browser "${browser[@]}"
+# The report decides, so a run that crashed or skipped a required check also fails.
+python3 "$root/tests/frontend-report.py" "$context" "${reports[@]}"

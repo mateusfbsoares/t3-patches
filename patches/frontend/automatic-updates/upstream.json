@@ -1,0 +1,13 @@
+{
+  "title": "Automatic Updates",
+  "ends": "The official app installs updates without a click on computers that are not always on.",
+  "link": "https://github.com/pingdotgg/t3code/discussions/58678",
+  "watch": [
+    {
+      "label": "which computers install updates by themselves",
+      "file": "apps/desktop/src/backend/DesktopAlwaysOn.ts",
+      "fingerprint": "b44ca386c687aa4f"
+    }
+  ],
+  "reviewed": "v0.1.18-nightly.20261223.6670"
+}

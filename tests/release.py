@@ -1,6 +1,7 @@
 """Exercise real directory exchanges, rejection and rollback in a temporary state."""
 import json
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -53,6 +54,12 @@ class ReleaseTest(unittest.TestCase):
             self.assertFalse(list((state / "validated").rglob("thread-summaries.json")))
             data = json.loads((state / "deployment.json").read_text())
             self.assertEqual(data["active"]["fingerprint"], "first")
+            # A build prepared for the next version must match the file list saved beside it.
+            prepared = state / "next" / "www"
+            shutil.copytree(build("C"), prepared)
+            (prepared.parent / "files.json").write_text("{}")
+            self.assertIn("Damaged prepared build", run("v1", prepared, "revision", "next", ok=False))
+            self.assertEqual(index.read_text(), old)
             previous = state / "validated" / data["previous"]["release"]
             (previous / "www" / new).write_text("damaged")
             run("v1", ok=False)

@@ -4,7 +4,10 @@
 # loads through View -> Use Custom Frontend. Deterministic, no network calls besides
 # git, pnpm and GitHub's public API for the status of linked pull requests. Safe to run any time: it exits at once when nothing changed.
 #
-#   t3code-custom-ui-update [--force|--rollback]
+#   t3code-custom-ui-update [--force|--rollback|--installed-version]
+#
+# bin/prepare-next-version runs it with T3_CUSTOM_UI_PREPARE set to the real state folder, to test a
+# version before it is installed. That build is adopted here once the app has updated.
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
@@ -17,8 +20,12 @@ LEGACY_VERSION_FILE=$HOME/.t3/userdata/desktop-last-started-version
 REPO=https://github.com/pingdotgg/t3code
 
 mkdir -p "$STATE" "$OUT"
-exec 9>"$STATE/lock"
-flock 9
+PREPARE=${T3_CUSTOM_UI_PREPARE:-}
+RECORDS=${PREPARE:-$STATE}
+if [[ ${1:-} != --installed-version ]]; then
+  exec 9>"$STATE/lock"
+  flock 9
+fi
 PNPM=(pnpm)
 if ! command -v pnpm >/dev/null; then PNPM=(corepack pnpm); fi
 
@@ -27,10 +34,10 @@ log() { echo "[t3code-custom-ui] $*"; }
 announce() { # id kind title detail [url]
   local title
   log "$3. $4"
-  if title=$("$ROOT/bin/record-event" "$STATE/events.jsonl" "$@"); then
+  if title=$("$ROOT/bin/record-event" "$RECORDS/events.jsonl" "$@"); then
     [[ -n $title ]] || return 0
   else
-    log "Could not write $STATE/events.jsonl"
+    log "Could not write $RECORDS/events.jsonl"
   fi
   command -v notify-send >/dev/null && notify-send -a "T3 Code custom UI" "$3" "$4" || true
 }
@@ -46,9 +53,34 @@ status() {
     "$1" "${tag:-unknown}" "${revision:-unknown}" "${patch_hash:-unknown}" "$patched" "$semantic" "$tests" "$bundle" "$(date -Is)" >"$STATE/status.tmp"
   mv "$STATE/status.tmp" "$STATE/status"
 }
+# Seconds this computer has spent asleep since it started.
+asleep() { python3 -c 'import time; print(int(time.clock_gettime(time.CLOCK_BOOTTIME) - time.clock_gettime(time.CLOCK_MONOTONIC)))'; }
+slept=$(asleep)
+# The installed version has a working frontend, and a newer version is being prepared.
+superseded() {
+  [[ -n ${version:-} && -f $STATE/next/version && $(<"$STATE/next/version") != "$version" ]] &&
+    python3 -c 'import json,sys; sys.exit(json.load(open(sys.argv[1]))["active"]["tag"] != sys.argv[2])' \
+      "$STATE/deployment.json" "$tag" 2>/dev/null
+}
 fail() {
   trap - ERR
+  # Going to sleep breaks downloads and running tests. That says nothing about the patches.
+  if (( $(asleep) - slept > 5 )); then
+    status "interrupted: The computer went to sleep during the build. The next run tries again."
+    log "The computer went to sleep during the build. The next run tries again."
+    exit 1
+  fi
   status "blocked: $1"
+  # bin/prepare-next-version reads the status and decides whom to tell.
+  if [[ -n $PREPARE ]]; then log "$1"; exit 1; fi
+  # Patches updated for the next version may stop fitting the installed one. Its last working
+  # frontend stays until the app updates. If they fail there too, that script says so.
+  if superseded; then
+    echo "${stamp:-}" >"$STATE/waiting"
+    status "waiting: These patches are for T3 Code $(<"$STATE/next/version"), which installs by itself once ready. Until then the last working frontend stays. ($1)"
+    log "$1 They are for the next version, so the last working frontend stays until the app updates."
+    exit 0
+  fi
   local id="build-failed:${tag:-unknown}:${patch_hash:-}:$1" title="T3 Code custom frontend update blocked"
   local kept="T3 Code keeps running your last working patched frontend." out rc
   case $1 in
@@ -97,6 +129,7 @@ detect_version() {
 }
 
 version=$(detect_version)
+if [[ ${1:-} == --installed-version ]]; then echo "$version"; exit 0; fi
 [[ -n $version ]] || fail "Cannot detect installed T3 Code version."
 tag="v$version"
 if [[ ${1:-} == --rollback ]]; then
@@ -118,19 +151,41 @@ cd "$ROOT/patches/frontend"
 hash=(sha256sum)
 if ! command -v sha256sum >/dev/null; then hash=(shasum -a 256); fi
 fingerprint() {
-  "${hash[@]}" "${PATCHES[@]}" ../../bin/{t3code-custom-ui-update,validate-frontend,frontend-release} ../../tests/composer-smoke.ts | "${hash[@]}" | cut -c1-24
+  "${hash[@]}" "${PATCHES[@]}" ../../bin/{t3code-custom-ui-update,validate-frontend,frontend-release} ../../tests/{composer-smoke.ts,frontend-report.py} | "${hash[@]}" | cut -c1-24
 }
 patch_hash=$(fingerprint)
 stamp="$tag $patch_hash"
 
 mapfile -t features < <(printf '%s\n' "${PATCHES[@]%%/*}" | sort -u)
 # Runs every hour, also when there is nothing to build.
-announce_all < <("$ROOT/bin/upstream-pr" "$STATE/upstream-prs.json" "${features[@]}" || true)
+[[ -n $PREPARE ]] || announce_all < <("$ROOT/bin/upstream-pr" "$STATE/upstream-prs.json" "${features[@]}" || true)
 
 if [[ ${1:-} != --force && -f $STATE/stamp && $(<"$STATE/stamp") == "$stamp" && -f $STATE/deployment.json && -f $OUT/index.html ]]; then
   log "Existing deployment for $stamp"
   exit 0
 fi
+
+# The next version was already built and tested before the app updated to it.
+next=$STATE/next
+if [[ ${1:-} != --force && -z $PREPARE && -f $next/stamp && $(<"$next/stamp") == "$stamp" ]]; then
+  release=$(python3 -c 'import json,sys; a=json.load(open(sys.argv[1]))["active"]; print(a["release"], a["revision"])' "$next/deployment.json" || true)
+  revision=${release#* }
+  if [[ -n $release ]] && result=$("$ROOT/bin/frontend-release" "$STATE" "$tag" "$next/validated/${release% *}/www" "$revision" "$patch_hash"); then
+    patched=all semantic=passed tests=passed bundle=built
+    rm -f "$STATE/hold"
+    echo "$stamp" >"$STATE/stamp"
+    status "deployed $result"
+    log "Deployed the prepared build for $stamp $result"
+    exit 0
+  fi
+  log "The prepared build for $stamp is not usable. Building again."
+fi
+
+if [[ ${1:-} != --force && -z $PREPARE && -f $STATE/waiting && $(<"$STATE/waiting") == "$stamp" ]] && superseded; then
+  log "Waiting for T3 Code to update to $(<"$STATE/next/version"), which these patches are for."
+  exit 0
+fi
+
 log "building $stamp"
 status building
 
@@ -149,7 +204,10 @@ git -C "$SRC" reflog expire --expire=now --all
 git -C "$SRC" gc -q --prune=now
 
 # Say when the official code behind a patch changed, so a patch the app no longer needs is noticed.
-if changes=$("$ROOT/bin/upstream-check" "$SRC" "$tag" "$STATE/upstream.json" "${features[@]}"); then
+# While a newer version is being prepared, that run compares it instead.
+if superseded; then
+  log "Skipped comparing official code: a newer version is being prepared."
+elif changes=$("$ROOT/bin/upstream-check" "$SRC" "$tag" "$RECORDS/upstream.json" "${features[@]}"); then
   announce_all <<<"$changes"
 else
   # Nothing for Mateus to do: the next build tries again. Kept out of notifications on purpose.
@@ -184,7 +242,7 @@ semantic=passed tests=running
 status building
 "$ROOT/bin/validate-frontend" "$STATE" "$context" tests >"$STATE/tests.log" 2>&1 || {
   tests=failed
-  fail "Composer acceptance tests failed for $tag."
+  fail "The patched app failed its tests for $tag (see tests.log)."
 }
 tests=passed bundle=building
 status building
@@ -203,3 +261,7 @@ rm -f "$STATE/hold"
 echo "$stamp" >"$STATE/stamp"
 status "deployed $result"
 log "Validated and deployed $stamp $result"
+# These patches also have to pass against the next version before the app may install it.
+if [[ -z $PREPARE ]]; then
+  systemctl --user start --no-block t3code-custom-ui-next.service 2>/dev/null || true
+fi

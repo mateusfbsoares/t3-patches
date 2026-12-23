@@ -6,9 +6,9 @@ STATE=${XDG_DATA_HOME:-$HOME/.local/share}/t3code-custom-ui
 if [[ ${1:-} == --manual ]]; then
   shift
 else
-  systemctl --user disable --now t3code-custom-ui.path t3code-custom-ui.timer
-  systemctl --user stop t3code-custom-ui.service
-  rm -f "$UNITS"/t3code-custom-ui.{service,path,timer}
+  systemctl --user disable --now t3code-custom-ui.path t3code-custom-ui.timer t3code-custom-ui-next.timer
+  systemctl --user stop t3code-custom-ui.service t3code-custom-ui-next.service
+  rm -f "$UNITS"/t3code-custom-ui.{service,path,timer} "$UNITS"/t3code-custom-ui-next.{service,timer}
   systemctl --user daemon-reload
 fi
 if [[ ${1:-} == --purge ]]; then
