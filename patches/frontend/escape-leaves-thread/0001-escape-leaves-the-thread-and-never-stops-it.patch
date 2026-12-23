@@ -1,29 +1,45 @@
 diff --git a/apps/web/src/components/ChatView.browser.test.tsx b/apps/web/src/components/ChatView.browser.test.tsx
-index 895a1e6d..886b857f 100644
+index 3954bc31..1c4b6c71 100644
 --- a/apps/web/src/components/ChatView.browser.test.tsx
 +++ b/apps/web/src/components/ChatView.browser.test.tsx
-@@ -630,7 +630,7 @@ it("Escape in the empty composer shows Stop as Stopping, like a click", async ()
+@@ -639,27 +639,48 @@ it("Enter on an empty prompt resumes an interrupted thread", async () => {
+   );
+ });
+ 
+-it("Escape in the empty composer shows Stop as Stopping, like a click", async () => {
++it("Escape on a working thread leaves it for a new thread without stopping it", async () => {
+   const history = threadWithHistory("stopping", 1);
    const runningRun = { ...history.runs[0]!, status: "running" as const, completedAt: null };
    const thread = { ...history, runs: [runningRun] };
-   using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+-  using _environment = installFakeEnvironment([thread], { acceptCommands: true });
 -  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
++  using _environment = installFakeEnvironment([thread], {
++    acceptCommands: true,
++    scratchWorkspaceRoot: "/workspace/scratch",
++  });
++  const openScratch = vi.fn(() => Effect.succeed({ projectId: PROJECT_ID }));
++  using _scratch = answerRpc(WS_METHODS.projectsEnsureScratch, openScratch);
 +  await using app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
    await expect.element(page.getByRole("button", { name: "Stop generation" })).toBeVisible();
  
    await userEvent.click(page.getByTestId("composer-editor"));
-@@ -641,6 +641,8 @@ it("Escape in the empty composer shows Stop as Stopping, like a click", async ()
-       expect.objectContaining({ type: expect.stringMatching(/^(thread\.stop|run\.interrupt)$/) }),
-     ),
-   );
-+  // Escape stops a working thread instead of leaving it.
-+  expect(app.router.history.location.pathname).toBe(`/${ENVIRONMENT_ID}/${thread.id}`);
-   // The accepted interrupt's events never arrive, so the run stays active, as it does while
-   // the provider is still stopping.
-   await expect
-@@ -648,6 +650,28 @@ it("Escape in the empty composer shows Stop as Stopping, like a click", async ()
-     .toBeDisabled();
- });
+   await userEvent.keyboard("{Escape}");
  
+-  await vi.waitFor(() =>
+-    expect(dispatchedCommands()).toContainEqual(
+-      expect.objectContaining({ type: expect.stringMatching(/^(thread\.stop|run\.interrupt)$/) }),
+-    ),
++  await vi.waitFor(() => expect(app.router.history.location.pathname).toMatch(/^\/draft\//));
++  expect(dispatchedCommands().map((command) => command.type)).not.toContainEqual(
++    expect.stringMatching(/^(thread\.stop|run\.interrupt)$/),
+   );
+-  // The accepted interrupt's events never arrive, so the run stays active, as it does while
+-  // the provider is still stopping.
+-  await expect
+-    .element(page.getByRole("button", { name: "Stopping" }), { timeout: 2_000 })
+-    .toBeDisabled();
++});
++
 +it("Escape on an idle thread leaves it for a new thread without a project", async () => {
 +  await page.viewport(1400, 900);
 +  const thread = threadWithHistory("leave-idle", 1);
@@ -44,16 +60,14 @@ index 895a1e6d..886b857f 100644
 +  expect(openScratch).toHaveBeenCalledTimes(1);
 +  await vi.waitFor(() => expect(currentRow()).toBe(null));
 +  expect(document.activeElement?.closest("[data-sidebar-row]") ?? null).toBe(null);
-+});
-+
+ });
+ 
  it("/side sends the draft's attachments and context, and keeps them when it does not start", async () => {
-   await page.viewport(1400, 900);
-   const thread = threadWithHistory("side-attachments", 1);
 diff --git a/apps/web/src/components/ChatView.tsx b/apps/web/src/components/ChatView.tsx
-index ac9e15d7..069d927e 100644
+index edebb101..66d5d80d 100644
 --- a/apps/web/src/components/ChatView.tsx
 +++ b/apps/web/src/components/ChatView.tsx
-@@ -265,6 +265,8 @@ import { ComposerContextPermissions } from "./ComposerContextPermissions";
+@@ -266,6 +266,8 @@ import { ComposerContextPermissions } from "./ComposerContextPermissions";
  import { makeWorkspaceFileDropHandlers } from "./chat/workspaceFileDrop";
  import { isEditableFocused } from "../lib/editableFocus";
  import { backgroundVoiceInput, hasPresentedActiveVoiceInput } from "../speech/voiceInputSession";
@@ -62,19 +76,26 @@ index ac9e15d7..069d927e 100644
  import { DEFAULT_RESOLVED_KEYBINDINGS, isMacPlatform } from "@t3tools/shared/keybindings";
  import { effectiveShortcutsForCommand, shortcutLabelForCommand } from "../keybindings";
  import { cn } from "~/lib/utils";
-@@ -3468,6 +3470,21 @@ export default function ChatView(props: ChatViewProps) {
+@@ -3425,6 +3427,8 @@ export default function ChatView(props: ChatViewProps) {
+         composerRef.current?.isCaretAtStart() === true &&
+         queuedRunsControlRef.current?.editLatest(event.repeat) === true,
+       "thread.stop": ({ event }) => {
++        // Escape leaves the thread instead (leaveOnEscape), even while it works.
++        if (event.key === "Escape") return false;
+         if (!canInterruptRunningThread) return false;
+         // Leave Escape to dictation while it runs.
+         if (
+@@ -3438,6 +3442,19 @@ export default function ChatView(props: ChatViewProps) {
          if (!event.repeat && composerRef.current?.requestStop() !== true) void onInterruptStable();
        },
      },
-+    // Escape on an idle thread opens a new thread without a project, as Chat: New Without Project.
++    // Escape opens a new thread without a project, as Chat: New Without Project.
 +    leaveOnEscape: (event) =>
 +      !embedded &&
 +      !poppedOut &&
 +      routeKind === "server" &&
 +      event.isTrusted &&
 +      !event.repeat &&
-+      phase !== "running" &&
-+      phase !== "connecting" &&
 +      !composerRef.current?.isVoiceInputActive() &&
 +      !hasPresentedActiveVoiceInput() &&
 +      !backgroundVoiceInput() &&
@@ -85,10 +106,10 @@ index ac9e15d7..069d927e 100644
        const scriptId = projectScriptIdFromCommand(command);
        if (!scriptId || !activeProject || !canOperateTerminal) return undefined;
 diff --git a/apps/web/src/components/chat/useChatShortcuts.ts b/apps/web/src/components/chat/useChatShortcuts.ts
-index 32266059..b31b1ec7 100644
+index e05ffe8d..7b233c5a 100644
 --- a/apps/web/src/components/chat/useChatShortcuts.ts
 +++ b/apps/web/src/components/chat/useChatShortcuts.ts
-@@ -154,6 +154,8 @@ interface ChatShortcutsInput {
+@@ -142,6 +142,8 @@ interface ChatShortcutsInput {
    readonly commands: ChatShortcutCommands;
    /** Handles commands not in `commands`, such as project scripts. */
    readonly fallback: (command: KeybindingCommand) => ChatShortcutHandler | undefined;
@@ -97,7 +118,7 @@ index 32266059..b31b1ec7 100644
  }
  
  /**
-@@ -333,7 +335,9 @@ export function useChatShortcuts(input: ChatShortcutsInput) {
+@@ -318,7 +320,9 @@ export function useChatShortcuts(input: ChatShortcutsInput) {
      if (!pendingStops.current.delete(event) || owner.querySelector(ESCAPE_LAYER_SELECTOR)) return;
      const run = input.commands["thread.stop"];
      const terminalFocusOwner = getTerminalFocusOwner(owner);

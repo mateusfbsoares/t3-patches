@@ -1,14 +1,15 @@
 # Escape Leaves Thread
 
-Press **Esc** in a thread that is not working, and T3 Code opens a new thread with **No project**, the same as **Chat: New Without Project** (Ctrl+N). No thread stays selected in the sidebar, so the thread list stays clean.
+Press **Esc** in a thread, working or not, and T3 Code opens a new thread with **No project**, the same as **Chat: New Without Project** (Ctrl+N). No thread stays selected in the sidebar, so the thread list stays clean.
 
-Esc still does what it did before whenever something else wants it:
+Esc never stops a working thread anymore, here or in side chats and pop-outs. Use the Stop button, or bind **Thread: Stop** to another key in **Settings → Keybindings**.
 
-- In a working thread it stops the agent, as before.
-- With text in the composer, while dictating, in a side chat, a thread pop-out or a new thread that has not been sent yet, it does nothing new.
-- Menus, dialogs, thread find, text selection, sidebar multi-selection and read aloud still take Esc first.
+Esc does not leave:
 
-It follows your **Thread: Stop** key and its conditions in **Settings → Keybindings**. Moving Stop to another key moves this too.
+- With text in the composer, while dictating, in a side chat, a thread pop-out or a new thread that has not been sent yet.
+- When menus, dialogs, thread find, text selection, sidebar multi-selection or read aloud take Esc first.
+
+It takes the Esc binding of **Thread: Stop** and its conditions, such as an empty composer.
 
 Run `./install.sh escape-leaves-thread` from the repository root, then [activate the frontend](../../../README.md#activate-once).
 
