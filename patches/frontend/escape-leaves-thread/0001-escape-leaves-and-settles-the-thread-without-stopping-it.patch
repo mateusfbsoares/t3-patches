@@ -1,13 +1,13 @@
 diff --git a/apps/web/src/components/ChatView.browser.test.tsx b/apps/web/src/components/ChatView.browser.test.tsx
-index 3954bc31..1c4b6c71 100644
+index 3954bc312c..639c6e4a4d 100644
 --- a/apps/web/src/components/ChatView.browser.test.tsx
 +++ b/apps/web/src/components/ChatView.browser.test.tsx
-@@ -639,27 +639,48 @@ it("Enter on an empty prompt resumes an interrupted thread", async () => {
+@@ -639,27 +639,53 @@ it("Enter on an empty prompt resumes an interrupted thread", async () => {
    );
  });
  
 -it("Escape in the empty composer shows Stop as Stopping, like a click", async () => {
-+it("Escape on a working thread leaves it for a new thread without stopping it", async () => {
++it("Escape leaves a working thread for a new one, neither stopping nor settling it", async () => {
    const history = threadWithHistory("stopping", 1);
    const runningRun = { ...history.runs[0]!, status: "running" as const, completedAt: null };
    const thread = { ...history, runs: [runningRun] };
@@ -25,22 +25,13 @@ index 3954bc31..1c4b6c71 100644
    await userEvent.click(page.getByTestId("composer-editor"));
    await userEvent.keyboard("{Escape}");
  
--  await vi.waitFor(() =>
--    expect(dispatchedCommands()).toContainEqual(
--      expect.objectContaining({ type: expect.stringMatching(/^(thread\.stop|run\.interrupt)$/) }),
--    ),
 +  await vi.waitFor(() => expect(app.router.history.location.pathname).toMatch(/^\/draft\//));
 +  expect(dispatchedCommands().map((command) => command.type)).not.toContainEqual(
-+    expect.stringMatching(/^(thread\.stop|run\.interrupt)$/),
-   );
--  // The accepted interrupt's events never arrive, so the run stays active, as it does while
--  // the provider is still stopping.
--  await expect
--    .element(page.getByRole("button", { name: "Stopping" }), { timeout: 2_000 })
--    .toBeDisabled();
++    expect.stringMatching(/^(thread\.stop|run\.interrupt|thread\.settle)$/),
++  );
 +});
 +
-+it("Escape on an idle thread leaves it for a new thread without a project", async () => {
++it("Escape settles an idle thread and leaves it for a new thread without a project", async () => {
 +  await page.viewport(1400, 900);
 +  const thread = threadWithHistory("leave-idle", 1);
 +  using _environment = installFakeEnvironment([thread], {
@@ -60,23 +51,44 @@ index 3954bc31..1c4b6c71 100644
 +  expect(openScratch).toHaveBeenCalledTimes(1);
 +  await vi.waitFor(() => expect(currentRow()).toBe(null));
 +  expect(document.activeElement?.closest("[data-sidebar-row]") ?? null).toBe(null);
+   await vi.waitFor(() =>
+     expect(dispatchedCommands()).toContainEqual(
+-      expect.objectContaining({ type: expect.stringMatching(/^(thread\.stop|run\.interrupt)$/) }),
++      expect.objectContaining({ type: "thread.settle", threadId: thread.id }),
+     ),
+   );
+-  // The accepted interrupt's events never arrive, so the run stays active, as it does while
+-  // the provider is still stopping.
+-  await expect
+-    .element(page.getByRole("button", { name: "Stopping" }), { timeout: 2_000 })
+-    .toBeDisabled();
  });
  
  it("/side sends the draft's attachments and context, and keeps them when it does not start", async () => {
 diff --git a/apps/web/src/components/ChatView.tsx b/apps/web/src/components/ChatView.tsx
-index edebb101..66d5d80d 100644
+index edebb10124..91152f4ad3 100644
 --- a/apps/web/src/components/ChatView.tsx
 +++ b/apps/web/src/components/ChatView.tsx
-@@ -266,6 +266,8 @@ import { ComposerContextPermissions } from "./ComposerContextPermissions";
+@@ -266,6 +266,10 @@ import { ComposerContextPermissions } from "./ComposerContextPermissions";
  import { makeWorkspaceFileDropHandlers } from "./chat/workspaceFileDrop";
  import { isEditableFocused } from "../lib/editableFocus";
  import { backgroundVoiceInput, hasPresentedActiveVoiceInput } from "../speech/voiceInputSession";
 +import { runMainWindowCommand } from "../shortcuts/dispatcher";
 +import { useThreadSelectionStore } from "../threadSelectionStore";
++import { useThreadActions } from "../hooks/useThreadActions";
++import { threadTriagePermitted } from "../state/use-orchestration-command";
  import { DEFAULT_RESOLVED_KEYBINDINGS, isMacPlatform } from "@t3tools/shared/keybindings";
  import { effectiveShortcutsForCommand, shortcutLabelForCommand } from "../keybindings";
  import { cn } from "~/lib/utils";
-@@ -3425,6 +3427,8 @@ export default function ChatView(props: ChatViewProps) {
+@@ -1258,6 +1262,7 @@ export default function ChatView(props: ChatViewProps) {
+   })();
+   const activeThreadRef = useActiveThreadRef(activeThread);
+   const activeThreadKey = activeThreadRef ? scopedThreadKey(activeThreadRef) : null;
++  const { settleThread } = useThreadActions();
+   const activeEnvironmentServerBrowser = useEnvironmentSupportsServerBrowser(
+     activeThreadRef?.environmentId ?? null,
+   );
+@@ -3425,6 +3430,8 @@ export default function ChatView(props: ChatViewProps) {
          composerRef.current?.isCaretAtStart() === true &&
          queuedRunsControlRef.current?.editLatest(event.repeat) === true,
        "thread.stop": ({ event }) => {
@@ -85,35 +97,60 @@ index edebb101..66d5d80d 100644
          if (!canInterruptRunningThread) return false;
          // Leave Escape to dictation while it runs.
          if (
-@@ -3438,6 +3442,19 @@ export default function ChatView(props: ChatViewProps) {
+@@ -3438,6 +3445,44 @@ export default function ChatView(props: ChatViewProps) {
          if (!event.repeat && composerRef.current?.requestStop() !== true) void onInterruptStable();
        },
      },
-+    // Escape opens a new thread without a project, as Chat: New Without Project.
-+    leaveOnEscape: (event) =>
-+      !embedded &&
-+      !poppedOut &&
-+      routeKind === "server" &&
-+      event.isTrusted &&
-+      !event.repeat &&
-+      !composerRef.current?.isVoiceInputActive() &&
-+      !hasPresentedActiveVoiceInput() &&
-+      !backgroundVoiceInput() &&
-+      // Escape clears a sidebar thread selection first.
-+      useThreadSelectionStore.getState().selectedThreadKeys.size === 0 &&
-+      runMainWindowCommand("chat.newWithoutProject", event),
++    // Escape opens a new thread without a project, as Chat: New Without Project, then settles the
++    // thread it left. The server refuses to settle a running thread, so a working one stays active.
++    leaveOnEscape: (event) => {
++      const left = activeThreadRef;
++      if (
++        embedded ||
++        poppedOut ||
++        routeKind !== "server" ||
++        !left ||
++        !event.isTrusted ||
++        event.repeat ||
++        composerRef.current?.isVoiceInputActive() ||
++        hasPresentedActiveVoiceInput() ||
++        backgroundVoiceInput() ||
++        // Escape clears a sidebar thread selection first.
++        useThreadSelectionStore.getState().selectedThreadKeys.size > 0 ||
++        !runMainWindowCommand("chat.newWithoutProject", event)
++      )
++        return false;
++      if (
++        threadTriagePermitted(left.environmentId) &&
++        activeThreadShell?.settledOverride !== "settled" &&
++        !isWorking &&
++        phase !== "connecting"
++      ) {
++        void settleThread(left).then((result) => {
++          if (result._tag !== "Failure" || isAtomCommandInterrupted(result)) return;
++          toastManager.add({
++            type: "error",
++            title: gt`Failed to settle thread`,
++            description:
++              thrownErrorMessage(squashAtomCommandFailure(result), messages) ??
++              gt`An error occurred.`,
++          });
++        });
++      }
++      return true;
++    },
      fallback: (command) => {
        const scriptId = projectScriptIdFromCommand(command);
        if (!scriptId || !activeProject || !canOperateTerminal) return undefined;
 diff --git a/apps/web/src/components/chat/useChatShortcuts.ts b/apps/web/src/components/chat/useChatShortcuts.ts
-index e05ffe8d..7b233c5a 100644
+index e05ffe8db9..219178aff7 100644
 --- a/apps/web/src/components/chat/useChatShortcuts.ts
 +++ b/apps/web/src/components/chat/useChatShortcuts.ts
 @@ -142,6 +142,8 @@ interface ChatShortcutsInput {
    readonly commands: ChatShortcutCommands;
    /** Handles commands not in `commands`, such as project scripts. */
    readonly fallback: (command: KeybindingCommand) => ChatShortcutHandler | undefined;
-+  /** Takes an Escape that would stop the thread when there is nothing to stop. */
++  /** Takes the Escape that Thread: Stop declines; ChatView declines every Escape. */
 +  readonly leaveOnEscape?: (event: KeyboardEvent) => boolean;
  }
  
