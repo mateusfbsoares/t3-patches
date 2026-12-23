@@ -1,23 +1,35 @@
 diff --git a/apps/web/src/components/ChatView.browser.test.tsx b/apps/web/src/components/ChatView.browser.test.tsx
-index d7e4309c3b..3954bc312c 100644
+index d7e4309c3b..8d9556c6d0 100644
 --- a/apps/web/src/components/ChatView.browser.test.tsx
 +++ b/apps/web/src/components/ChatView.browser.test.tsx
-@@ -146,7 +146,13 @@ vi.mock(import("~/lib/imageCompression"), async (original) => {
+@@ -146,11 +146,24 @@ vi.mock(import("~/lib/imageCompression"), async (original) => {
    };
  });
  
 -import { stripUiContextFromPrompt, uiContextTracker } from "~/lib/uiContextTracker";
 +import {
 +  stripUiContextFromPrompt,
-+  UI_CONTEXT_WRITER_URL,
 +  uiContextTracker,
++  uiContextWriter,
 +} from "~/lib/uiContextTracker";
-+
-+const fetchBeforeWriter = globalThis.fetch.bind(globalThis);
  
  // Official tests check exact messages and attachments, so typing in them records no UI context.
++// Patch checks record context, so they answer the local writer here instead of reaching it.
++let uiContextWrites: string[] = [];
  beforeEach(({ task }) => {
-@@ -201,25 +207,34 @@ it.each(["start", "peekFormattedContext"] as const)("patch gate survives %s fail
+-  if (task.name.startsWith("patch gate")) return;
++  if (task.name.startsWith("patch gate")) {
++    uiContextWrites = [];
++    const writer = vi.spyOn(uiContextWriter, "send").mockImplementation(async (body) => {
++      uiContextWrites.push(body);
++      return new Response(null, { status: 204 });
++    });
++    return () => writer.mockRestore();
++  }
+   const recording = vi.spyOn(uiContextTracker, "peekFormattedContext").mockReturnValue(null);
+   return () => recording.mockRestore();
+ });
+@@ -201,10 +214,9 @@ it.each(["start", "peekFormattedContext"] as const)("patch gate survives %s fail
    expect(incident).not.toContain("private diagnostic sentinel");
  });
  
@@ -29,15 +41,8 @@ index d7e4309c3b..3954bc312c 100644
 -  using _uploads = acceptAttachmentUploads();
    await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
    await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
-+  using writer = vi
-+    .spyOn(globalThis, "fetch")
-+    .mockImplementation(async (input, init) =>
-+      String(input) === UI_CONTEXT_WRITER_URL
-+        ? new Response(null, { status: 204 })
-+        : fetchBeforeWriter(input, init),
-+    );
    const editor = page.getByTestId("composer-editor");
-   await userEvent.click(editor);
+@@ -212,14 +224,17 @@ it("patch gate sends UI context as an attachment, not prompt text", async () =>
    await userEvent.keyboard("abc{Enter}");
    await vi.waitFor(() =>
      expect(dispatchedCommands()).toContainEqual(
@@ -52,8 +57,8 @@ index d7e4309c3b..3954bc312c 100644
 -  await expect.element(page.getByText("UI context")).toBeVisible();
 +  const dispatched = dispatchedCommands().find((command) => command.type === "message.dispatch");
 +  expect(JSON.stringify(dispatched)).not.toContain("t3-ui-context");
-+  const call = writer.mock.calls.find(([input]) => String(input) === UI_CONTEXT_WRITER_URL);
-+  expect(JSON.parse(String(call?.[1]?.body))).toMatchObject({
++  expect(uiContextWrites).toHaveLength(1);
++  expect(JSON.parse(uiContextWrites[0] ?? "")).toMatchObject({
 +    threadId: thread.id,
 +    prompt: "abc",
 +    context: expect.stringContaining("<t3_ui_context>"),
@@ -168,7 +173,7 @@ index 1f46307703..459367bad2 100644
      const combined = `Move this button here\n\n${block}`;
      const stripped = stripUiContextFromPrompt(combined);
 diff --git a/apps/web/src/lib/uiContextTracker.ts b/apps/web/src/lib/uiContextTracker.ts
-index 046e433da1..1fc8c71e71 100644
+index 046e433da1..0f7b20f9ae 100644
 --- a/apps/web/src/lib/uiContextTracker.ts
 +++ b/apps/web/src/lib/uiContextTracker.ts
 @@ -1,13 +1,12 @@
@@ -188,7 +193,7 @@ index 046e433da1..1fc8c71e71 100644
   */
  
  export const T3_UI_CONTEXT_TAG = "t3_ui_context";
-@@ -628,29 +627,45 @@ export function isUiContextFile(file: { readonly name: string; readonly source?:
+@@ -628,29 +627,50 @@ export function isUiContextFile(file: { readonly name: string; readonly source?:
    );
  }
  
@@ -232,6 +237,17 @@ index 046e433da1..1fc8c71e71 100644
    };
  }
  
++export const uiContextWriter = {
++  send: (body: string) =>
++    fetch(UI_CONTEXT_WRITER_URL, {
++      method: "POST",
++      headers: { "Content-Type": "application/json" },
++      body,
++      keepalive: true,
++      signal: AbortSignal.timeout(UI_CONTEXT_WRITER_WAIT_MS),
++    }),
++};
++
 +/** Fire and forget: without the service the context is dropped and the send goes on. */
 +export function publishUiContext(input: {
 +  readonly threadId: string;
@@ -240,13 +256,7 @@ index 046e433da1..1fc8c71e71 100644
 +}): void {
 +  const record = uiContextRecordForPrompt({ ...input, sentAt: new Date().toISOString() });
 +  if (!record) return;
-+  void fetch(UI_CONTEXT_WRITER_URL, {
-+    method: "POST",
-+    headers: { "Content-Type": "application/json" },
-+    body: JSON.stringify(record),
-+    keepalive: true,
-+    signal: AbortSignal.timeout(UI_CONTEXT_WRITER_WAIT_MS),
-+  }).catch(() => undefined);
++  void uiContextWriter.send(JSON.stringify(record)).catch(() => undefined);
 +}
 +
  function isComposerTypingKeydown(event: KeyboardEvent): boolean {
