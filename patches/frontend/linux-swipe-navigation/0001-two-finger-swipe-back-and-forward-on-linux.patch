@@ -1,5 +1,5 @@
 diff --git a/apps/web/src/components/HistorySwipeNavigation.browser.test.tsx b/apps/web/src/components/HistorySwipeNavigation.browser.test.tsx
-index 96d6a93dd6..d020c34afa 100644
+index 96d6a93dd6..c02f425c12 100644
 --- a/apps/web/src/components/HistorySwipeNavigation.browser.test.tsx
 +++ b/apps/web/src/components/HistorySwipeNavigation.browser.test.tsx
 @@ -1,6 +1,6 @@
@@ -10,7 +10,7 @@ index 96d6a93dd6..d020c34afa 100644
  import { HistorySwipeNavigation } from "./HistorySwipeNavigation";
  
  const navigateHistory = vi.hoisted(() => vi.fn());
-@@ -199,4 +199,110 @@ describe("HistorySwipeNavigation", () => {
+@@ -199,4 +199,117 @@ describe("HistorySwipeNavigation", () => {
  
      expect(navigateHistory).toHaveBeenCalledTimes(navigates ? 1 : 0);
    });
@@ -61,10 +61,17 @@ index 96d6a93dd6..d020c34afa 100644
 +    // Fingers resting on the touchpad send nothing; the swipe waits for them to lift.
 +    vi.advanceTimersByTime(1000);
 +    expect(navigateHistory).not.toHaveBeenCalled();
-+    scrollEnd();
++    await act(() => scrollEnd());
 +    expect(navigateHistory).toHaveBeenCalledTimes(navigates ? 1 : 0);
 +    if (navigates) {
 +      expect(navigateHistory).toHaveBeenCalledWith(deltas[0]! < 0 ? "back" : "forward");
++
++      await act(() => {
++        target.dispatchEvent(new WheelEvent("wheel", { deltaX: deltas[0]!, bubbles: true }));
++      });
++      const indicator = screen.container.querySelector<HTMLElement>('div[aria-hidden="true"] > div');
++      expect(indicator?.style.opacity).toBe("0");
++      expect(navigateHistory).toHaveBeenCalledTimes(1);
 +    }
 +  });
 +
@@ -122,7 +129,7 @@ index 96d6a93dd6..d020c34afa 100644
 +  });
  });
 diff --git a/apps/web/src/components/HistorySwipeNavigation.tsx b/apps/web/src/components/HistorySwipeNavigation.tsx
-index 9ed7888b5c..ec0b4b4ef3 100644
+index 9ed7888b5c..2b297d9572 100644
 --- a/apps/web/src/components/HistorySwipeNavigation.tsx
 +++ b/apps/web/src/components/HistorySwipeNavigation.tsx
 @@ -5,6 +5,8 @@ import { cn, isMacPlatform } from "../lib/utils";
@@ -134,13 +141,15 @@ index 9ed7888b5c..ec0b4b4ef3 100644
  // Movement needed before the gesture picks an axis; first events are often diagonal.
  const SWIPE_AXIS_LOCK_DISTANCE = 8;
  // Vertical scrolls drift sideways, so a swipe's horizontal travel must clearly dominate once
-@@ -13,13 +15,15 @@ const SWIPE_HORIZONTAL_DOMINANCE = 2;
+@@ -13,13 +15,17 @@ const SWIPE_HORIZONTAL_DOMINANCE = 2;
  const SWIPE_DOMINANCE_DISTANCE = 30;
  const MOMENTUM_SAMPLE_SIZE = 5;
  const WHEEL_NOTCH_DELTA = 120;
 +// Only lifting the fingers (the desktop's scroll end) navigates. In case that end never
 +// arrives, a long silence cancels the swipe instead.
 +const LINUX_SWIPE_ABANDON_DELAY_MS = 1500;
++// Some Linux wheel events arrive after the desktop has already reported the scroll end.
++const LINUX_MOMENTUM_IDLE_DELAY_MS = 160;
  
  type SwipeBounds = { left: number; top: number; width: number; height: number };
  type SwipeGesture =
@@ -151,7 +160,7 @@ index 9ed7888b5c..ec0b4b4ef3 100644
        sumX: number;
        sumY: number;
        notchesOnly: boolean;
-@@ -32,7 +36,6 @@ type SwipeGesture =
+@@ -32,15 +38,14 @@ type SwipeGesture =
        deltas: number[];
        travelX: number;
        travelY: number;
@@ -159,7 +168,9 @@ index 9ed7888b5c..ec0b4b4ef3 100644
        bounds: SwipeBounds;
      }
    // Not a swipe, or one already decided: the rest of its events are ignored.
-@@ -40,7 +43,6 @@ type SwipeGesture =
+-  | { kind: "ignored" };
++  | { kind: "ignored" }
++  | { kind: "momentum" };
  type SwipeIndicatorState = {
    direction: HistoryDirection;
    progress: number;
@@ -167,7 +178,7 @@ index 9ed7888b5c..ec0b4b4ef3 100644
    bounds: SwipeBounds;
    tracking: boolean;
  };
-@@ -117,7 +119,6 @@ function lockSwipeAxis(
+@@ -117,7 +122,6 @@ function lockSwipeAxis(
      deltas: [],
      travelX: Math.abs(sumX),
      travelY: Math.abs(sumY),
@@ -175,7 +186,7 @@ index 9ed7888b5c..ec0b4b4ef3 100644
      bounds: readMainContentBounds(),
    };
  }
-@@ -139,23 +140,32 @@ export function isMomentumTail(deltas: readonly number[]): boolean {
+@@ -139,23 +143,32 @@ export function isMomentumTail(deltas: readonly number[]): boolean {
  
  /**
   * Two-finger horizontal trackpad swipes go back and forward, like a browser.
@@ -211,7 +222,7 @@ index 9ed7888b5c..ec0b4b4ef3 100644
        ) {
          navigateHistory(gesture.direction);
        }
-@@ -164,13 +174,18 @@ export function HistorySwipeNavigation() {
+@@ -164,13 +177,31 @@ export function HistorySwipeNavigation() {
      };
      // Chromium brackets each trackpad scroll, momentum included, with these.
      const unsubscribeScrollBegin = window.desktopBridge?.onTrackpadScrollBegin(() => {
@@ -220,19 +231,33 @@ index 9ed7888b5c..ec0b4b4ef3 100644
 +      if (linux || gesture?.kind === "ignored") resetSwipe();
      });
      const unsubscribeScrollEnd = window.desktopBridge?.onTrackpadScrollEnd(() => {
-       if (gesture?.kind === "tracking") release();
+-      if (gesture?.kind === "tracking") release();
 -      gesture = null;
-+      resetSwipe();
++      if (gesture?.kind !== "tracking") {
++        if (gesture?.kind !== "momentum") resetSwipe();
++        return;
++      }
++      release();
++      if (linux) {
++        gesture = { kind: "momentum" };
++        clearTimeout(abandonTimer);
++        abandonTimer = setTimeout(resetSwipe, LINUX_MOMENTUM_IDLE_DELAY_MS);
++      } else {
++        resetSwipe();
++      }
      });
      const onWheel = (event: WheelEvent) => {
 +      if (linux) {
 +        clearTimeout(abandonTimer);
-+        abandonTimer = setTimeout(resetSwipe, LINUX_SWIPE_ABANDON_DELAY_MS);
++        const idleDelay =
++          gesture?.kind === "momentum" ? LINUX_MOMENTUM_IDLE_DELAY_MS : LINUX_SWIPE_ABANDON_DELAY_MS;
++        abandonTimer = setTimeout(resetSwipe, idleDelay);
 +      }
++      if (gesture?.kind === "momentum") return;
        if (event.shiftKey) {
          if (gesture?.kind === "tracking") hideIndicator();
          gesture = { kind: "ignored" };
-@@ -183,7 +198,6 @@ export function HistorySwipeNavigation() {
+@@ -183,7 +214,6 @@ export function HistorySwipeNavigation() {
              : {
                  kind: "pending",
                  path: event.composedPath(),
@@ -240,7 +265,7 @@ index 9ed7888b5c..ec0b4b4ef3 100644
                  sumX: 0,
                  sumY: 0,
                  notchesOnly: true,
-@@ -200,28 +214,33 @@ export function HistorySwipeNavigation() {
+@@ -200,28 +230,33 @@ export function HistorySwipeNavigation() {
          if (gesture.kind === "ignored") return;
        } else {
          const delta = gesture.direction === "back" ? -event.deltaX : event.deltaX;
@@ -279,7 +304,7 @@ index 9ed7888b5c..ec0b4b4ef3 100644
        unsubscribeScrollBegin?.();
        unsubscribeScrollEnd?.();
        window.removeEventListener("wheel", onWheel, { capture: true });
-@@ -231,11 +250,15 @@ export function HistorySwipeNavigation() {
+@@ -231,11 +266,15 @@ export function HistorySwipeNavigation() {
    return swipe === null ? null : <SwipeIndicator {...swipe} />;
  }
  
@@ -298,7 +323,7 @@ index 9ed7888b5c..ec0b4b4ef3 100644
    return (
      <div
        aria-hidden="true"
-@@ -244,21 +267,24 @@ function SwipeIndicator({ direction, progress, y, bounds, tracking }: SwipeIndic
+@@ -244,21 +283,24 @@ function SwipeIndicator({ direction, progress, y, bounds, tracking }: SwipeIndic
      >
        <div
          className={cn(
