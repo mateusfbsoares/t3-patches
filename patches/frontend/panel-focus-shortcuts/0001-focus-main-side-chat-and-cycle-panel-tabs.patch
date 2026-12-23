@@ -1,8 +1,8 @@
 diff --git a/apps/server/src/keybindings.test.ts b/apps/server/src/keybindings.test.ts
-index 2b7e190fda..5261eb0fce 100644
+index 2b7e190fda..258994227c 100644
 --- a/apps/server/src/keybindings.test.ts
 +++ b/apps/server/src/keybindings.test.ts
-@@ -268,10 +268,14 @@ it.layer(NodeServices.layer)("keybindings", (it) => {
+@@ -268,10 +268,18 @@ it.layer(NodeServices.layer)("keybindings", (it) => {
        yield* keybindings.syncDefaultKeybindingsOnStartup;
        const persisted = yield* readKeybindingsConfig(keybindingsConfigPath);
        assert.deepEqual(
@@ -11,11 +11,15 @@ index 2b7e190fda..5261eb0fce 100644
          [
 -          { key: "ctrl+tab", command: "thread.next", when: "isDesktop" },
 -          { key: "ctrl+shift+tab", command: "thread.previous", when: "isDesktop" },
-+          { key: "ctrl+tab", command: "thread.next", when: "isDesktop && threadSidebarOpen" },
++          {
++            key: "ctrl+tab",
++            command: "thread.next",
++            when: "isDesktop && threadSidebarOpen && !rightPanelFocus",
++          },
 +          {
 +            key: "ctrl+shift+tab",
 +            command: "thread.previous",
-+            when: "isDesktop && threadSidebarOpen",
++            when: "isDesktop && threadSidebarOpen && !rightPanelFocus",
 +          },
          ],
        );
@@ -51,12 +55,15 @@ index efa637318e..ccd3dd175f 100644
        },
 diff --git a/apps/web/src/components/chat/panelFocusShortcuts.browser.test.tsx b/apps/web/src/components/chat/panelFocusShortcuts.browser.test.tsx
 new file mode 100644
-index 0000000000..312dc7e926
+index 0000000000..9ae7fabc82
 --- /dev/null
 +++ b/apps/web/src/components/chat/panelFocusShortcuts.browser.test.tsx
-@@ -0,0 +1,153 @@
+@@ -0,0 +1,155 @@
 +import { ThreadId } from "@t3tools/contracts";
-+import { compileResolvedKeybindingsConfig, DEFAULT_KEYBINDINGS } from "@t3tools/shared/keybindings";
++import {
++  compileResolvedKeybindingsConfig,
++  mergeWithDefaultKeybindings,
++} from "@t3tools/shared/keybindings";
 +import { useState } from "react";
 +import { page, userEvent } from "vite-plus/test/browser";
 +import { expect, it } from "vite-plus/test";
@@ -64,16 +71,15 @@ index 0000000000..312dc7e926
 +import { render } from "../../../test/render";
 +import { useChatShortcuts, type ChatShortcutCommands } from "./useChatShortcuts";
 +
-+const keybindings = compileResolvedKeybindingsConfig(
-+  DEFAULT_KEYBINDINGS.filter(
-+    (rule) =>
-+      rule.command === "chat.focusMain" ||
-+      rule.command === "rightPanel.focus" ||
-+      rule.command === "rightPanel.nextTab" ||
-+      rule.command === "rightPanel.previousTab" ||
-+      rule.command === "thread.next" ||
-+      rule.command === "thread.previous",
-+  ),
++// The official server sends every saved rule, its own Ctrl+Tab thread rules included, because the
++// patched defaults differ from its own. They come after the defaults they override.
++const keybindings = mergeWithDefaultKeybindings(
++  compileResolvedKeybindingsConfig([
++    { key: "mod+shift+[", command: "thread.previous" },
++    { key: "mod+shift+]", command: "thread.next" },
++    { key: "ctrl+tab", command: "thread.next", when: "isDesktop" },
++    { key: "ctrl+shift+tab", command: "thread.previous", when: "isDesktop" },
++  ]),
 +);
 +
 +function Harness(props: {
@@ -401,20 +407,24 @@ index 1b5636653f..5fa2844950 100644
    "pullRequest.copyNumber",
    "diff.toggle",
 diff --git a/packages/shared/src/keybindings.ts b/packages/shared/src/keybindings.ts
-index 093c9ea23a..30ca33ed34 100644
+index 093c9ea23a..7abfdf21e9 100644
 --- a/packages/shared/src/keybindings.ts
 +++ b/packages/shared/src/keybindings.ts
-@@ -163,8 +163,20 @@ export const DEFAULT_KEYBINDINGS: ReadonlyArray<KeybindingRule> = [
+@@ -163,8 +163,24 @@ export const DEFAULT_KEYBINDINGS: ReadonlyArray<KeybindingRule> = [
    { key: "mod+shift+]", command: "thread.next" },
    { key: "cmd+shift+[", command: "terminal.previous", when: "terminalFocus && isMac" },
    { key: "cmd+shift+]", command: "terminal.next", when: "terminalFocus && isMac" },
 -  { key: "ctrl+tab", command: "thread.next", when: "isDesktop" },
 -  { key: "ctrl+shift+tab", command: "thread.previous", when: "isDesktop" },
-+  { key: "ctrl+tab", command: "thread.next", when: "isDesktop && threadSidebarOpen" },
++  {
++    key: "ctrl+tab",
++    command: "thread.next",
++    when: "isDesktop && threadSidebarOpen && !rightPanelFocus",
++  },
 +  {
 +    key: "ctrl+shift+tab",
 +    command: "thread.previous",
-+    when: "isDesktop && threadSidebarOpen",
++    when: "isDesktop && threadSidebarOpen && !rightPanelFocus",
 +  },
 +  { key: "mod+shift+h", command: "chat.focusMain" },
 +  { key: "mod+shift+l", command: "rightPanel.focus" },
@@ -427,3 +437,42 @@ index 093c9ea23a..30ca33ed34 100644
    { key: "mod+shift+c", command: "thread.copyReference", when: "!terminalFocus" },
    { key: "mod+shift+s", command: "thread.settle", when: "!terminalFocus" },
    { key: "mod+shift+p", command: "thread.pin", when: "!terminalFocus" },
+@@ -432,6 +448,29 @@ export function compileResolvedKeybindingsConfig(
+ 
+ export const DEFAULT_RESOLVED_KEYBINDINGS = compileResolvedKeybindingsConfig(DEFAULT_KEYBINDINGS);
+ 
++/**
++ * The official Ctrl+Tab thread rules, which the defaults above narrow. The official server sends
++ * them back with the saved keybindings whenever the app's defaults differ from its own, and they
++ * would outrank the right panel's Ctrl+Tab, so each copy is swapped for the narrowed default.
++ */
++const OFFICIAL_CTRL_TAB_THREAD_RULES = compileResolvedKeybindingsConfig([
++  { key: "ctrl+tab", command: "thread.next", when: "isDesktop" },
++  { key: "ctrl+shift+tab", command: "thread.previous", when: "isDesktop" },
++]);
++
++function narrowOfficialCtrlTabRule(binding: ResolvedKeybindingRule): ResolvedKeybindingRule {
++  if (!OFFICIAL_CTRL_TAB_THREAD_RULES.some((rule) => sameResolvedKeybindingRule(rule, binding)))
++    return binding;
++  return (
++    DEFAULT_RESOLVED_KEYBINDINGS.find(
++      (rule) =>
++        rule.command === binding.command &&
++        rule.shortcut.key === binding.shortcut.key &&
++        rule.shortcut.shiftKey === binding.shortcut.shiftKey,
++    ) ?? binding
++  );
++}
++
+ /** Compiled defaults digest gating overrides-only wire keybindings; mismatches fall back to full rules. */
+ export const KEYBINDINGS_DEFAULTS_DIGEST = canonicalJsonDigest({
+   maxCount: MAX_KEYBINDINGS_COUNT,
+@@ -587,7 +626,7 @@ export function mergeWithDefaultKeybindings(
+   const retainedDefaults = DEFAULT_RESOLVED_KEYBINDINGS.filter(
+     (binding) => !overriddenCommands.has(binding.command),
+   );
+-  const merged = [...retainedDefaults, ...custom];
++  const merged = [...retainedDefaults, ...custom.map(narrowOfficialCtrlTabRule)];
+ 
+   if (merged.length <= MAX_KEYBINDINGS_COUNT) {
+     return merged;
