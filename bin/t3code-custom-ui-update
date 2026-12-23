@@ -128,13 +128,13 @@ for p in "${PATCHES[@]}"; do
   else
     patched=partial
     feature=${p%%/*}
-    if [[ -n $(git -C "$ROOT" status --porcelain -- "patches/frontend/$p") ]]; then
-      # Uncommitted: an agent is still writing this patch, and its own rebuild tells it.
-      log "Skipped $p, which is still being edited (uncommitted)."
+    if [[ -n $(git -C "$ROOT" status --porcelain -- patches/frontend) ]]; then
+      # Uncommitted patch work in progress: an agent is still editing and its own rebuild tells it.
+      log "Skipped $p while uncommitted patch edits are in progress."
     elif [[ -n $previous_tag && $previous_tag != "$tag" ]]; then
       announce "patch-skipped:$tag:$p:$patch_hash" patch-skipped "T3 Code updated: “$feature” is off for now" "The update to $version changed code that this patch edits, so it was left out. Your other patches still work. To get it back, ask the 🩹 T3 Patches thread to update it, or to remove it if T3 Code now does the same."
     else
-      announce "patch-skipped:$tag:$p:$patch_hash" patch-skipped "“$feature” is off: it clashes with another patch" "The last change to it no longer fits with the other patches, so this rebuild left it out. Your other patches still work. Ask the 🩹 T3 Patches thread to fix “$feature”."
+      announce "patch-skipped:$tag:$p:$patch_hash" patch-skipped "“$feature” is off: it clashes with another patch" "A recent patch change made it clash with another patch, so this rebuild left it out. Your other patches still work. Ask the 🩹 T3 Patches thread to fix “$feature”."
     fi
   fi
 done
