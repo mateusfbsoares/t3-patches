@@ -12,6 +12,7 @@ Unofficial patches for the T3 Code desktop app. This project is independent of T
 | [Dictation Cites Selection](patches/frontend/dictation-cites-selection) | Select text in a reply and press the dictation shortcut. Its citation comment opens and records what you say. |
 | [Dictation Recovery](patches/frontend/dictation-recovery) | Continue a dictation after closing, reloading or crashing mid-recording: the text comes back and recording resumes by itself, or only when you ask. |
 | [Enter Finishes Dictation](patches/frontend/enter-finishes-dictation) | Press Enter while dictating to write the text without sending. Ctrl+Enter sends it, and Ctrl+Shift+Enter queues it. |
+| [Escape Leaves Thread](patches/frontend/escape-leaves-thread) | Press Esc in a thread that is not working to leave it for a new thread with No project. In a working thread Esc still stops the agent. |
 | [Exact Scroll Position](patches/frontend/exact-scroll-position) | Reopens threads exactly where you left them after a reload or restart, and stops replaying a quote when you come back to its thread. |
 | [Last Turn Button](patches/frontend/last-turn-button) | The up arrow above the minimap pins your latest prompt, then steps back one prompt per click. Requires Anchor Prompt on Reply. |
 | [Model Picker Motions](patches/frontend/model-picker-motions) | Move through the model picker's list (Favorites or the chosen provider) with Ctrl+Shift+J and Ctrl+Shift+K while typing in its search box, then pick with Enter. |

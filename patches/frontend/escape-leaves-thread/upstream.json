@@ -1,0 +1,21 @@
+{
+  "title": "Escape Leaves Thread",
+  "ends": "An official nightly makes Escape on an idle thread open a new thread, or changes how Escape stops a thread. Then review or remove the patch, its catalog rows and any fork branch.",
+  "link": "https://github.com/mateusfbsoares/t3-patches/tree/main/patches/frontend/escape-leaves-thread",
+  "watch": [
+    {
+      "label": "Escape stop handling in chat shortcuts",
+      "file": "apps/web/src/components/chat/useChatShortcuts.ts",
+      "from": "  const handleEscape = useEffectEvent(",
+      "to": "\n  });",
+      "fingerprint": "df25c2c7848eafc6"
+    },
+    {
+      "label": "default Escape binding",
+      "file": "packages/shared/src/keybindings.ts",
+      "lines": "key: \"escape\"",
+      "fingerprint": "a1206ce371408824"
+    }
+  ],
+  "reviewed": "v0.1.18-nightly.20261223.6683"
+}
