@@ -1,6 +1,6 @@
 {
   "title": "Side Chat Return",
-  "ends": "An official nightly returns focus to the side chat when you come back to its thread. Then remove the patch, its catalog rows and the fork branch.",
+  "ends": "An official nightly also returns focus to the side chat after a restart. Then remove the patch, its catalog rows and the fork branch.",
   "link": "https://github.com/pingdotgg/t3code/issues/63465",
   "watch": [
     {
@@ -8,8 +8,8 @@
       "file": "apps/web/src/lib/terminalFocus.ts",
       "from": "export function restoreFocusOnThreadEnter(",
       "to": "\n}",
-      "fingerprint": "16ad5e8665712f20"
+      "fingerprint": "a60dcb5f286390e1"
     }
   ],
-  "reviewed": "v0.1.18-nightly.20261221.6574"
+  "reviewed": "v0.1.18-nightly.20261223.6670"
 }

@@ -8,7 +8,7 @@
       "file": "apps/web/src/components/sidebar/SidebarListMarkers.tsx",
       "from": "export function SidebarSectionHeader(",
       "to": "\n}\n",
-      "fingerprint": "d8a60dcf850ff3be"
+      "fingerprint": "36408dc5e6582239"
     },
     {
       "label": "where the sections are listed",
@@ -17,5 +17,5 @@
       "fingerprint": "0d34ac275b997ed2"
     }
   ],
-  "reviewed": "v0.1.18-nightly.20261221.6574"
+  "reviewed": "v0.1.18-nightly.20261223.6670"
 }

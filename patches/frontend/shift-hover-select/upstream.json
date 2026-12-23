@@ -6,8 +6,8 @@
     {
       "label": "selection handling",
       "file": "apps/web/src/lib/selectionActions.ts",
-      "fingerprint": "8179981167eb9d0c"
+      "fingerprint": "2877737a22c2b9cb"
     }
   ],
-  "reviewed": "v0.1.18-nightly.20261221.6574"
+  "reviewed": "v0.1.18-nightly.20261223.6670"
 }
