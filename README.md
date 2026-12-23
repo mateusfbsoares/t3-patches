@@ -21,6 +21,7 @@ Unofficial patches for the T3 Code desktop app. This project is independent of T
 | [Selection Actions in Header](patches/frontend/selection-actions-in-header) | Selecting text no longer opens a toolbar over it. Cite, Ask in side chat and Read from here appear beside the thread title. |
 | [Settle Only Key](patches/frontend/settle-only-key) | The settle key never un-settles. On a settled thread it opens an active one. |
 | [Shift Hover Select](patches/frontend/shift-hover-select) | Highlight text by moving the mouse with Shift held, without clicking. |
+| [Shift to Cite](patches/frontend/shift-to-cite) | Start citing immediately when releasing Shift after Shift Hover Select or Shift Tap Select, or cite in a side chat if Ctrl is held or tapped together (even delayed). |
 | [Side Chat Focus](patches/frontend/side-chat-focus) | Show with a line whether the main thread or the side chat gets your shortcuts. |
 | [Side Chats in Pop-outs](patches/frontend/side-chat-popouts) | Start and use side chats in a thread's pop-out window instead of only in the main window. |
 | [Side Chat Return](patches/frontend/side-chat-return) | Come back to a thread with focus still in its side chat, if that is where you left it. |
