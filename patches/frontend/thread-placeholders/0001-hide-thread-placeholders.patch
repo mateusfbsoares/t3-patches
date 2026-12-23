@@ -1,0 +1,400 @@
+diff --git a/apps/web/src/components/CommandPalette.logic.ts b/apps/web/src/components/CommandPalette.logic.ts
+index 4a11974..57eff7a 100644
+--- a/apps/web/src/components/CommandPalette.logic.ts
++++ b/apps/web/src/components/CommandPalette.logic.ts
+@@ -1,3 +1,4 @@
++import { isVisibleThread } from "~/lib/threadPlaceholders";
+ import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+ import { resolveThreadActivityTimestamp } from "@t3tools/client-runtime/state/thread-sort";
+ import {
+@@ -502,7 +503,7 @@ export function buildThreadActionItems<TThread extends BuildThreadActionItemsThr
+   resolve: MessageResolver = mSource,
+ ): CommandPaletteActionItem[] {
+   // Callers order these: recents by last use, search results by rank.
+-  const visibleThreads = filterSearchableThreads(input.threads);
++  const visibleThreads = filterSearchableThreads(input.threads).filter(isVisibleThread);
+ 
+   return visibleThreads.map((thread) => {
+     const project = input.projectByKey.get(`${thread.environmentId}:${thread.projectId}`);
+diff --git a/apps/web/src/components/CommandPalette.tsx b/apps/web/src/components/CommandPalette.tsx
+index b6b8b61..35db5e1 100644
+--- a/apps/web/src/components/CommandPalette.tsx
++++ b/apps/web/src/components/CommandPalette.tsx
+@@ -1,3 +1,4 @@
++import { isVisibleThread } from "~/lib/threadPlaceholders";
+ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+ import { msg, T, useGT, useMessages, Var } from "gt-react";
+ import { type MessageResolver } from "../i18n/messages";
+@@ -1089,7 +1090,10 @@ function OpenCommandPaletteDialog(props: {
+     const now = new Date().toISOString();
+     // Exclude subagents, delegated tasks, side chats, workflow steps, and departed copies so opening a project lands on a top-level thread.
+     const openableThreads = filterSearchableThreads(readVisibleThreadShells()).filter(
+-      (thread) => thread.settledOverride !== "settled" && !effectiveSnoozed(thread, { now }),
++      (thread) =>
++        isVisibleThread(thread) &&
++        thread.settledOverride !== "settled" &&
++        !effectiveSnoozed(thread, { now }),
+     );
+     const latestThread = groupedProjectKeys
+       ? (sortThreads(
+@@ -2469,7 +2473,7 @@ function OpenCommandPaletteDialog(props: {
+       }
+       const latestThread = getLatestThreadForProject(
+         filterSearchableThreads(readVisibleThreadShells()).filter(
+-          (thread) => thread.environmentId === existing.environmentId,
++          (thread) => isVisibleThread(thread) && thread.environmentId === existing.environmentId,
+         ),
+         existing.id,
+         clientSettings.sidebarThreadSortOrder,
+diff --git a/apps/web/src/components/Sidebar.browser.test.tsx b/apps/web/src/components/Sidebar.browser.test.tsx
+index 919f720..8864967 100644
+--- a/apps/web/src/components/Sidebar.browser.test.tsx
++++ b/apps/web/src/components/Sidebar.browser.test.tsx
+@@ -1649,6 +1649,47 @@ describe("sidebar thread group collapse", () => {
+ });
+ 
+ describe("sidebar thread group rows", () => {
++  it("keeps placeholder-only groups and counts only visible threads", async () => {
++    const proj = project("active");
++    const group = { id: "mixed-group", name: "Mixed group" };
++    const emptyGroup = { id: "placeholder-group", name: "Placeholder group" };
++    const thread = (id: string, title: string, threadGroup?: typeof group) =>
++      makeThreadFixture({
++        environmentId: proj.environmentId,
++        projectId: proj.id,
++        id: ThreadId.make(id),
++        title,
++        ...(threadGroup ? { group: threadGroup } : {}),
++      });
++    vi.mocked(useProjects).mockReturnValue([proj]);
++    vi.mocked(useServerConfigEnvironmentIds).mockReturnValue(new Set([proj.environmentId]));
++    vi.mocked(useQuietThreadShells).mockReturnValue([
++      thread("emoji-placeholder", "📌", group),
++      thread("text-placeholder", "Pin", emptyGroup),
++      thread("loose-placeholder", "pin"),
++      thread("real-thread", "Pin troubleshooting", group),
++    ]);
++
++    await using screen = await render(
++      <SidebarProvider>
++        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
++      </SidebarProvider>,
++    );
++    await expect
++      .element(screen.getByTestId("sidebar-tab-inbox"))
++      .toHaveAttribute("aria-label", "Inbox 1");
++    const heading = (id: string) =>
++      screen.container.querySelector<HTMLButtonElement>(
++        `button[data-sidebar-row="group:active:${id}"]`,
++      )!;
++    await expect.element(heading(group.id)).toHaveTextContent("1");
++    await expect.element(heading(emptyGroup.id)).toHaveTextContent("0");
++    await expect.element(screen.getByText("Pin troubleshooting", { exact: true })).toBeVisible();
++    for (const title of ["📌", "Pin", "pin"]) {
++      await expect.element(screen.getByText(title, { exact: true })).not.toBeInTheDocument();
++    }
++  });
++
+   // regression: #62559 grouped rows drew the project icon after the layout hid it
+   it("hides the project icon on a grouped row when the layout hides it", async () => {
+     const previousSettings = getClientSettings();
+diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
+index 0930d00..51788c4 100644
+--- a/apps/web/src/components/Sidebar.tsx
++++ b/apps/web/src/components/Sidebar.tsx
+@@ -1,3 +1,4 @@
++import { isVisibleThread } from "~/lib/threadPlaceholders";
+ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+ import { type M, msg, T, useGT, useMessages, plural, part } from "gt-react";
+ import { useSearchQueryHistoryStore } from "../searchQueryHistoryStore";
+@@ -612,10 +613,18 @@ function useSidebarThreads(input: {
+     clockKey: `${snoozeWakeClock}:${inboxReturnsVersion}`,
+   });
+ 
+-  const { pinnedThreads, activeThreads, snoozedThreads, settledThreads } = partition;
++  // Keep grouped placeholders in the inbox structure so their group headings survive.
++  const pinnedThreads = partition.pinnedThreads.filter(
++    (thread) => thread.group || isVisibleThread(thread),
++  );
++  const activeThreads = partition.activeThreads.filter(
++    (thread) => thread.group || isVisibleThread(thread),
++  );
++  const snoozedThreads = partition.snoozedThreads.filter(isVisibleThread);
++  const settledThreads = partition.settledThreads.filter(isVisibleThread);
+   // The Working tab lists every running thread, also those that keep their place in the inbox
+   // because they are pinned or in a group.
+-  const workingThreads = partition.workingTabThreads;
++  const workingThreads = partition.workingTabThreads.filter(isVisibleThread);
+   // Older settled threads load in pages; the shelf lists them only as far as they are loaded.
+   const olderSettledShelf = useOlderSettledShelf({
+     scopes: resolveOlderSettledScopes({
+@@ -653,7 +662,7 @@ function useSidebarThreads(input: {
+   const projectFolders =
+     folderGroups === null
+       ? null
+-      : groupSidebarThreadsByProject(folderGroups, activeThreads, keepEmpty).map((folder) => {
++      : groupSidebarThreadsByProject(folderGroups, activeThreads.filter(isVisibleThread), keepEmpty).map((folder) => {
+           const collapsed = !resolveProjectExpanded(
+             projectExpandedById,
+             sidebarFolderExpansionKeys(folder.group),
+@@ -706,14 +715,18 @@ function useSidebarThreads(input: {
+     threads,
+     searchableThreads:
+       optimisticDrop === null
+-        ? partition.searchableThreads
++        ? partition.searchableThreads.filter(isVisibleThread)
+         : [
+             ...pinnedThreads,
+             ...activeThreads,
+             ...partition.workingThreads,
+             ...snoozedThreads,
+             ...settledThreads,
+-          ],
++          ].filter(isVisibleThread),
++    pinnedThreads,
++    activeThreads,
++    snoozedThreads,
++    settledThreads,
+     settledVisibleCount,
+     settledCount,
+     olderSettledShelf,
+@@ -742,7 +755,7 @@ function useSidebarThreads(input: {
+     renderedSettledThreads,
+     visibleSnoozedThreads,
+     visibleWorkingThreads,
+-    orderedThreadKeys: orderedThreads.map(threadShellKey),
++    orderedThreadKeys: orderedThreads.filter(isVisibleThread).map(threadShellKey),
+     threadByKey: new Map(orderedThreads.map((thread) => [threadShellKey(thread), thread] as const)),
+     settledThreadKeys: new Set(settledThreads.map(threadShellKey)),
+     snoozedThreadKeys: new Set(snoozedThreads.map(threadShellKey)),
+@@ -1369,8 +1382,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+       snapshot.threads
+         .filter(
+           (thread) =>
+-            scopedProjectKeys === null ||
+-            scopedProjectKeys.has(`${environmentId}:${thread.projectId}`),
++            isVisibleThread(thread) &&
++            (scopedProjectKeys === null ||
++              scopedProjectKeys.has(`${environmentId}:${thread.projectId}`)),
+         )
+         .map((thread) => presentThreadShell(environmentId, thread)),
+     )
+@@ -2581,6 +2595,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+         event.activatorEvent instanceof PointerEvent ? event.activatorEvent.clientY : null,
+     });
+   };
++  const inboxThreads = [...pinnedThreads, ...activeThreads].filter(isVisibleThread);
+   const hasProjectFolders = projectFolders !== null && projectFolders.length > 0;
+   // Subscribe to draft content only when an otherwise empty sidebar could toggle its empty state.
+   const canShowEmptyState =
+@@ -2639,7 +2654,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+             section,
+             group,
+             // A collapsed group keeps the open thread's row, so the user can see where they are.
+-            ...(outline.collapsed && key !== routeRowThreadKey ? { hidden: true } : {}),
++            ...(!isVisibleThread(thread) || (outline.collapsed && key !== routeRowThreadKey)
++              ? { hidden: true }
++              : {}),
+           },
+         ];
+       });
+@@ -3957,8 +3974,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+                 tab={tab}
+                 tabs={{
+                   inbox: {
+-                    count: pinnedThreads.length + activeThreads.length,
+-                    threads: [...pinnedThreads, ...activeThreads],
++                    count: inboxThreads.length,
++                    threads: inboxThreads,
+                   },
+                   working: { count: workingThreads.length, threads: workingThreads },
+                   snoozed: { count: snoozedThreads.length, threads: snoozedThreads },
+@@ -4354,13 +4371,16 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+                         const outline = groupOutlines.get(item.key);
+                         if (!outline) continue;
+                         const pinTargets = groupPinTargets(outline);
++                        const visibleMembers = outline.members.filter(isVisibleThread);
+                         items.push(
+                           <SidebarThreadGroup
+                             key={outline.id}
+                             outline={outline}
+                             tint={groupTintEnabled ? groupIconColor(outline.group.icon) : undefined}
+                             canEdit={canOperateThreads(outline.members)}
+-                            canSettle={canOperateThreads(outline.members, true)}
++                            canSettle={
++                              visibleMembers.length > 0 && canOperateThreads(visibleMembers, true)
++                            }
+                             canPin={
+                               pinTargets.length > 0 &&
+                               pinTargets.every((member) =>
+@@ -4375,20 +4395,20 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+                               optimisticDrop === null
+                             }
+                             timestampFormat={timestampFormat}
+-                            onSnooze={(choice) => void snoozeThreads(outline.members, choice)}
++                            onSnooze={(choice) => void snoozeThreads(visibleMembers, choice)}
+                             onWake={() => {
+-                              if (!checkThreadOperations(outline.members, true, messages)) return;
+-                              for (const member of outline.members)
++                              if (!checkThreadOperations(visibleMembers, true, messages)) return;
++                              for (const member of visibleMembers)
+                                 attemptUnsnooze(scopeThreadRef(member.environmentId, member.id));
+                             }}
+                             onToggle={() => toggleGroup(outline.section, outline.group.id)}
+                             onSettle={() => {
+-                              if (!checkThreadOperations(outline.members, true, messages)) return;
++                              if (!checkThreadOperations(visibleMembers, true, messages)) return;
+                               if (outline.section === "settled") {
+-                                for (const member of outline.members)
++                                for (const member of visibleMembers)
+                                   attemptUnsettle(scopeThreadRef(member.environmentId, member.id));
+                               } else {
+-                                settleThreads(outline.members.map(threadShellKey));
++                                settleThreads(visibleMembers.map(threadShellKey));
+                               }
+                             }}
+                             newThreadDestinations={() =>
+diff --git a/apps/web/src/components/ThreadLinkPicker.tsx b/apps/web/src/components/ThreadLinkPicker.tsx
+index f44670f..c4afe26 100644
+--- a/apps/web/src/components/ThreadLinkPicker.tsx
++++ b/apps/web/src/components/ThreadLinkPicker.tsx
+@@ -1,3 +1,4 @@
++import { isVisibleThread } from "~/lib/threadPlaceholders";
+ import { useAtomValue } from "@effect/atom-react";
+ import { scopedProjectKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
+ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
+@@ -64,7 +65,7 @@ const threadLinkPickerThreadsAtomFamily = Atom.family((environmentId: Environmen
+   Atom.make((get) => {
+     const searchable = filterSearchableThreads(
+       get(environmentThreadShells.visibleThreadShellsAtom),
+-    ).filter((thread) => thread.archivedAt === null);
++    ).filter(isVisibleThread);
+     const local = searchable
+       .filter((thread) => thread.environmentId === environmentId)
+       .toSorted((left, right) => right.updatedAt.localeCompare(left.updatedAt));
+diff --git a/apps/web/src/components/chat/useComposerMenuItems.ts b/apps/web/src/components/chat/useComposerMenuItems.ts
+index 844ab7e..fc16e20 100644
+--- a/apps/web/src/components/chat/useComposerMenuItems.ts
++++ b/apps/web/src/components/chat/useComposerMenuItems.ts
+@@ -36,6 +36,7 @@ import {
+   getProviderSlashCommandsForSlashMenu,
+ } from "@t3tools/client-runtime/providerSkills";
+ import { searchProviderSkills } from "../../providerSkillSearch";
++import { isVisibleThread } from "~/lib/threadPlaceholders";
+ import { useProjects, useVisibleThreadShells } from "~/state/entities";
+ import { useEnvironmentIdentities, useEnvironmentMachines } from "~/state/environments";
+ import { offersLinkedEnvironmentsAtom } from "~/state/peerLinks";
+@@ -232,7 +233,7 @@ export function useComposerMenuItems({
+       return [
+         ...matchComposerThreadItems(
+           {
+-            shells: environmentThreadShells,
++            shells: environmentThreadShells.filter(isVisibleThread),
+             environmentId,
+             linkedEnvironments,
+             excludeThreadId: activeThreadId,
+diff --git a/apps/web/src/components/recentThreads/RecentThreadSwitcher.tsx b/apps/web/src/components/recentThreads/RecentThreadSwitcher.tsx
+index 9052d20..fd281f1 100644
+--- a/apps/web/src/components/recentThreads/RecentThreadSwitcher.tsx
++++ b/apps/web/src/components/recentThreads/RecentThreadSwitcher.tsx
+@@ -1,3 +1,4 @@
++import { isVisibleThread } from "~/lib/threadPlaceholders";
+ import { RegistryContext, useAtomValue } from "@effect/atom-react";
+ import {
+   parseScopedThreadKey,
+@@ -100,7 +101,7 @@ function createRecentThreadSwitcher(router: AnyRouter, registry: AtomRegistry.At
+   const openableThreadKeys = () => {
+     const active = registry
+       .get(environmentThreadShells.visibleThreadShellsAtom)
+-      .filter((t) => t.archivedAt === null);
++      .filter((t) => t.archivedAt === null && isVisibleThread(t));
+     const moved = movedThreadCopyKeys(active);
+     return new Set(
+       active
+diff --git a/apps/web/src/components/settings/ArchivedThreadsPanel.tsx b/apps/web/src/components/settings/ArchivedThreadsPanel.tsx
+index 3f7b505..0f4faa3 100644
+--- a/apps/web/src/components/settings/ArchivedThreadsPanel.tsx
++++ b/apps/web/src/components/settings/ArchivedThreadsPanel.tsx
+@@ -1,3 +1,4 @@
++import { isVisibleThread } from "~/lib/threadPlaceholders";
+ import { foldSearchText } from "@t3tools/shared/path";
+ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+ import type { ContextMenuSource } from "@t3tools/contracts";
+@@ -150,6 +151,7 @@ export function ArchivedThreadsPanel() {
+     );
+     const threads = archivedSnapshots.flatMap(({ environmentId, snapshot }) =>
+       snapshot.threads.flatMap((thread) => {
++        if (!isVisibleThread(thread)) return [];
+         const project = projectsByEnvironmentAndId.get(`${environmentId}:${thread.projectId}`);
+         if (!project) return [];
+         return [
+diff --git a/apps/web/src/components/sidebar/SidebarThreadGroup.tsx b/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
+index cbc125e..1e6da95 100644
+--- a/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
++++ b/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
+@@ -1,3 +1,4 @@
++import { isVisibleThread } from "~/lib/threadPlaceholders";
+ import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
+ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
+ import {
+@@ -265,6 +266,7 @@ export function SidebarThreadGroup(props: {
+ }) {
+   const gt = useGT();
+   const { group, active, collapsed, members, id, section } = props.outline;
++  const visibleMembers = members.filter(isVisibleThread);
+   const settled = section === "settled";
+   const snoozed = section === "snoozed";
+   const m = useMessages();
+@@ -282,7 +284,7 @@ export function SidebarThreadGroup(props: {
+   const snoozeGateNow = new Date(snoozeGateNowMs).toISOString();
+   let snoozeGateEdgeAt: number | null = null;
+   if (menuOpen && !snoozed) {
+-    for (const member of members) {
++    for (const member of visibleMembers) {
+       const messageAt = Date.parse(member.latestUserMessageAt ?? "");
+       if (Number.isNaN(messageAt)) continue;
+       if (!hasQueuedTurnStart(member, { now: member.latestUserMessageAt ?? "" })) continue;
+@@ -314,12 +316,12 @@ export function SidebarThreadGroup(props: {
+     collapsed ? state.threadLastVisitedAtById : null,
+   );
+   const headingStatus = localLastVisitedAtById
+-    ? resolveHeadingStatus(members, localLastVisitedAtById)
++    ? resolveHeadingStatus(visibleMembers, localLastVisitedAtById)
+     : null;
+   const status = headingStatus
+     ? resolveThreadStatusPresentation(gt, { ...headingStatus, woke: false })
+     : null;
+-  const pullRequestCount = threadGroupPullRequestCount(members);
++  const pullRequestCount = threadGroupPullRequestCount(visibleMembers);
+   const pullRequestLabel = `${pullRequestCount}${props.outline.partial ? "+" : ""}`;
+   const { listeners, node, setNodeRef, transform, transition, isDragging } = useSortable({
+     id,
+@@ -445,7 +447,7 @@ export function SidebarThreadGroup(props: {
+             </>
+           ) : (
+             <>
+-              {members.length}
++              {visibleMembers.length}
+               {props.outline.partial ? "+" : null}
+             </>
+           )}
+@@ -543,7 +545,7 @@ export function SidebarThreadGroup(props: {
+             <MenuSub>
+               <MenuSubTrigger
+                 disabled={
+-                  !props.canSettle || !members.every((t) => canSnooze(t, { now: snoozeGateNow }))
++                  !props.canSettle || !visibleMembers.every((t) => canSnooze(t, { now: snoozeGateNow }))
+                 }
+               >
+                 <ClockIcon />
+diff --git a/apps/web/src/lib/threadPlaceholders.ts b/apps/web/src/lib/threadPlaceholders.ts
+new file mode 100644
+index 0000000..567258d
+--- /dev/null
++++ b/apps/web/src/lib/threadPlaceholders.ts
+@@ -0,0 +1,5 @@
++/** Placeholder titles keep sidebar groups present without adding a visible thread. */
++export function isVisibleThread(thread: { readonly title: string }): boolean {
++  const title = thread.title.trim().toLowerCase();
++  return title !== "pin" && title !== "📌" && title !== "📌\uFE0F";
++}
