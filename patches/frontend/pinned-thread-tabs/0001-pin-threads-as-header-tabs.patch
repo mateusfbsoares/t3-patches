@@ -1,0 +1,608 @@
+diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
+index c5136546dd..edc7c0155b 100644
+--- a/apps/web/src/components/Sidebar.tsx
++++ b/apps/web/src/components/Sidebar.tsx
+@@ -209,6 +209,7 @@ import {
+   threadActionRequiresOperate,
+ } from "./threadActionMenu.logic";
+ import { closeThreadPopout, isThreadPoppedOut, threadPopoutsSupported } from "../threadPopoutStore";
++import { isThreadTabPinned, pinThreadTab, unpinThreadTab } from "../pinnedThreadTabsStore";
+ import { popOutThread } from "../threadPopoutActions";
+ import {
+   applySidebarThreadDrop,
+@@ -3433,6 +3434,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+                   : {}),
+                 branch: thread.branch ?? null,
+                 isPinned,
++                isTabPinned: isThreadTabPinned(threadRef),
+                 isSettled,
+                 isSnoozed,
+                 canSnoozeNow: canSnooze(thread, { now: new Date().toISOString() }),
+@@ -3516,6 +3518,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+           case "unpin":
+             attemptUnpin(threadRef);
+             return;
++          case "pin-tab":
++            pinThreadTab(threadRef);
++            return;
++          case "unpin-tab":
++            unpinThreadTab(threadRef);
++            return;
+           case "turn-into-project": {
+             const result = await turnThreadIntoProject(threadRef);
+             if (result._tag === "Success") {
+diff --git a/apps/web/src/components/sidebar/PinnedThreadTabs.browser.test.tsx b/apps/web/src/components/sidebar/PinnedThreadTabs.browser.test.tsx
+new file mode 100644
+index 0000000000..7877139dfe
+--- /dev/null
++++ b/apps/web/src/components/sidebar/PinnedThreadTabs.browser.test.tsx
+@@ -0,0 +1,51 @@
++import { scopeThreadRef } from "@t3tools/client-runtime/environment";
++import { EnvironmentId, ThreadId } from "@t3tools/contracts";
++import { beforeEach, expect, it, vi } from "vite-plus/test";
++import { page } from "vite-plus/test/browser";
++
++import { pinThreadTab, usePinnedThreadTabsStore } from "~/pinnedThreadTabsStore";
++import { render } from "../../../test/render";
++import { PinnedThreadTabs } from "./PinnedThreadTabs";
++
++beforeEach(() => {
++  localStorage.clear();
++  usePinnedThreadTabsStore.setState({ tabs: [] });
++});
++
++function pinTabs(count: number) {
++  for (let index = 0; index < count; index += 1) {
++    pinThreadTab(
++      scopeThreadRef(EnvironmentId.make("environment"), ThreadId.make(`thread-${index}`)),
++    );
++  }
++}
++
++it("shows as many pinned tabs as fit and puts the rest in the overflow menu", async () => {
++  pinTabs(4);
++  await using _tabs = await render(
++    <div className="flex" style={{ width: 240 }}>
++      <PinnedThreadTabs onBackdrop={false} />
++    </div>,
++  );
++  await expect.element(page.getByRole("button", { name: /^Open pinned tab/ }).nth(1)).toBeVisible();
++  expect(page.getByRole("button", { name: /^Open pinned tab/ }).elements()).toHaveLength(2);
++
++  await page.getByRole("button", { name: "More pinned tabs" }).click();
++  await vi.waitFor(() => expect(page.getByRole("menuitem").elements()).toHaveLength(2));
++});
++
++it("unpins a tab via its close button and hides when empty", async () => {
++  pinTabs(1);
++  await using _tabs = await render(
++    <div className="flex" style={{ width: 240 }}>
++      <PinnedThreadTabs onBackdrop={false} />
++    </div>,
++  );
++  await expect.element(page.getByRole("button", { name: /^Open pinned tab/ })).toBeVisible();
++
++  await page.getByRole("button", { name: /^Unpin tab/ }).click({ force: true });
++  await vi.waitFor(() =>
++    expect(page.getByRole("button", { name: /^Open pinned tab/ }).elements()).toHaveLength(0),
++  );
++  expect(usePinnedThreadTabsStore.getState().tabs).toHaveLength(0);
++});
+diff --git a/apps/web/src/components/sidebar/PinnedThreadTabs.tsx b/apps/web/src/components/sidebar/PinnedThreadTabs.tsx
+new file mode 100644
+index 0000000000..cb1cb5d512
+--- /dev/null
++++ b/apps/web/src/components/sidebar/PinnedThreadTabs.tsx
+@@ -0,0 +1,219 @@
++import type { ScopedThreadRef } from "@t3tools/contracts";
++import { useParams, useRouter } from "@tanstack/react-router";
++import { useGT } from "gt-react";
++import { PinIcon, XIcon } from "lucide-react";
++import { useEffect, useState } from "react";
++
++import { observeResize } from "~/lib/observeResize";
++import { cn } from "~/lib/utils";
++import { unpinThreadTab, usePinnedThreadTabsStore } from "../../pinnedThreadTabsStore";
++import { useQuietThreadShell } from "../../state/entities";
++import { buildThreadRouteParams } from "../../threadRoutes";
++import { Button } from "../ui/button";
++import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
++import { SharedTooltipTrigger } from "../ui/shared-tooltip";
++
++/** The narrowest a title may get before its tab moves to the overflow menu. */
++const MIN_TITLE_WIDTH = 88;
++const MENU_BUTTON_WIDTH = 44;
++const GAP = 4;
++
++function visibleCount(count: number, width: number): number {
++  const fitting = (room: number) => Math.max(0, Math.floor((room + GAP) / (MIN_TITLE_WIDTH + GAP)));
++  return fitting(width) >= count ? count : fitting(width - MENU_BUTTON_WIDTH - GAP);
++}
++
++function useThreadTitle(threadRef: ScopedThreadRef): string {
++  return useQuietThreadShell(threadRef)?.title ?? "";
++}
++
++/** Automatically unpins a tab when its thread is settled or deleted. */
++function PinnedThreadTabWatcher({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
++  const shell = useQuietThreadShell(threadRef);
++  const settledOrDeleted =
++    shell !== null && (shell.settledOverride === "settled" || shell.deletedAt != null);
++  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- unpins a tab automatically once its thread is settled or deleted
++  useEffect(() => {
++    if (settledOrDeleted) unpinThreadTab(threadRef);
++  }, [settledOrDeleted, threadRef]);
++  return null;
++}
++
++function PinnedThreadTabButton({
++  threadRef,
++  active,
++  onBackdrop,
++}: {
++  readonly threadRef: ScopedThreadRef;
++  readonly active: boolean;
++  readonly onBackdrop: boolean;
++}) {
++  const title = useThreadTitle(threadRef);
++  const router = useRouter();
++  const gt = useGT();
++  const openTab = () => {
++    void router.navigate({
++      to: "/$environmentId/$threadId",
++      params: buildThreadRouteParams(threadRef),
++    });
++  };
++  return (
++    <div
++      className="group/pinned-tab relative flex min-w-0 max-w-48 flex-1 shrink items-center [-webkit-app-region:no-drag]"
++      data-active={active ? "true" : undefined}
++      data-pinned-thread-tab
++    >
++      <SharedTooltipTrigger
++        render={
++          <Button
++            aria-current={active ? "page" : undefined}
++            aria-label={gt`Open pinned tab: ${title}`}
++            className={cn(
++              "w-full min-w-0 justify-start pr-5",
++              onBackdrop && "relative top-auto translate-y-0",
++              active &&
++                (onBackdrop
++                  ? "bg-white/20 text-white hover:bg-white/25"
++                  : "bg-accent text-accent-foreground"),
++            )}
++            onAuxClick={(event) => {
++              if (event.button !== 1) return;
++              event.preventDefault();
++              unpinThreadTab(threadRef);
++            }}
++            onClick={openTab}
++            onMouseDown={(event) => {
++              if (event.button === 1) event.preventDefault();
++            }}
++            size="compact"
++            variant={onBackdrop ? "media-navigation" : "ghost"}
++          />
++        }
++        label={title}
++        side="bottom"
++      >
++        <PinIcon className="size-3 shrink-0 opacity-70" />
++        <span className="min-w-0 truncate">{title}</span>
++      </SharedTooltipTrigger>
++      <button
++        type="button"
++        aria-label={gt`Unpin tab: ${title}`}
++        className={cn(
++          "absolute right-1 flex size-4 items-center justify-center rounded-sm opacity-0 transition-opacity focus-visible:opacity-100 group-hover/pinned-tab:opacity-100",
++          onBackdrop
++            ? "text-white/75 hover:bg-white/20 hover:text-white"
++            : "text-muted-foreground hover:bg-accent hover:text-foreground",
++        )}
++        onClick={(event) => {
++          event.stopPropagation();
++          unpinThreadTab(threadRef);
++        }}
++      >
++        <XIcon className="size-2.5" />
++      </button>
++    </div>
++  );
++}
++
++function PinnedThreadTabMenuItem({
++  threadRef,
++  active,
++}: {
++  readonly threadRef: ScopedThreadRef;
++  readonly active: boolean;
++}) {
++  const title = useThreadTitle(threadRef);
++  const router = useRouter();
++  return (
++    <MenuItem
++      className={cn(active && "bg-accent text-accent-foreground")}
++      onAuxClick={(event) => {
++        if (event.button !== 1) return;
++        event.preventDefault();
++        unpinThreadTab(threadRef);
++      }}
++      onClick={() => {
++        void router.navigate({
++          to: "/$environmentId/$threadId",
++          params: buildThreadRouteParams(threadRef),
++        });
++      }}
++    >
++      <PinIcon className="size-3.5 shrink-0 opacity-70" />
++      <span className="min-w-0 flex-1 truncate">{title}</span>
++    </MenuItem>
++  );
++}
++
++/** Pinned thread tabs shown next to Back/Forward in the main window header. */
++export function PinnedThreadTabs({ onBackdrop }: { readonly onBackdrop: boolean }) {
++  const tabs = usePinnedThreadTabsStore((state) => state.tabs);
++  const params = useParams({ strict: false });
++  const [width, setWidth] = useState(0);
++  const gt = useGT();
++  if (tabs.length === 0) return null;
++  const visible = visibleCount(tabs.length, width);
++  const rest = tabs.slice(visible);
++  const menuLabel = visible === 0 ? gt`Pinned tabs` : gt`More pinned tabs`;
++  const isActive = (threadRef: ScopedThreadRef) =>
++    params.environmentId === threadRef.environmentId && params.threadId === threadRef.threadId;
++  return (
++    <div
++      className="flex h-7 min-w-11 flex-1 basis-0 items-center gap-1"
++      data-pinned-thread-tabs
++      ref={(element) => {
++        if (!element) return;
++        return observeResize(element, ([entry]) => {
++          if (entry) setWidth(entry.contentRect.width);
++        });
++      }}
++    >
++      {tabs.map(({ key, threadRef }) => (
++        <PinnedThreadTabWatcher key={key} threadRef={threadRef} />
++      ))}
++      {tabs.slice(0, visible).map(({ key, threadRef }) => (
++        <PinnedThreadTabButton
++          key={key}
++          threadRef={threadRef}
++          active={isActive(threadRef)}
++          onBackdrop={onBackdrop}
++        />
++      ))}
++      {rest.length > 0 ? (
++        <Menu>
++          <SharedTooltipTrigger
++            render={
++              <MenuTrigger
++                render={
++                  <Button
++                    aria-label={menuLabel}
++                    className={cn(
++                      "w-11 [-webkit-app-region:no-drag]",
++                      onBackdrop && "relative top-auto translate-y-0",
++                    )}
++                    size="compact"
++                    variant={onBackdrop ? "media-navigation" : "ghost"}
++                  />
++                }
++              />
++            }
++            label={menuLabel}
++            side="bottom"
++          >
++            {visible === 0 ? <PinIcon className="size-3" /> : null}
++            {visible === 0 ? rest.length : `+${rest.length}`}
++          </SharedTooltipTrigger>
++          <MenuPopup align="start" className="max-w-80">
++            {rest.map(({ key, threadRef }) => (
++              <PinnedThreadTabMenuItem
++                key={key}
++                threadRef={threadRef}
++                active={isActive(threadRef)}
++              />
++            ))}
++          </MenuPopup>
++        </Menu>
++      ) : null}
++    </div>
++  );
++}
+diff --git a/apps/web/src/components/sidebar/SidebarChrome.tsx b/apps/web/src/components/sidebar/SidebarChrome.tsx
+index a98b2330dc..17db2406dd 100644
+--- a/apps/web/src/components/sidebar/SidebarChrome.tsx
++++ b/apps/web/src/components/sidebar/SidebarChrome.tsx
+@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
+ import { T, useGT } from "gt-react";
+ import { memo } from "react";
+ import { Link, useLocation, useNavigate, useRouter } from "@tanstack/react-router";
++import { PinnedThreadTabs } from "./PinnedThreadTabs";
+ 
+ import { useAtomValue } from "@effect/atom-react";
+ import { useEnvironmentIdentificationMode } from "../../hooks/useSettings";
+@@ -89,6 +90,7 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
+             </div>
+           ) : null}
+         </div>
++        <PinnedThreadTabs onBackdrop={backdropVariant !== null} />
+         {pillLabel ? (
+           <div className="ml-1 flex h-7 items-center">
+             <Badge data-environment-identification="pill" size="sm" variant="secondary">
+diff --git a/apps/web/src/components/threadActionMenu.logic.ts b/apps/web/src/components/threadActionMenu.logic.ts
+index 5061bddeaf..695cad61e5 100644
+--- a/apps/web/src/components/threadActionMenu.logic.ts
++++ b/apps/web/src/components/threadActionMenu.logic.ts
+@@ -12,6 +12,8 @@ export type ThreadActionMenuId =
+   | "project-settings"
+   | "pin"
+   | "unpin"
++  | "pin-tab"
++  | "unpin-tab"
+   | "settle"
+   | "unsettle"
+   | "auto-settle"
+@@ -116,6 +118,7 @@ export interface ThreadActionMenuState {
+   readonly groups?: ReadonlyArray<ThreadGroup>;
+   readonly branch: string | null;
+   readonly isPinned: boolean;
++  readonly isTabPinned?: boolean;
+   readonly isSettled: boolean;
+   readonly autoSettleEnabled: boolean;
+   readonly isSnoozed: boolean;
+@@ -167,6 +170,8 @@ export function threadActionRequiresOperate(action: ThreadActionMenuId): boolean
+     "organize",
+     "hand-off",
+     "popout",
++    "pin-tab",
++    "unpin-tab",
+     "new-thread-on-branch",
+     "project-settings",
+     "mark-unread",
+@@ -383,6 +388,19 @@ export function buildSidebarThreadMenuItems(
+             : { id: "pin" as const, label: resolve(msg({ context: "verb, pin the thread" })`Pin`) },
+         ]
+       : []),
++    ...(state.isTabPinned !== undefined && (state.isTabPinned || !state.isSettled)
++      ? [
++          state.isTabPinned
++            ? {
++                id: "unpin-tab" as const,
++                label: resolve(msg("Unpin tab")),
++              }
++            : {
++                id: "pin-tab" as const,
++                label: resolve(msg("Pin as tab")),
++              },
++        ]
++      : []),
+     ...(state.supports.snooze
+       ? [
+           state.isSnoozed
+@@ -575,6 +593,13 @@ export function buildThreadActionMenuItems(
+             : { id: "pin" as const, label: resolve(msg("Pin thread")), icon: "pin" },
+         ]
+       : []),
++    ...(state.isTabPinned !== undefined && (state.isTabPinned || !state.isSettled)
++      ? [
++          state.isTabPinned
++            ? { id: "unpin-tab" as const, label: resolve(msg("Unpin tab")), icon: "pin-off" }
++            : { id: "pin-tab" as const, label: resolve(msg("Pin as tab")), icon: "pin" },
++        ]
++      : []),
+     ...(state.supports.settlement
+       ? [
+           state.isSettled
+diff --git a/apps/web/src/hooks/useThreadActionMenu.ts b/apps/web/src/hooks/useThreadActionMenu.ts
+index 967430213f..a0193af4c7 100644
+--- a/apps/web/src/hooks/useThreadActionMenu.ts
++++ b/apps/web/src/hooks/useThreadActionMenu.ts
+@@ -38,6 +38,7 @@ import { stackedThreadToast, toastManager } from "../components/ui/toast";
+ import { copyThreadReference } from "../lib/copyThreadReference";
+ import { popOutThread } from "../threadPopoutActions";
+ import { closeThreadPopout, isThreadPoppedOut, threadPopoutsSupported } from "../threadPopoutStore";
++import { isThreadTabPinned, pinThreadTab, unpinThreadTab } from "../pinnedThreadTabsStore";
+ import { buildThreadRouteParams } from "../threadRoutes";
+ import { threadChipCopyTarget } from "@t3tools/client-runtime/thread-reference";
+ import { threadCanStartHandoff } from "@t3tools/client-runtime/state/peerLinks";
+@@ -161,6 +162,7 @@ export function useThreadActionMenu(input: {
+         ...(groups ? { grouped: !!thread.group, groups } : {}),
+         branch: thread.branch ?? null,
+         isPinned: thread.pinnedAt != null,
++        isTabPinned: isThreadTabPinned(threadRef),
+         isSettled: supports.settlement && thread.settledOverride === "settled",
+         autoSettleEnabled: thread.autoSettleDisabledAt == null,
+         isSnoozed: supports.snooze && effectiveSnoozed(thread, { now: now.toISOString() }),
+@@ -307,6 +309,12 @@ export function useThreadActionMenu(input: {
+           );
+           return;
+         }
++        case "pin-tab":
++          pinThreadTab(threadRef);
++          return;
++        case "unpin-tab":
++          unpinThreadTab(threadRef);
++          return;
+         case "auto-settle:enabled":
+         case "auto-settle:disabled":
+           await reportFailure(m(msg("Failed to update auto-settle")), () =>
+diff --git a/apps/web/src/pinnedThreadTabsStore.test.ts b/apps/web/src/pinnedThreadTabsStore.test.ts
+new file mode 100644
+index 0000000000..e70e71eef8
+--- /dev/null
++++ b/apps/web/src/pinnedThreadTabsStore.test.ts
+@@ -0,0 +1,67 @@
++import { scopeThreadRef } from "@t3tools/client-runtime/environment";
++import { EnvironmentId, ThreadId } from "@t3tools/contracts";
++import { beforeEach, describe, expect, it } from "vite-plus/test";
++
++import {
++  isThreadTabPinned,
++  pinThreadTab,
++  togglePinnedThreadTab,
++  unpinThreadTab,
++  usePinnedThreadTabsStore,
++} from "./pinnedThreadTabsStore";
++
++const envA = EnvironmentId.make("env-a");
++const thread1 = scopeThreadRef(envA, ThreadId.make("thread-1"));
++const thread2 = scopeThreadRef(envA, ThreadId.make("thread-2"));
++
++const storage = new Map<string, string>();
++const mockStorage: Storage = {
++  get length() {
++    return storage.size;
++  },
++  clear: () => storage.clear(),
++  getItem: (key: string) => storage.get(key) ?? null,
++  key: (index: number) => [...storage.keys()][index] ?? null,
++  removeItem: (key: string) => {
++    storage.delete(key);
++  },
++  setItem: (key: string, value: string) => {
++    storage.set(key, value);
++  },
++};
++
++beforeEach(() => {
++  storage.clear();
++  Object.defineProperty(globalThis, "localStorage", {
++    configurable: true,
++    value: mockStorage,
++  });
++  usePinnedThreadTabsStore.setState({ tabs: [] });
++});
++
++describe("pinnedThreadTabsStore", () => {
++  it("pins, deduplicates, toggles, and unpins threads while persisting to localStorage", () => {
++    expect(isThreadTabPinned(thread1)).toBe(false);
++
++    pinThreadTab(thread1);
++    pinThreadTab(thread1);
++    pinThreadTab(thread2);
++
++    expect(usePinnedThreadTabsStore.getState().tabs.map((t) => t.threadRef)).toEqual([
++      thread1,
++      thread2,
++    ]);
++    expect(isThreadTabPinned(thread1)).toBe(true);
++    expect(JSON.parse(mockStorage.getItem("t3code:pinned-thread-tabs:v1") ?? "[]")).toEqual([
++      { environmentId: "env-a", threadId: "thread-1" },
++      { environmentId: "env-a", threadId: "thread-2" },
++    ]);
++
++    togglePinnedThreadTab(thread1);
++    expect(isThreadTabPinned(thread1)).toBe(false);
++    expect(usePinnedThreadTabsStore.getState().tabs.map((t) => t.threadRef)).toEqual([thread2]);
++
++    unpinThreadTab(thread2);
++    expect(usePinnedThreadTabsStore.getState().tabs).toEqual([]);
++  });
++});
+diff --git a/apps/web/src/pinnedThreadTabsStore.ts b/apps/web/src/pinnedThreadTabsStore.ts
+new file mode 100644
+index 0000000000..22b80207c4
+--- /dev/null
++++ b/apps/web/src/pinnedThreadTabsStore.ts
+@@ -0,0 +1,97 @@
++import { scopedThreadKey } from "@t3tools/client-runtime/environment";
++import { EnvironmentId, ThreadId, type ScopedThreadRef } from "@t3tools/contracts";
++import { create } from "zustand";
++
++const STORAGE_KEY = "t3code:pinned-thread-tabs:v1";
++
++export interface PinnedThreadTab {
++  readonly key: string;
++  readonly threadRef: ScopedThreadRef;
++}
++
++interface StoredPinnedThreadTab {
++  readonly environmentId: string;
++  readonly threadId: string;
++}
++
++function isStoredEntry(value: unknown): value is StoredPinnedThreadTab {
++  if (typeof value !== "object" || value === null) return false;
++  const candidate = value as Record<string, unknown>;
++  return (
++    typeof candidate.environmentId === "string" &&
++    candidate.environmentId.length > 0 &&
++    typeof candidate.threadId === "string" &&
++    candidate.threadId.length > 0
++  );
++}
++
++function readStoredTabs(): ReadonlyArray<PinnedThreadTab> {
++  try {
++    const raw = localStorage.getItem(STORAGE_KEY);
++    if (!raw) return [];
++    const parsed: unknown = JSON.parse(raw);
++    if (!Array.isArray(parsed)) return [];
++    const seen = new Set<string>();
++    const tabs: PinnedThreadTab[] = [];
++    for (const item of parsed) {
++      if (!isStoredEntry(item)) continue;
++      const threadRef: ScopedThreadRef = {
++        environmentId: EnvironmentId.make(item.environmentId),
++        threadId: ThreadId.make(item.threadId),
++      };
++      const key = scopedThreadKey(threadRef);
++      if (seen.has(key)) continue;
++      seen.add(key);
++      tabs.push({ key, threadRef });
++    }
++    return tabs;
++  } catch {
++    return [];
++  }
++}
++
++function writeStoredTabs(tabs: ReadonlyArray<PinnedThreadTab>): void {
++  try {
++    const serialized: ReadonlyArray<StoredPinnedThreadTab> = tabs.map(({ threadRef }) => ({
++      environmentId: threadRef.environmentId,
++      threadId: threadRef.threadId,
++    }));
++    localStorage.setItem(STORAGE_KEY, JSON.stringify(serialized));
++  } catch {
++    // Ignore storage errors (private mode / quota).
++  }
++}
++
++export const usePinnedThreadTabsStore = create<{
++  readonly tabs: ReadonlyArray<PinnedThreadTab>;
++}>(() => ({ tabs: readStoredTabs() }));
++
++export function pinThreadTab(threadRef: ScopedThreadRef): void {
++  const key = scopedThreadKey(threadRef);
++  usePinnedThreadTabsStore.setState((state) => {
++    if (state.tabs.some((tab) => tab.key === key)) return state;
++    const tabs = [...state.tabs, { key, threadRef }];
++    writeStoredTabs(tabs);
++    return { tabs };
++  });
++}
++
++export function unpinThreadTab(threadRef: ScopedThreadRef): void {
++  const key = scopedThreadKey(threadRef);
++  usePinnedThreadTabsStore.setState((state) => {
++    if (!state.tabs.some((tab) => tab.key === key)) return state;
++    const tabs = state.tabs.filter((tab) => tab.key !== key);
++    writeStoredTabs(tabs);
++    return { tabs };
++  });
++}
++
++export function togglePinnedThreadTab(threadRef: ScopedThreadRef): void {
++  if (isThreadTabPinned(threadRef)) unpinThreadTab(threadRef);
++  else pinThreadTab(threadRef);
++}
++
++export function isThreadTabPinned(threadRef: ScopedThreadRef): boolean {
++  const key = scopedThreadKey(threadRef);
++  return usePinnedThreadTabsStore.getState().tabs.some((tab) => tab.key === key);
++}

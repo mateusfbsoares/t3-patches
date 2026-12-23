@@ -1,0 +1,14 @@
+# Pinned Thread Tabs
+
+Pins threads as quick-access tabs beside **T3 Code ← →**, at the top of the sidebar in the main window.
+
+- Right-click any thread in the sidebar (or open its header menu) and choose **Pin as tab** to add it to the top bar, or **Unpin tab** to remove it.
+- Click a tab to jump to that thread in the main window. The active thread's tab is highlighted.
+- Hover a tab to read its full title or click **×** (or middle-click) to unpin it.
+- Tabs that don't fit move to a **+N** menu. In a narrow sidebar the whole list becomes one button with the number of pinned tabs.
+- Pinned tabs persist across reloads and restarts, and unpin automatically when their thread is settled or deleted.
+- New text appears in English in every language.
+
+Run `./install.sh pinned-thread-tabs` from the repository root, then [activate the frontend](../../../README.md#activate-once).
+
+**Retire when** an official nightly supports pinning threads as tabs in the main window header. Every rebuild for a new version compares the official header with the section listed in [upstream.json](upstream.json), and notifies when it changes.

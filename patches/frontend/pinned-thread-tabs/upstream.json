@@ -1,0 +1,15 @@
+{
+  "title": "Pinned Thread Tabs",
+  "ends": "An official nightly supports pinning threads as tabs in the main window header.",
+  "link": "https://github.com/mateusfbsoares/t3-patches/tree/main/patches/frontend/pinned-thread-tabs",
+  "watch": [
+    {
+      "label": "the header at the top of the sidebar",
+      "file": "apps/web/src/components/sidebar/SidebarChrome.tsx",
+      "from": "export const SidebarChromeHeader",
+      "to": "\n});",
+      "fingerprint": "554f437f57affbd6"
+    }
+  ],
+  "reviewed": "v0.1.18-nightly.20261221.6574"
+}

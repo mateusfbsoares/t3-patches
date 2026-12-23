@@ -13,6 +13,7 @@ Unofficial patches for the T3 Code desktop app. This project is independent of T
 | [Last Turn Button](patches/frontend/last-turn-button) | The up arrow above the minimap pins your latest prompt, then steps back one prompt per click. Requires Anchor Prompt on Reply. |
 | [Panel Focus Shortcuts](patches/frontend/panel-focus-shortcuts) | Jump to the main chat (Ctrl+Shift+H) or side panel (Ctrl+Shift+L), and cycle right-panel tabs with Ctrl+Tab. |
 | [Persistent Navigation History](patches/frontend/persistent-navigation-history) | Keep up to 15 thread visits and resume Back and Forward where you left off after a restart. |
+| [Pinned Thread Tabs](patches/frontend/pinned-thread-tabs) | Right-click any thread to pin it as a quick-access tab beside the back and forward arrows. Settling the thread unpins it automatically. |
 | [Pop-out Window List](patches/frontend/popout-window-list) | See which threads are open in their own windows at the top of the sidebar, and click one to bring it forward. |
 | [Quiet Details](patches/frontend/quiet-details) | Start new threads with details closed. Keep typing in the composer when opening details. |
 | [Quote File Previews](patches/frontend/quote-file-previews) | Quote selected text from rendered sidebar previews, including page numbers for PDFs. |
