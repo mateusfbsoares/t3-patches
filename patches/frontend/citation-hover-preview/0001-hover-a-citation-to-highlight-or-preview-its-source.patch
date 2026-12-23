@@ -37,10 +37,10 @@ index a4806042e4..0c2feba7fe 100644
            open={commentEditor.open && !voiceSetupOpen}
 diff --git a/apps/web/src/components/chat/AssistantCitationHoverPreview.browser.test.tsx b/apps/web/src/components/chat/AssistantCitationHoverPreview.browser.test.tsx
 new file mode 100644
-index 0000000000..dd096bd343
+index 0000000000..e244d17df3
 --- /dev/null
 +++ b/apps/web/src/components/chat/AssistantCitationHoverPreview.browser.test.tsx
-@@ -0,0 +1,127 @@
+@@ -0,0 +1,136 @@
 +import { EnvironmentId, MessageId, ThreadId } from "@t3tools/contracts";
 +import { useState } from "react";
 +import { describe, expect, it } from "vite-plus/test";
@@ -59,7 +59,7 @@ index 0000000000..dd096bd343
 +  end: 15,
 +  prefix: "the ",
 +  suffix: " here",
-+  comment: "my note",
++  comment: "my note\nsecond line",
 +};
 +
 +function Timeline({ offset }: { offset: number }) {
@@ -100,6 +100,15 @@ index 0000000000..dd096bd343
 +}
 +
 +const preview = () => document.querySelector<HTMLElement>("[data-citation-hover-preview]");
++
++function firstTextBaseline(element: Element): number {
++  const marker = document.createElement("span");
++  marker.style.display = "inline-block";
++  element.prepend(marker);
++  const baseline = marker.getBoundingClientRect().bottom;
++  marker.remove();
++  return baseline;
++}
 +const highlighted = () => CSS.highlights.get("t3-assistant-citation-hover")?.size ?? 0;
 +
 +describe("hovered composer citation", () => {
@@ -120,12 +129,12 @@ index 0000000000..dd096bd343
 +      expect(preview()?.dataset.citationHoverPreview ?? null).toBe(direction);
 +      const comment = preview()?.querySelector("[data-citation-hover-comment]");
 +      const label = comment?.previousElementSibling;
-+      expect(comment?.textContent).toBe("my note");
++      expect(comment?.textContent).toBe("my note\nsecond line");
 +      expect(label?.textContent).toBe("You:");
 +      const labelRect = label!.getBoundingClientRect();
 +      const commentRect = comment!.getBoundingClientRect();
 +      expect(labelRect.right).toBeLessThan(commentRect.left);
-+      expect(labelRect.top).toBeCloseTo(commentRect.top);
++      expect(firstTextBaseline(label!)).toBeCloseTo(firstTextBaseline(comment!));
 +      if (direction !== "inline") {
 +        expect(preview()?.querySelector("mark")?.textContent).toBe("cited words");
 +        expect(preview()?.textContent).not.toContain("the cited");
@@ -170,7 +179,7 @@ index 0000000000..dd096bd343
 +});
 diff --git a/apps/web/src/components/chat/AssistantCitationHoverPreview.tsx b/apps/web/src/components/chat/AssistantCitationHoverPreview.tsx
 new file mode 100644
-index 0000000000..ea0b9ad7fd
+index 0000000000..5f824cd7b1
 --- /dev/null
 +++ b/apps/web/src/components/chat/AssistantCitationHoverPreview.tsx
 @@ -0,0 +1,271 @@
@@ -354,7 +363,7 @@ index 0000000000..ea0b9ad7fd
 +function CommentLabel({ comment }: { comment: string }) {
 +  const gt = useGT();
 +  return (
-+    <span data-citation-hover-comment-block className="flex items-start gap-1.5" dir="ltr">
++    <span data-citation-hover-comment-block className="flex items-baseline gap-1.5" dir="ltr">
 +      <span className="shrink-0 text-2xs leading-5 font-semibold tracking-wide text-primary uppercase">
 +        {gt`You:`}
 +      </span>
