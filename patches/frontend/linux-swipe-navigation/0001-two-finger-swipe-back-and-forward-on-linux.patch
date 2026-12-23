@@ -129,7 +129,7 @@ index 96d6a93dd6..c02f425c12 100644
 +  });
  });
 diff --git a/apps/web/src/components/HistorySwipeNavigation.tsx b/apps/web/src/components/HistorySwipeNavigation.tsx
-index 9ed7888b5c..2b297d9572 100644
+index 9ed7888b5c..629d46d0f8 100644
 --- a/apps/web/src/components/HistorySwipeNavigation.tsx
 +++ b/apps/web/src/components/HistorySwipeNavigation.tsx
 @@ -5,6 +5,8 @@ import { cn, isMacPlatform } from "../lib/utils";
@@ -265,8 +265,12 @@ index 9ed7888b5c..2b297d9572 100644
                  sumX: 0,
                  sumY: 0,
                  notchesOnly: true,
-@@ -200,28 +230,33 @@ export function HistorySwipeNavigation() {
-         if (gesture.kind === "ignored") return;
+@@ -197,31 +227,36 @@ export function HistorySwipeNavigation() {
+         gesture.sumY += event.deltaY;
+         if (Math.abs(gesture.sumX) + Math.abs(gesture.sumY) < SWIPE_AXIS_LOCK_DISTANCE) return;
+         gesture = lockSwipeAxis({ ...gesture, path: [...gesture.path, ...event.composedPath()] });
+-        if (gesture.kind === "ignored") return;
++        if (gesture.kind !== "tracking") return;
        } else {
          const delta = gesture.direction === "back" ? -event.deltaX : event.deltaX;
 -        if (!moved) return release();
