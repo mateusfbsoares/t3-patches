@@ -2,9 +2,9 @@
 
 Swipe two fingers on the touchpad to go **back** (left to right) or **forward** (right to left) between threads, like in Firefox. It does the same as **Navigation: Back** and **Navigation: Forward**.
 
-While you swipe, a round arrow slides in from the edge of the chat and follows your fingers. Nothing happens until you lift your fingers: once the circle is blue, lifting navigates. Pull back until it turns grey again, or lift before it turns blue, to cancel. Resting your fingers mid-swipe just waits.
+A small round arrow slides in from the edge of the chat as you swipe. A short pull reveals the arrow, and a longer pull fills the circle with the accent color. Lift your fingers while the circle is filled to navigate. Pull back until the circle is outlined again, or lift early to cancel.
 
-Official T3 Code already has this gesture on macOS only. This patch turns it on for Linux and restyles the arrow for every platform: centered vertically, sliding fully in, and blue when releasing will navigate.
+Official T3 Code already has this gesture on macOS only. This patch turns it on for Linux and restyles the arrow on Linux and macOS. On Linux, a longer pull is required to move the arrow the full distance.
 
 The desktop app reports when your fingers lift. If that report never comes, the swipe gives up after 3 seconds without navigating. It is off in a web browser on Linux, which has no such report. Mouse wheel tilts move in whole notches and never navigate. Horizontal scrolling inside code blocks, tables, previews and dialogs keeps scrolling instead of navigating, as on macOS.
 
