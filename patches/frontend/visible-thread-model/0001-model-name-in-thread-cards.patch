@@ -1,0 +1,57 @@
+diff --git a/apps/web/src/components/sidebar/SidebarThreadRow.tsx b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
+--- a/apps/web/src/components/sidebar/SidebarThreadRow.tsx
++++ b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
+@@ -269,6 +269,20 @@
+ const DIMMED_PROJECT_ICON_CLASS_NAME =
+   "opacity-40 grayscale group-focus-within/sidebar-row:opacity-100 group-focus-within/sidebar-row:grayscale-0 group-hover/sidebar-row:opacity-100 group-hover/sidebar-row:grayscale-0";
+ 
++export function resolveSidebarThreadModelLabel(
++  thread: Pick<SidebarThreadSummary, "modelSelection" | "runtime">,
++  providerEntryByInstanceId: ReadonlyMap<string, SidebarProviderEntry>,
++): string {
++  const modelInstanceId = thread.runtime?.providerInstanceId ?? thread.modelSelection.instanceId;
++  const providerEntry = providerEntryByInstanceId.get(modelInstanceId) ?? null;
++  const selectedModel = providerEntry?.models.find(
++    (model) => model.slug === thread.modelSelection.model,
++  );
++  return selectedModel
++    ? getTriggerDisplayModelName(selectedModel, providerEntry?.driverKind)
++    : formatModelSlugName(thread.modelSelection.model);
++}
++
+ export function SidebarProviderStack(props: {
+   thread: SidebarThreadSummary;
+   providerEntryByInstanceId: ReadonlyMap<string, SidebarProviderEntry>;
+@@ -1222,12 +1236,7 @@
+   const showInstanceBadge =
+     providerEntry !== null &&
+     shouldShowInstanceBadge(providerEntry, props.providerEntryByInstanceId.values());
+-  const selectedModel = providerEntry?.models.find(
+-    (model) => model.slug === thread.modelSelection.model,
+-  );
+-  const modelLabel = selectedModel
+-    ? getTriggerDisplayModelName(selectedModel, providerEntry?.driverKind)
+-    : formatModelSlugName(thread.modelSelection.model);
++  const modelLabel = resolveSidebarThreadModelLabel(thread, props.providerEntryByInstanceId);
+ 
+   const lines = useThreadLines(thread, props.preview);
+ 
+@@ -1801,8 +1810,17 @@
+         return issueBadge;
+       case "agents":
+         return (
+-          <span aria-hidden className="pointer-events-none inline-flex shrink-0 items-center gap-1">
++          <span
++            aria-hidden
++            data-testid="sidebar-thread-model"
++            className="pointer-events-none inline-flex min-w-0 max-w-full shrink items-center gap-1"
++          >
+             {providerIcon}
++            {modelLabel ? (
++              <span className="max-w-32 min-w-0 truncate text-2xs leading-none font-normal text-secondary-label/80">
++                {modelLabel}
++              </span>
++            ) : null}
+           </span>
+         );
+       case "spacer":

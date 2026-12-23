@@ -1,0 +1,171 @@
+diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
+--- a/apps/web/src/components/Sidebar.tsx
++++ b/apps/web/src/components/Sidebar.tsx
+@@ -3868,6 +3868,9 @@
+                 environmentLabelOf={(thread) =>
+                   environmentLabelById.get(thread.environmentId) ?? null
+                 }
++                providerEntriesOf={(thread) =>
++                  providerEntriesByEnvironment.get(thread.environmentId) ?? EMPTY_PROVIDER_ENTRIES
++                }
+                 timestampFormat={timestampFormat}
+                 onSnoozeThread={(thread, choice) =>
+                   attemptSnooze(scopeThreadRef(thread.environmentId, thread.id), choice)
+diff --git a/apps/web/src/components/sidebar/SidebarThreadTabs.tsx b/apps/web/src/components/sidebar/SidebarThreadTabs.tsx
+--- a/apps/web/src/components/sidebar/SidebarThreadTabs.tsx
++++ b/apps/web/src/components/sidebar/SidebarThreadTabs.tsx
+@@ -12,9 +12,12 @@
+ import type { SnoozePreset } from "../Sidebar.snooze";
+ import { PreviewCard, PreviewCardPopup, PreviewCardTrigger } from "../ui/preview-card";
+ import {
++  resolveSidebarThreadModelLabel,
+   resolveThreadStatusPresentation,
++  SidebarProviderStack,
+   ThreadStateTime,
+   TopStatusIcon,
++  type SidebarProviderEntry,
+ } from "./SidebarThreadRow";
+ import { SnoozeHoverPicker } from "./SnoozeHoverPicker";
+ import { useThreadLines } from "./threadSummaryStore";
+@@ -24,6 +27,7 @@
+ 
+ const PREVIEW_DELAY_MS = 250;
+ const PREVIEW_THREAD_COUNT = 10;
++const EMPTY_PROVIDER_ENTRIES: ReadonlyMap<string, SidebarProviderEntry> = new Map();
+ 
+ interface SidebarTabContent {
+   /** Can be more than `threads`, which holds the loaded ones only. */
+@@ -37,6 +41,7 @@
+   tabs,
+   projectNameOf,
+   environmentLabelOf,
++  providerEntriesOf,
+   timestampFormat,
+   onSelect,
+   onOpenThread,
+@@ -47,6 +52,9 @@
+   tabs: Readonly<Record<SidebarTab, SidebarTabContent>>;
+   projectNameOf: (thread: EnvironmentThreadShell) => string | null;
+   environmentLabelOf: (thread: EnvironmentThreadShell) => string | null;
++  providerEntriesOf?: (
++    thread: EnvironmentThreadShell,
++  ) => ReadonlyMap<string, SidebarProviderEntry>;
+   timestampFormat?: TimestampFormat;
+   onSelect: (tab: SidebarTab) => void;
+   onOpenThread: (thread: EnvironmentThreadShell) => void;
+@@ -157,6 +165,9 @@
+                           thread={thread}
+                           projectName={projectNameOf(thread)}
+                           environmentLabel={environmentLabelOf(thread)}
++                          providerEntryByInstanceId={
++                            providerEntriesOf?.(thread) ?? EMPTY_PROVIDER_ENTRIES
++                          }
+                           timestampFormat={timestampFormat}
+                           onSnooze={
+                             onSnoozeThread ? (preset) => onSnoozeThread(thread, preset) : undefined
+@@ -195,6 +206,7 @@
+   thread,
+   projectName,
+   environmentLabel,
++  providerEntryByInstanceId,
+   timestampFormat,
+   onSnooze,
+   onUnsnooze,
+@@ -204,6 +216,7 @@
+   thread: EnvironmentThreadShell;
+   projectName: string | null;
+   environmentLabel: string | null;
++  providerEntryByInstanceId: ReadonlyMap<string, SidebarProviderEntry>;
+   timestampFormat?: TimestampFormat;
+   onSnooze?: (preset: Pick<SnoozePreset, "snoozedUntil">) => void;
+   onUnsnooze?: () => void;
+@@ -219,6 +232,9 @@
+   });
+   const lines = useThreadLines(thread);
+   const displayTitle = lines.title ?? thread.title;
++  const modelInstanceId = thread.runtime?.providerInstanceId ?? thread.modelSelection.instanceId;
++  const hasProvider = providerEntryByInstanceId.has(modelInstanceId);
++  const modelLabel = resolveSidebarThreadModelLabel(thread, providerEntryByInstanceId);
+   const canEditSnooze =
+     thread.snoozedUntil != null &&
+     onSnooze != null &&
+@@ -275,6 +291,21 @@
+         {projectName ? (
+           <span className="max-w-48 shrink-0 truncate text-muted-foreground">{projectName}</span>
+         ) : null}
++        {hasProvider || modelLabel ? (
++          <span
++            aria-hidden
++            data-testid="sidebar-tab-preview-model"
++            className="ml-auto inline-flex h-4 min-w-0 shrink-0 items-center gap-1 text-2xs text-muted-foreground/80"
++          >
++            <SidebarProviderStack
++              thread={thread}
++              providerEntryByInstanceId={providerEntryByInstanceId}
++            />
++            {modelLabel ? (
++              <span className="max-w-36 truncate leading-none font-normal">{modelLabel}</span>
++            ) : null}
++          </span>
++        ) : null}
+       </span>
+       {lines.description ? (
+         <span
+diff --git a/apps/web/src/components/Sidebar.tabs.browser.test.tsx b/apps/web/src/components/Sidebar.tabs.browser.test.tsx
+--- a/apps/web/src/components/Sidebar.tabs.browser.test.tsx
++++ b/apps/web/src/components/Sidebar.tabs.browser.test.tsx
+@@ -212,6 +212,54 @@
+   await expect.element(screen.getByText("Inbox is empty")).toBeVisible();
+ });
+ 
++it("shows the model label on thread cards and in tab hover previews", async () => {
++  setup();
++  vi.mocked(useQuietThreadShells).mockReturnValue([
++    thread("Idle", {
++      modelSelection: {
++        instanceId: ProviderInstanceId.make("claude"),
++        model: "claude-opus-4-6",
++      },
++    }),
++    thread("Running", {
++      ...running,
++      modelSelection: {
++        instanceId: ProviderInstanceId.make("codex"),
++        model: "gpt-5.4",
++      },
++    }),
++    {
++      ...threads[3]!,
++      modelSelection: {
++        instanceId: ProviderInstanceId.make("codex"),
++        model: "gpt-5.3-codex",
++      },
++    },
++    {
++      ...settled,
++      modelSelection: {
++        instanceId: ProviderInstanceId.make("claude"),
++        model: "claude-sonnet-4-6",
++      },
++    },
++  ]);
++  await using screen = await render(ui(340));
++  const cardModel = screen.getByTestId("sidebar-thread-model");
++  await expect.element(cardModel.getByText("Claude Opus 4.6")).toBeVisible();
++
++  const preview = page.getByTestId("sidebar-tab-preview");
++  for (const [tabName, expectedModel] of [
++    ["Working 1", "GPT-5.4"],
++    ["Snoozed 1", "GPT-5.3-Codex"],
++    ["Settled 1", "Claude Sonnet 4.6"],
++  ] as const) {
++    await screen.getByRole("tab", { name: tabName }).hover();
++    await expect
++      .element(preview.getByTestId("sidebar-tab-preview-model").getByText(expectedModel))
++      .toBeVisible();
++  }
++});
++
+ it.each([208, 240, 256, 280, 304, 340, 365])("fits every tab in a %ipx sidebar", async (width) => {
+   setup();
+   vi.mocked(useQuietThreadShells).mockReturnValue([

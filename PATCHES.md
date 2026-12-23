@@ -44,6 +44,8 @@ All current changes target the desktop frontend. The updater reads only [patches
 | [Thread Snippet](patches/frontend/thread-snippet) | [0004](patches/frontend/thread-snippet/0004-snippet-title-in-window-list.patch) | Uses the generated titles in Pop-out Window List. |
 | [Thread Snooze Hover](patches/frontend/thread-snooze-hover) | [0001](patches/frontend/thread-snooze-hover/0001-hover-snooze-time-to-change-duration.patch) | Keeps the snooze time badge visible on snoozed rows and opens a hover picker to the right to change the snooze duration or wake the thread, yielding the row's details hover card cleanly. |
 | [Thread Snooze Hover](patches/frontend/thread-snooze-hover) | [0002](patches/frontend/thread-snooze-hover/0002-hover-snooze-time-in-sidebar-tab-preview.patch) | Also opens the snooze duration hover picker from the snooze time badge in the Sidebar Tabs hover preview. |
+| [Visible Thread Model](patches/frontend/visible-thread-model) | [0001](patches/frontend/visible-thread-model/0001-model-name-in-thread-cards.patch) | Shows each thread's formatted model name in muted text beside its provider icon in sidebar thread cards. |
+| [Visible Thread Model](patches/frontend/visible-thread-model) | [0002](patches/frontend/visible-thread-model/0002-provider-and-model-in-sidebar-tab-preview.patch) | Shows each thread's current or last-used provider icon and model name in the Sidebar Tabs hover previews. |
 
 ## Maintaining a feature
 
