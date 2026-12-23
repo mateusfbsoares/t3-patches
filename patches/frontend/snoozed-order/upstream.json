@@ -1,0 +1,15 @@
+{
+  "title": "Snoozed Order",
+  "ends": "An official nightly sorts snoozed wake-time ties (including indefinite snoozes) by most recently snoozed first. Then remove the patch, its catalog rows and the fork branch.",
+  "link": "https://github.com/mateusfbsoares/t3-patches/tree/main/patches/frontend/snoozed-order",
+  "watch": [
+    {
+      "label": "sortSnoozedThreads",
+      "file": "packages/client-runtime/src/state/threadList.ts",
+      "from": "function sortSnoozedThreads",
+      "to": "\n}\n",
+      "fingerprint": "6203d7245ff0845a"
+    }
+  ],
+  "reviewed": "v0.1.18-nightly.20261221.6574"
+}
