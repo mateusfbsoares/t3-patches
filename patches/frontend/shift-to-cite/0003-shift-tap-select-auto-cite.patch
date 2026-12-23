@@ -88,10 +88,10 @@ index ed1a4bff82..50b354b6e1 100644
      ownerWindow.addEventListener("pointermove", onPointerMove, { passive: true });
 diff --git a/apps/web/src/components/chat/shiftToCite.browser.test.tsx b/apps/web/src/components/chat/shiftToCite.browser.test.tsx
 new file mode 100644
-index 0000000000..d7280e0b45
+index 0000000000..3e4a538bbe
 --- /dev/null
 +++ b/apps/web/src/components/chat/shiftToCite.browser.test.tsx
-@@ -0,0 +1,199 @@
+@@ -0,0 +1,203 @@
 +import { EnvironmentId, type AssistantCitation, ThreadId } from "@t3tools/contracts";
 +import { useState } from "react";
 +import { cdp, userEvent } from "vite-plus/test/browser";
@@ -269,6 +269,10 @@ index 0000000000..d7280e0b45
 +    "First paragraph of the reply, long enough to highlight.",
 +  );
 +  expect(onCite).not.toHaveBeenCalled();
++  // Confirm the cited range is visibly highlighted in the source message.
++  const source = document.querySelector<HTMLElement>("[data-assistant-citation-source]")!;
++  expect(source.dataset.citationHighlighted).toBe("true");
++  expect(CSS.highlights?.get("t3-assistant-citation")?.size).toBe(1);
 +});
 +
 +it("ignores Ctrl+key chords after citing and Ctrl+Shift+key shortcuts", async () => {

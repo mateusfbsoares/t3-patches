@@ -1,16 +1,21 @@
 diff --git a/apps/web/src/components/chat/AssistantSelectionToolbar.tsx b/apps/web/src/components/chat/AssistantSelectionToolbar.tsx
-index c3f197e0e0..169cfc0728 100644
+index c3f197e0e0..d5351a46c5 100644
 --- a/apps/web/src/components/chat/AssistantSelectionToolbar.tsx
 +++ b/apps/web/src/components/chat/AssistantSelectionToolbar.tsx
-@@ -6,6 +6,7 @@ import {
+@@ -6,6 +6,12 @@ import {
    type ScopedThreadRef,
  } from "@t3tools/contracts";
  import { useGT } from "gt-react";
-+import { DELAYED_CTRL_SIDE_CHAT_MS, SHIFT_CITE_EVENT, type ShiftCiteDetail } from "~/lib/shiftCite";
++import {
++  DELAYED_CTRL_SIDE_CHAT_MS,
++  flashCitedRange,
++  SHIFT_CITE_EVENT,
++  type ShiftCiteDetail,
++} from "~/lib/shiftCite";
  import { MessagesSquareIcon, QuoteIcon, Volume2Icon } from "lucide-react";
  import {
    type MouseEvent,
-@@ -137,6 +138,118 @@ export function AssistantSelectionToolbar({
+@@ -137,6 +143,123 @@ export function AssistantSelectionToolbar({
      if (!isWorking && toolbarRef.current) actionsRef.current?.selectionChanged();
    }, [isWorking]);
  
@@ -41,13 +46,16 @@ index c3f197e0e0..169cfc0728 100644
 +    delayedSideChatCleanupRef.current = null;
 +
 +    if (sideChat) {
++      const rangeSnapshot = captured.range.cloneRange();
 +      if (!onAskInSideChat?.(citation)) return;
 +      view.getSelection()?.removeAllRanges();
 +      actionsRef.current?.cancel();
 +      setSelection(null);
++      flashCitedRange(view, captured.source, rangeSnapshot);
 +      return;
 +    }
 +
++    const rangeSnapshot = captured.range.cloneRange();
 +    const sourceAnchor: AssistantCitationSourceAnchor = {
 +      source: captured.source,
 +      range: captured.range,
@@ -104,7 +112,9 @@ index c3f197e0e0..169cfc0728 100644
 +          editor.dispatchEvent(
 +            new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
 +          );
-+          onAskInSideChat(citation);
++          if (onAskInSideChat(citation)) {
++            flashCitedRange(view, captured.source, rangeSnapshot);
++          }
 +        }
 +      },
 +      opts,
@@ -131,15 +141,24 @@ index c3f197e0e0..169cfc0728 100644
      if (!viewport) return;
 diff --git a/apps/web/src/lib/shiftCite.ts b/apps/web/src/lib/shiftCite.ts
 new file mode 100644
-index 0000000000..a56e37f60f
+index 0000000000..2201b80182
 --- /dev/null
 +++ b/apps/web/src/lib/shiftCite.ts
-@@ -0,0 +1,14 @@
+@@ -0,0 +1,67 @@
 +/** Dispatched on the document when a Shift-driven selection finishes and should be cited. */
 +export const SHIFT_CITE_EVENT = "t3:shift-cite";
 +
 +/** Grace window after Shift release in which a lone Ctrl tap upgrades a main-chat cite to a side chat. */
 +export const DELAYED_CTRL_SIDE_CHAT_MS = 1000;
++
++const SIDE_CHAT_HIGHLIGHT_NAME = "t3-assistant-citation";
++const SIDE_CHAT_HIGHLIGHT_OPACITY = "--assistant-citation-highlight-opacity";
++const SIDE_CHAT_HIGHLIGHT_PEAK = 0.45;
++const SIDE_CHAT_HIGHLIGHT_HOLD_MS = 1600;
++const SIDE_CHAT_HIGHLIGHT_FADE_MS = 500;
++const SIDE_CHAT_HIGHLIGHT_TOTAL_MS = SIDE_CHAT_HIGHLIGHT_HOLD_MS + SIDE_CHAT_HIGHLIGHT_FADE_MS;
++
++const activeFlashes = new WeakMap<Window, () => void>();
 +
 +export type ShiftCiteDetail = {
 +  /** True when Ctrl was held or tapped together with Shift, routing the citation to a side chat. */
@@ -148,4 +167,48 @@ index 0000000000..a56e37f60f
 +
 +export function dispatchShiftCite(doc: Document, detail: ShiftCiteDetail): void {
 +  doc.dispatchEvent(new CustomEvent<ShiftCiteDetail>(SHIFT_CITE_EVENT, { detail }));
++}
++
++/**
++ * Briefly highlights a cited range in the main thread so Shift+Ctrl side-chat citations give
++ * immediate visual confirmation of what was selected.
++ */
++export function flashCitedRange(view: Window, source: HTMLElement, range: Range): () => void {
++  activeFlashes.get(view)?.();
++  const registry = view.CSS?.highlights;
++  if (!view.Highlight || !registry || !source.isConnected) return () => {};
++
++  const cloned = range.cloneRange();
++  const highlight = new view.Highlight(cloned);
++  registry.set(SIDE_CHAT_HIGHLIGHT_NAME, highlight);
++  source.dataset.citationHighlighted = "true";
++
++  let stopped = false;
++  let animation: Animation | null = null;
++  const cleanup = () => {
++    if (stopped) return;
++    stopped = true;
++    animation?.cancel();
++    animation = null;
++    if (registry.get(SIDE_CHAT_HIGHLIGHT_NAME) === highlight) {
++      registry.delete(SIDE_CHAT_HIGHLIGHT_NAME);
++      delete source.dataset.citationHighlighted;
++    }
++    if (activeFlashes.get(view) === cleanup) {
++      activeFlashes.delete(view);
++    }
++  };
++  activeFlashes.set(view, cleanup);
++
++  const holdEnd = SIDE_CHAT_HIGHLIGHT_HOLD_MS / SIDE_CHAT_HIGHLIGHT_TOTAL_MS;
++  animation = source.animate(
++    [
++      { offset: 0, [SIDE_CHAT_HIGHLIGHT_OPACITY]: SIDE_CHAT_HIGHLIGHT_PEAK },
++      { offset: holdEnd, [SIDE_CHAT_HIGHLIGHT_OPACITY]: SIDE_CHAT_HIGHLIGHT_PEAK },
++      { offset: 1, [SIDE_CHAT_HIGHLIGHT_OPACITY]: 0 },
++    ],
++    { duration: SIDE_CHAT_HIGHLIGHT_TOTAL_MS, easing: "ease-out" },
++  );
++  void animation.finished.then(cleanup, () => {});
++  return cleanup;
 +}
