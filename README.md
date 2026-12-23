@@ -22,7 +22,7 @@ Unofficial patches for the T3 Code desktop app. This project is independent of T
 | [Read From Here Shortcut](patches/frontend/read-from-here-shortcut) | Press Ctrl+Shift+R to read a reply aloud from the selection, or from the word closest to the mouse. Esc stops, and F5 reloads the app instead. |
 | [Response Usage](patches/frontend/response-usage) | Show what Codex, Claude and Antigravity have left right now and when it resets, also before starting a chat, and which responses used a lot. Click a provider to move every active thread to it, except the ones you locked. |
 | [Restore Thread Windows](patches/frontend/restore-thread-windows) | Threads you had open in their own windows open again, maximized or at the same size, when the app restarts. |
-| [Scroll Keys](patches/frontend/scroll-keys) | Scroll the focused chat, main or side, with Ctrl+Shift+J and Ctrl+Shift+K instead of the touchpad or mouse wheel. |
+| [Scroll Keys](patches/frontend/scroll-keys) | Scroll the focused chat, main or side, with Alt+Shift+J and Alt+Shift+K instead of the touchpad or mouse wheel. |
 | [Selection Actions in Header](patches/frontend/selection-actions-in-header) | Selecting text no longer opens a toolbar over it. Cite, Ask in side chat and Read from here appear beside the thread title. |
 | [Settle Only Key](patches/frontend/settle-only-key) | The settle key never un-settles. On a settled thread it opens an active one. |
 | [Shift Hover Select](patches/frontend/shift-hover-select) | Highlight text by moving the mouse with Shift held, without clicking. |
