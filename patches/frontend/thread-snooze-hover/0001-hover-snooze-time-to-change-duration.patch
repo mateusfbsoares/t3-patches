@@ -1,5 +1,5 @@
 diff --git a/apps/web/src/components/sidebar/SidebarThreadRow.tsx b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
-index db5ab8c7..07152f50 100644
+index fa29831c97..4e3d12dcd3 100644
 --- a/apps/web/src/components/sidebar/SidebarThreadRow.tsx
 +++ b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
 @@ -3,6 +3,7 @@ import { useSharedThreadPullRequestBadge } from "~/state/pullRequests";
@@ -10,7 +10,7 @@ index db5ab8c7..07152f50 100644
  import { ThreadTerminalStatusButton } from "../ThreadStatusIndicators";
  import { discardComposerDraft } from "../../lib/discardComposerDraft";
  import { formatWorktreePathForDisplay } from "../../worktreeCleanup";
-@@ -1332,6 +1333,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -1336,6 +1337,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
      onSnooze(threadRef, preset);
    };
    const [snoozeMenuOpenRaw, setSnoozeMenuOpen] = useState(false);
@@ -18,7 +18,7 @@ index db5ab8c7..07152f50 100644
    // If the turn isn't queued even at zero message age, no clock reading
    // could make it queued. Skip the clock reset and its extra render as the
    // thread streams. Otherwise keep the clock in state so the compiler can't freeze it.
-@@ -1365,6 +1367,10 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -1369,6 +1371,10 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
    // Closing here, not just masking, keeps the menu from reopening when the button returns.
    if (snoozeMenuOpenRaw && !showSnoozeButton) setSnoozeMenuOpen(false);
    const snoozeMenuOpen = snoozeMenuOpenRaw && showSnoozeButton;
@@ -29,7 +29,7 @@ index db5ab8c7..07152f50 100644
    const hasStatusSlotControls = props.settlementSupported || showSnoozeButton || hasUnsentDraft;
    const jumpHintLabel = snoozeMenuOpen ? null : props.jumpLabel;
    const handlePrClick = (event: ReactMouseEvent<HTMLElement>, targetUrl?: string) => {
-@@ -2042,7 +2048,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -2046,7 +2052,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
          ) : null}
          <ThreadHoverCardTrigger
            card={detailsTooltip}
@@ -40,7 +40,7 @@ index db5ab8c7..07152f50 100644
            render={
              <div
                ref={rowRef}
-@@ -2136,7 +2144,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -2140,7 +2148,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                  <span
                    className={cn(
                      "inline-flex justify-end tabular-nums text-secondary-label transition-opacity",
@@ -51,7 +51,7 @@ index db5ab8c7..07152f50 100644
                      // Snooze and Settle are wider than the time, so they take its place instead of
                      // covering the title. Hidden, it must not take their clicks.
                      hoverControlRenders &&
-@@ -2151,11 +2161,33 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -2155,11 +2165,33 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                        <PendingSyncLabel />
                      </span>
                    ) : variantAction === "unsnooze" && props.snoozedUntil !== null ? (
@@ -90,7 +90,7 @@ index db5ab8c7..07152f50 100644
                    ) : (inFolder || isWokeStatus) && topStatus ? (
                      // Folder rows have no status line, so the status takes the time slot.
                      // Outline rows keep the room for the title and show the icon alone.
-@@ -2187,8 +2219,13 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -2191,8 +2223,13 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                      onClick={handleUnsnoozeClick}
                      onPointerDown={handleActionPointerDown}
                      className={cn(
@@ -108,7 +108,7 @@ index db5ab8c7..07152f50 100644
                      <AlarmClockOffIcon className="mb-px size-3" />
 diff --git a/apps/web/src/components/sidebar/SnoozeHoverPicker.browser.test.tsx b/apps/web/src/components/sidebar/SnoozeHoverPicker.browser.test.tsx
 new file mode 100644
-index 00000000..5f6d5c4a
+index 0000000000..5f6d5c4a5d
 --- /dev/null
 +++ b/apps/web/src/components/sidebar/SnoozeHoverPicker.browser.test.tsx
 @@ -0,0 +1,46 @@
@@ -160,7 +160,7 @@ index 00000000..5f6d5c4a
 +});
 diff --git a/apps/web/src/components/sidebar/SnoozeHoverPicker.tsx b/apps/web/src/components/sidebar/SnoozeHoverPicker.tsx
 new file mode 100644
-index 00000000..cbab610e
+index 0000000000..89ebaf7aea
 --- /dev/null
 +++ b/apps/web/src/components/sidebar/SnoozeHoverPicker.tsx
 @@ -0,0 +1,172 @@
@@ -197,8 +197,8 @@ index 00000000..cbab610e
 +  environmentId: EnvironmentId;
 +  timestampFormat: TimestampFormat;
 +  onSnooze: (preset: Pick<SnoozePreset, "snoozedUntil">) => void;
-+  onUnsnooze?: () => void;
-+  onOpenChange?: (open: boolean) => void;
++  onUnsnooze?: (() => void) | undefined;
++  onOpenChange?: ((open: boolean) => void) | undefined;
 +  side?: "right" | "bottom" | "left" | "top";
 +  align?: "start" | "center" | "end";
 +  sideOffset?: number;

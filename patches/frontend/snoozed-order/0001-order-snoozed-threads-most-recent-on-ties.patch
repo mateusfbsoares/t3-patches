@@ -1,5 +1,5 @@
 diff --git a/packages/client-runtime/src/state/threadList.test.ts b/packages/client-runtime/src/state/threadList.test.ts
-index 70361237..adc01f2b 100644
+index 703612379d..adc01f2b34 100644
 --- a/packages/client-runtime/src/state/threadList.test.ts
 +++ b/packages/client-runtime/src/state/threadList.test.ts
 @@ -4,7 +4,11 @@ import { describe, expect, it } from "vite-plus/test";
@@ -55,11 +55,11 @@ index 70361237..adc01f2b 100644
 +  });
  });
 diff --git a/packages/client-runtime/src/state/threadList.ts b/packages/client-runtime/src/state/threadList.ts
-index 1849e624..e6047d32 100644
+index ca0cac0e47..98d4704138 100644
 --- a/packages/client-runtime/src/state/threadList.ts
 +++ b/packages/client-runtime/src/state/threadList.ts
-@@ -47,13 +47,20 @@ export interface FilterVisibleThreadListOptions {
- const EMPTY_KEYS: ReadonlySet<string> = new Set();
+@@ -56,13 +56,20 @@ const EMPTY_KEYS: ReadonlySet<string> = new Set();
+ const NO_MESSAGE_MATCHES: ThreadListMessageMatches = new Map();
  const EMPTY_THREADS: ReadonlyArray<never> = [];
  
 -function sortSnoozedThreads<T extends { readonly snoozedUntil?: string | null | undefined }>(

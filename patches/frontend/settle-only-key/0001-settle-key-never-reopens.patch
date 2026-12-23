@@ -1,19 +1,16 @@
 diff --git a/apps/web/src/components/Sidebar.shortcuts.browser.test.tsx b/apps/web/src/components/Sidebar.shortcuts.browser.test.tsx
-index c42f9244db..c32beda5f1 100644
+index c313b04104..70d2a62677 100644
 --- a/apps/web/src/components/Sidebar.shortcuts.browser.test.tsx
 +++ b/apps/web/src/components/Sidebar.shortcuts.browser.test.tsx
-@@ -1,6 +1,8 @@
- import { createMemoryHistory } from "@tanstack/react-router";
+@@ -1,12 +1,17 @@
 +import { WS_METHODS } from "@t3tools/contracts";
- import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
  import type * as Context from "effect/Context";
 +import * as Effect from "effect/Effect";
  import { expect, it, vi } from "vite-plus/test";
  import { page, userEvent } from "vite-plus/test/browser";
  
-@@ -10,8 +12,11 @@ import "~/components/ChatView";
- import { __setClientSettingsForTests } from "~/hooks/useSettings";
- import { getRouter } from "~/router";
+ // The thread route loads ChatView lazily; its first transform would eat the test's timeout.
+ import "~/components/ChatView";
  import {
 +  answerRpc,
 +  dispatchedCommands,
@@ -23,7 +20,7 @@ index c42f9244db..c32beda5f1 100644
    threadWithHistory,
    type FakeDriver,
  } from "../../test/fakeEnvironment";
-@@ -36,6 +41,7 @@ vi.mock(import("~/state/server"), async (original) => {
+@@ -31,6 +36,7 @@ vi.mock(import("~/state/server"), async (original) => {
      { key: "mod+1", command: "thread.jump.1", when: "!previewFocus" },
      { key: "ctrl+e", command: "thread.next", when: "!terminalFocus" },
      { key: "ctrl+q", command: "thread.previous", when: "!terminalFocus" },
@@ -31,9 +28,9 @@ index c42f9244db..c32beda5f1 100644
    ]);
    return { ...actual, primaryServerKeybindingsAtom: Atom.make(keybindings) };
  });
-@@ -87,3 +93,38 @@ it("keeps custom thread shortcuts working after the composer takes focus", async
+@@ -73,3 +79,33 @@ it("keeps custom thread shortcuts working after the composer takes focus", async
    await userEvent.keyboard("{Meta>}1{/Meta}");
-   expect(router.history.location.pathname).toBe(path(second.id));
+   expect(app.router.history.location.pathname).toBe(path(second.id));
  });
 +
 +it.each([
@@ -52,15 +49,10 @@ index c42f9244db..c32beda5f1 100644
 +  });
 +  const openScratch = vi.fn(() => Effect.succeed({ projectId: PROJECT_ID }));
 +  using _scratch = answerRpc(WS_METHODS.projectsEnsureScratch, openScratch);
-+  __setClientSettingsForTests({
-+    ...DEFAULT_CLIENT_SETTINGS,
-+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
-+  });
 +  await page.viewport(1400, 900);
 +  const path = (id: string) => `/${ENVIRONMENT_ID}/${id}`;
-+  const router = getRouter(createMemoryHistory({ initialEntries: [path(settled.id)] }));
-+  await router.load();
-+  await using _app = await render(<AppRoot router={router} />, { router: false });
++  await using app = await openApp(path(settled.id));
++  const { router } = app;
 +  await userEvent.click(page.getByTestId("composer-editor"));
 +  await userEvent.keyboard("{Control>}y{/Control}");
 +
@@ -71,7 +63,7 @@ index c42f9244db..c32beda5f1 100644
 +  expect(dispatchedCommands().map((command) => command.type)).not.toContain("thread.unsettle");
 +});
 diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
-index 17d771e777..bf17c645d8 100644
+index 221188505c..1c64669f9f 100644
 --- a/apps/web/src/components/Sidebar.tsx
 +++ b/apps/web/src/components/Sidebar.tsx
 @@ -2,7 +2,11 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
@@ -87,7 +79,7 @@ index 17d771e777..bf17c645d8 100644
  import {
    dropThreadContext,
    endThreadContextDrag,
-@@ -143,6 +147,7 @@ import {
+@@ -146,6 +150,7 @@ import {
    useThreadActions,
  } from "../hooks/useThreadActions";
  import { useHandleNewThread } from "../hooks/useHandleNewThread";
@@ -95,7 +87,7 @@ index 17d771e777..bf17c645d8 100644
  import { useProjectPin } from "../hooks/useProjectGroupUpdate";
  import { useSidebarProjectGroups } from "../hooks/useSidebarProjectGroups";
  import { isCommandPaletteOpen, openCommandPalette } from "../commandPaletteBus";
-@@ -1920,6 +1925,41 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -1951,6 +1956,41 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
      };
    };
  
@@ -137,7 +129,7 @@ index 17d771e777..bf17c645d8 100644
    const attemptSettle = (
      threadRef: ScopedThreadRef,
      opts: { coSettlingKeys?: ReadonlySet<string> } = {},
-@@ -1962,8 +2002,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -1993,8 +2033,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
      })();
    };
    const attemptSettleStable = useStableCallback(attemptSettle);
@@ -151,11 +143,31 @@ index 17d771e777..bf17c645d8 100644
    // Send-and-next stops at the end of the list (new thread) instead of wrapping to the top.
    const planNextThreadStable = useStableCallback(
      (threadRef: ScopedThreadRef) =>
+diff --git a/apps/web/src/components/chat/useThreadLifecycle.tsx b/apps/web/src/components/chat/useThreadLifecycle.tsx
+index 9971d023a9..53b7e3af73 100644
+--- a/apps/web/src/components/chat/useThreadLifecycle.tsx
++++ b/apps/web/src/components/chat/useThreadLifecycle.tsx
+@@ -777,13 +777,9 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
+       if (eventDocument(event).querySelector(TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR) !== null)
+         return false;
+       if (!threadTriagePermitted(environmentId)) return false;
+-      // A held key would toggle back on every repeat; act on the first press only.
++      // A held key would go on to settle the thread it opens; act on the first press only.
+       if (event.repeat || !activeThreadShell || !activeThreadRef || !serverConfigLoaded) return;
+-      if (activeThreadSettled) {
+-        void handleUnsettleActiveThread();
+-        return;
+-      }
+-      if (settleAndAdvance(activeThreadRef)) return;
++      if (settleAndAdvance(activeThreadRef) || activeThreadSettled) return;
+       void settleThread(activeThreadRef).then(
+         toastThreadActionFailure(messages(msg("Failed to settle thread"))),
+       );
 diff --git a/apps/web/src/components/threadActionMenu.logic.ts b/apps/web/src/components/threadActionMenu.logic.ts
-index 67aee61eab..5061bddeaf 100644
+index 56f7a4b56e..695cad61e5 100644
 --- a/apps/web/src/components/threadActionMenu.logic.ts
 +++ b/apps/web/src/components/threadActionMenu.logic.ts
-@@ -255,7 +255,6 @@ export function buildGroupMenuItems(
+@@ -260,7 +260,6 @@ export function buildGroupMenuItems(
  export const THREAD_ACTION_SHORTCUTS: Partial<Record<ThreadActionMenuId, KeybindingCommand>> = {
    popout: "thread.popout",
    settle: "thread.settle",
@@ -199,19 +211,3 @@ index ac5112c65f..3cc2c21969 100644
      lastVisitedAt: AT,
      deletedAt: null,
      ...(thread.woke ? { snoozedAt: AT, snoozedUntil: WOKE_AT } : {}),
-diff --git a/apps/web/src/components/chat/useThreadLifecycle.tsx b/apps/web/src/components/chat/useThreadLifecycle.tsx
-index 1ace3a5eba..95c1f978b9 100644
---- a/apps/web/src/components/chat/useThreadLifecycle.tsx
-+++ b/apps/web/src/components/chat/useThreadLifecycle.tsx
-@@ -753,9 +753,5 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
-       if (!threadTriagePermitted(environmentId)) return false;
--      // A held key would toggle back on every repeat; act on the first press only.
-+      // A held key would go on to settle the thread it opens; act on the first press only.
-       if (event.repeat || !activeThreadShell || !activeThreadRef || !serverConfigLoaded) return;
--      if (activeThreadSettled) {
--        void handleUnsettleActiveThread();
--        return;
--      }
--      if (settleAndAdvance(activeThreadRef)) return;
-+      if (settleAndAdvance(activeThreadRef) || activeThreadSettled) return;
-       void settleThread(activeThreadRef).then(

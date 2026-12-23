@@ -1,8 +1,8 @@
 diff --git a/apps/web/src/components/ChatView.tsx b/apps/web/src/components/ChatView.tsx
-index 467f28b40e..fda7de2dd2 100644
+index 5bc2201a82..fab4809db7 100644
 --- a/apps/web/src/components/ChatView.tsx
 +++ b/apps/web/src/components/ChatView.tsx
-@@ -377,6 +377,7 @@ import {
+@@ -373,6 +373,7 @@ import {
    RevertConfirmHost,
  } from "./chat/ChatOverlayHosts";
  import type { AssistantCitationRequest } from "./chat/AssistantCitationSource";
@@ -10,7 +10,7 @@ index 467f28b40e..fda7de2dd2 100644
  import { useCitedHistory } from "./chat/citationProcedure";
  import type {
    MessagesTimelineHistoryControls,
-@@ -859,6 +860,7 @@ export default function ChatView(props: ChatViewProps) {
+@@ -854,6 +855,7 @@ export default function ChatView(props: ChatViewProps) {
    const composerFilesRef = useRef<ComposerFileAttachment[]>([]);
    const composerTerminalContextsRef = useRef<TerminalContextDraft[]>([]);
    const branchToolbarRef = useRef<BranchToolbarHandle>(null);
@@ -18,7 +18,7 @@ index 467f28b40e..fda7de2dd2 100644
    const citeAssistantText = (
      citation: AssistantCitation,
      sourceAnchor: AssistantCitationSourceAnchor,
-@@ -4301,6 +4303,7 @@ export default function ChatView(props: ChatViewProps) {
+@@ -4251,6 +4253,7 @@ export default function ChatView(props: ChatViewProps) {
                    citationRequest={citationRequest}
                    citationHistory={citationHistory}
                    onCiteAssistantText={citeAssistantTextStable}
@@ -26,7 +26,7 @@ index 467f28b40e..fda7de2dd2 100644
                    getShortcutContext={getShortcutContextStable}
                    {...(sideChat.available && sideChatDisabledReason === null
                      ? { onAskAssistantTextInSideChat: askInSideChatStable }
-@@ -4508,6 +4511,7 @@ export default function ChatView(props: ChatViewProps) {
+@@ -4463,6 +4466,7 @@ export default function ChatView(props: ChatViewProps) {
                                  }
                                  onMultipleModelSelectionsChange={setMultipleModelSelectionsStable}
                                  composerRef={composerRef}
@@ -158,7 +158,7 @@ index c3f197e0e0..46c9e27289 100644
      const toolbar = toolbarRef.current;
      if (!toolbar || event.isComposing || event.defaultPrevented) return;
 diff --git a/apps/web/src/components/chat/ChatComposer.tsx b/apps/web/src/components/chat/ChatComposer.tsx
-index 4e2aab80a4..424bf1d848 100644
+index 551de1b77f..4f16d83de2 100644
 --- a/apps/web/src/components/chat/ChatComposer.tsx
 +++ b/apps/web/src/components/chat/ChatComposer.tsx
 @@ -57,6 +57,7 @@ import type {
@@ -169,7 +169,7 @@ index 4e2aab80a4..424bf1d848 100644
    EnvironmentRequestInvalidError,
    AuthOrchestrationOperateScope,
    AuthProvidersManageScope,
-@@ -196,7 +197,7 @@ import {
+@@ -200,7 +201,7 @@ import {
    useAttachmentUploadStore,
  } from "../../lib/attachmentUploadQueue";
  import { attachmentUploadBlockReason } from "../../lib/attachmentUploadState";
@@ -178,7 +178,7 @@ index 4e2aab80a4..424bf1d848 100644
  import { useDictationSubmissionShortcut } from "../../speech/useDictationSubmissionShortcut";
  import {
    useEnvironmentSpeechInput,
-@@ -311,6 +312,7 @@ import { importComposerThreadAttachment } from "./composerThreadImport";
+@@ -321,6 +322,7 @@ import { importComposerThreadAttachment } from "./composerThreadImport";
  import { observeResize } from "~/lib/observeResize";
  
  const isEnvironmentRequestInvalidError = Schema.is(EnvironmentRequestInvalidError);
@@ -186,7 +186,7 @@ index 4e2aab80a4..424bf1d848 100644
  import { toastManager } from "../ui/toast";
  
  import { ArrowRightIcon, BuildingIcon, PlayIcon, ReplyIcon } from "lucide-react";
-@@ -593,6 +595,7 @@ export interface ChatComposerProps {
+@@ -607,6 +609,7 @@ export interface ChatComposerProps {
    composerFilesRef: React.RefObject<ComposerFileAttachment[]>;
    composerTerminalContextsRef: React.RefObject<TerminalContextDraft[]>;
    composerRef: React.RefObject<ChatComposerHandle | null>;
@@ -194,7 +194,7 @@ index 4e2aab80a4..424bf1d848 100644
    onPageScrollKeyDown: (key: TimelineScrollKey, repeat: boolean) => boolean;
    onPageScrollKeyUp: (key: string) => void;
    onPageScrollRelease: () => void;
-@@ -794,6 +797,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+@@ -809,6 +812,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
      onComposerOverlayHeightChange,
      promptRef,
      composerRef,
@@ -202,7 +202,7 @@ index 4e2aab80a4..424bf1d848 100644
      composerImagesRef,
      composerFilesRef,
      composerTerminalContextsRef,
-@@ -2511,6 +2515,23 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+@@ -2527,6 +2531,23 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
    const composerSuggestionsVisible =
      composerMenuOpen && !hiddenThread && !speechInput.freezesEditor;
    const composerSuggestionListVisible = composerSuggestionsVisible && composerMenuItems.length > 0;
@@ -226,7 +226,7 @@ index 4e2aab80a4..424bf1d848 100644
    const dictationShortcutLabel = useDictationShortcut({
      keybindings,
      speech: speechInput,
-@@ -2518,6 +2539,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+@@ -2534,6 +2555,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
      disabled: dictationDisabled,
      terminalOpen,
      modelPickerOpen: isComposerModelPickerOpen,
@@ -238,7 +238,7 @@ index 4e2aab80a4..424bf1d848 100644
    });
    const dictationLevelFloats =
 diff --git a/apps/web/src/components/chat/MessagesTimeline.tsx b/apps/web/src/components/chat/MessagesTimeline.tsx
-index 274de57d7d..144f58eed1 100644
+index 54d6836c53..be330f87d3 100644
 --- a/apps/web/src/components/chat/MessagesTimeline.tsx
 +++ b/apps/web/src/components/chat/MessagesTimeline.tsx
 @@ -96,7 +96,10 @@ import {
@@ -253,7 +253,7 @@ index 274de57d7d..144f58eed1 100644
  import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
  import type { ShortcutMatchContext } from "~/keybindings";
  import { type AssistantCitationRequest } from "./AssistantCitationSource";
-@@ -278,6 +281,7 @@ interface MessagesTimelineProps {
+@@ -279,6 +282,7 @@ interface MessagesTimelineProps {
    ) => boolean;
    getShortcutContext?: (target?: EventTarget | null) => ShortcutMatchContext;
    onAskAssistantTextInSideChat?: (citation: AssistantCitation) => boolean;
@@ -261,7 +261,7 @@ index 274de57d7d..144f58eed1 100644
    onReplyToResponse?: TimelineRowSharedState["onReplyToResponse"];
    isWorking: boolean;
    /** The thread is catching up from a cached copy, whose working state may be stale. */
-@@ -424,6 +428,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
+@@ -425,6 +429,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
    onCiteAssistantText,
    getShortcutContext,
    onAskAssistantTextInSideChat,
@@ -269,7 +269,7 @@ index 274de57d7d..144f58eed1 100644
    onReplyToResponse,
    isWorking,
    syncing = false,
-@@ -1924,6 +1929,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
+@@ -1926,6 +1931,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
                  isWorking={isWorking}
                  viewport={timelineViewportElement}
                  threadRef={citationThreadRef}
@@ -561,7 +561,7 @@ index b41262de6c..963679c2b4 100644
 +  expect(main.start).toHaveBeenCalledOnce();
 +});
 diff --git a/apps/web/src/speech/useDictationShortcut.ts b/apps/web/src/speech/useDictationShortcut.ts
-index 5c3a18c078..33be727d1c 100644
+index 3146a3ea0f..ecdd8cfa6e 100644
 --- a/apps/web/src/speech/useDictationShortcut.ts
 +++ b/apps/web/src/speech/useDictationShortcut.ts
 @@ -30,6 +30,12 @@ type SpeechActions = {
@@ -646,16 +646,16 @@ index 5c3a18c078..33be727d1c 100644
  // The held chord outlives the editor that started it: switching threads can unmount that editor.
  let held: HoldPress | null = null;
  let holdGeneration = 0;
-@@ -198,7 +239,7 @@ export function useDictationShortcut(input: ShortcutInput) {
-     targets.set(id.current, () => current.current);
- 
+@@ -205,7 +246,7 @@ export function useDictationShortcut(input: ShortcutInput) {
+       composingIn = null;
+     };
      const onKeyDown = (event: KeyboardEvent) => {
 -      if (!ownsShortcut(targets, id.current, view)) return;
 +      if (!ownsShortcut(targets, id.current, view, event)) return;
        if (event.isComposing || event.keyCode === 229) return;
        const { speech } = current.current;
        if (
-@@ -250,6 +291,10 @@ export function useDictationShortcut(input: ShortcutInput) {
+@@ -259,6 +300,10 @@ export function useDictationShortcut(input: ShortcutInput) {
          void speech.stop();
          return;
        }
@@ -666,7 +666,7 @@ index 5c3a18c078..33be727d1c 100644
        beginHold({
          view,
          generation: holdGeneration,
-@@ -257,8 +302,8 @@ export function useDictationShortcut(input: ShortcutInput) {
+@@ -266,8 +311,8 @@ export function useDictationShortcut(input: ShortcutInput) {
          modifiers: ["Alt", "Control", "Meta", "Shift"].filter((key) => event.getModifierState(key)),
          startedAt: performance.now(),
          mode,
@@ -677,7 +677,7 @@ index 5c3a18c078..33be727d1c 100644
        });
      };
      const relay = (event: KeyboardEvent) => {
-@@ -278,6 +323,13 @@ export function useDictationShortcut(input: ShortcutInput) {
+@@ -291,6 +336,13 @@ export function useDictationShortcut(input: ShortcutInput) {
      };
    }, [mode, subscribeKeys, view]);
  

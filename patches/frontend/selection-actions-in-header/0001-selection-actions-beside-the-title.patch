@@ -1,8 +1,8 @@
 diff --git a/apps/web/src/components/chat/AssistantSelectionToolbar.tsx b/apps/web/src/components/chat/AssistantSelectionToolbar.tsx
-index c3f197e0e07..429f19159ed 100644
+index 0ccfb266e0..3e4c639535 100644
 --- a/apps/web/src/components/chat/AssistantSelectionToolbar.tsx
 +++ b/apps/web/src/components/chat/AssistantSelectionToolbar.tsx
-@@ -31,6 +31,7 @@ import {
+@@ -36,6 +36,7 @@ import {
    type SelectionPoint,
  } from "~/lib/selectionActions";
  import { useOwnerWindow } from "~/lib/ownerWindow";
@@ -10,7 +10,7 @@ index c3f197e0e07..429f19159ed 100644
  import { primaryServerKeybindingsAtom } from "~/state/server";
  import { Button } from "../ui/button";
  import { usePortalContainer } from "../ui/portal-container";
-@@ -116,7 +117,7 @@ export function AssistantSelectionToolbar({
+@@ -160,7 +161,7 @@ export function AssistantSelectionToolbar({
    // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- measures the toolbar DOM node and places it beside the selection before paint; its size follows the actions shown
    useLayoutEffect(() => {
      const toolbar = toolbarRef.current;
@@ -19,7 +19,7 @@ index c3f197e0e07..429f19159ed 100644
      const viewport = { width: view.innerWidth, height: view.innerHeight };
      // Set before measuring: a narrow timeline wraps the actions, which changes the height, and
      // an earlier position near the right edge would wrap them sooner.
-@@ -246,9 +247,11 @@ export function AssistantSelectionToolbar({
+@@ -341,9 +342,11 @@ export function AssistantSelectionToolbar({
    };
    const cite = (event: MouseEvent<HTMLButtonElement>) => {
      let { sourceAnchor } = selection;
@@ -32,7 +32,7 @@ index c3f197e0e07..429f19159ed 100644
        !("pointerType" in event.nativeEvent && event.nativeEvent.pointerType === "touch")
      ) {
        const source = sourceAnchor.source.getBoundingClientRect();
-@@ -276,12 +279,20 @@ export function AssistantSelectionToolbar({
+@@ -371,12 +374,20 @@ export function AssistantSelectionToolbar({
      dismiss();
    };
    if (!onCite && !onAskInSideChat && !readable) return null;
@@ -54,7 +54,7 @@ index c3f197e0e07..429f19159ed 100644
        onPointerDown={(event) => event.preventDefault()}
        onKeyDown={(event) => {
          event.stopPropagation();
-@@ -321,6 +332,6 @@ export function AssistantSelectionToolbar({
+@@ -416,7 +427,7 @@ export function AssistantSelectionToolbar({
          </Button>
        ) : null}
      </div>,
@@ -62,11 +62,12 @@ index c3f197e0e07..429f19159ed 100644
 +    slot ?? portalContainer ?? document.body,
    );
  }
+ 
 diff --git a/apps/web/src/components/chat/ChatHeader.tsx b/apps/web/src/components/chat/ChatHeader.tsx
-index 2c5a1977a0d..3af8a42fd16 100644
+index 954b02bcb7..bf630b6b2f 100644
 --- a/apps/web/src/components/chat/ChatHeader.tsx
 +++ b/apps/web/src/components/chat/ChatHeader.tsx
-@@ -296,7 +296,7 @@ export const ChatHeader = memo(function ChatHeader({
+@@ -301,7 +301,7 @@ export const ChatHeader = memo(function ChatHeader({
      <div
        ref={breadcrumbContainerRef}
        className={cn(
@@ -75,7 +76,7 @@ index 2c5a1977a0d..3af8a42fd16 100644
          rightPanelOpen ? "pr-10" : "pr-24",
        )}
        onContextMenu={handleHeaderContextMenu}
-@@ -453,6 +453,7 @@ export const ChatHeader = memo(function ChatHeader({
+@@ -459,6 +459,7 @@ export const ChatHeader = memo(function ChatHeader({
                </T>
              </SharedTooltipTrigger>
            ) : null}
@@ -84,10 +85,10 @@ index 2c5a1977a0d..3af8a42fd16 100644
        </WorkspaceBreadcrumb>
        {isServerThread ? <GuestShareIndicator threadRef={activeThreadRef} /> : null}
 diff --git a/apps/web/src/components/chat/SideThreadPane.tsx b/apps/web/src/components/chat/SideThreadPane.tsx
-index 7fcf6206360..000de3f14ba 100644
+index d4c5c1c3ca..7f3bf5ac65 100644
 --- a/apps/web/src/components/chat/SideThreadPane.tsx
 +++ b/apps/web/src/components/chat/SideThreadPane.tsx
-@@ -100,6 +100,7 @@ export function SubagentPaneHeader(props: {
+@@ -101,6 +101,7 @@ export function SubagentPaneHeader(props: {
        >
          {props.title}
        </h2>
@@ -95,7 +96,7 @@ index 7fcf6206360..000de3f14ba 100644
        {props.trailing}
        {props.onOpenInMainView ? (
          <SharedTooltipTrigger
-@@ -351,6 +352,7 @@ export default function SideThreadPane(props: {
+@@ -352,6 +353,7 @@ export default function SideThreadPane(props: {
            <h2 className="min-w-0 flex-1 truncate text-xs font-medium" dir={textDirection(title)}>
              {title}
            </h2>
@@ -105,10 +106,10 @@ index 7fcf6206360..000de3f14ba 100644
                <Button
 diff --git a/apps/web/src/components/chat/selectionActionsInHeader.browser.test.tsx b/apps/web/src/components/chat/selectionActionsInHeader.browser.test.tsx
 new file mode 100644
-index 00000000000..2ede3319842
+index 0000000000..f954172287
 --- /dev/null
 +++ b/apps/web/src/components/chat/selectionActionsInHeader.browser.test.tsx
-@@ -0,0 +1,79 @@
+@@ -0,0 +1,80 @@
 +import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 +import { useState } from "react";
 +import { page } from "vite-plus/test/browser";
@@ -138,8 +139,9 @@ index 00000000000..2ede3319842
 +          activeThreadTitle={props.title}
 +          isServerThread
 +          activeProject={null}
-+          parentThreadLink={null}
-+          onOpenThread={() => {}}
++          originTitle={null}
++          originDescription={null}
++          onOpenOrigin={() => {}}
 +          rightPanelOpen={false}
 +        />
 +      </div>
@@ -190,7 +192,7 @@ index 00000000000..2ede3319842
 +});
 diff --git a/apps/web/src/lib/selectionActionsSlot.ts b/apps/web/src/lib/selectionActionsSlot.ts
 new file mode 100644
-index 00000000000..39be0f6692c
+index 0000000000..39be0f6692
 --- /dev/null
 +++ b/apps/web/src/lib/selectionActionsSlot.ts
 @@ -0,0 +1,16 @@

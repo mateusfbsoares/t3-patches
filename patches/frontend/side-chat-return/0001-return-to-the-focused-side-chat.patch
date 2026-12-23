@@ -1,16 +1,16 @@
 diff --git a/apps/web/src/components/ChatView.browser.test.tsx b/apps/web/src/components/ChatView.browser.test.tsx
-index 38db24ffaa..7d22272b85 100644
+index 043e3d8423..397109fb7f 100644
 --- a/apps/web/src/components/ChatView.browser.test.tsx
 +++ b/apps/web/src/components/ChatView.browser.test.tsx
-@@ -40,6 +40,7 @@ import {
+@@ -43,6 +43,7 @@ import {
    readVoiceRecording,
    saveVoiceRecording,
  } from "~/lib/voiceRecordingStore";
 +import { startWorkspaceFocus } from "~/lib/workspaceFocus";
  import { useRightPanelStore } from "~/rightPanelStore";
- import { getRouter } from "~/router";
- import { buildAskAboutPullRequestHandoff } from "~/components/pullRequest/pullRequestDetail.logic";
-@@ -1394,6 +1395,112 @@ it("clicking the open thread's sidebar row again keeps the composer ready to typ
+ import {
+   addPreparingComposerImages,
+@@ -1250,6 +1251,98 @@ it("clicking the open thread's sidebar row again keeps the composer ready to typ
    await expect.element(editor).toHaveFocus();
  });
  
@@ -23,20 +23,12 @@ index 38db24ffaa..7d22272b85 100644
 +    const sideChat = { ...threadWithHistory(`return-side-${slug}`, 1), sideChatOf: parent.id };
 +    const other = threadWithHistory(`return-other-${slug}`, 1);
 +    using _environment = installFakeEnvironment([parent, sideChat, other]);
-+    __setClientSettingsForTests({
-+      ...DEFAULT_CLIENT_SETTINGS,
-+      onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
++    using focus = new DisposableStack();
++    await using app = await openApp(`/${ENVIRONMENT_ID}/${parent.id}`, (router) => {
++      // The app starts this outside AppRoot.
++      focus.defer(startWorkspaceFocus(router));
 +    });
-+    const router = getRouter(
-+      createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${parent.id}`] }),
-+    );
-+    await router.load();
-+    // The app starts this outside AppRoot.
-+    using _focus = { [Symbol.dispose]: startWorkspaceFocus(router) };
-+    await using _app = await render(<AppRoot router={router} />, {
-+      // AppRoot brings its own router.
-+      router: false,
-+    });
++    const { router } = app;
 +    await expect.element(page.getByText(`Answer 0 for ${parent.id}.`)).toBeVisible();
 +    act(() =>
 +      useRightPanelStore
@@ -100,17 +92,11 @@ index 38db24ffaa..7d22272b85 100644
 +    JSON.stringify({ [parentKey]: { sideThreadId: sideChat.id, hasComposer: true } }),
 +  );
 +  using _environment = installFakeEnvironment([parent, sideChat]);
-+  __setClientSettingsForTests({
-+    ...DEFAULT_CLIENT_SETTINGS,
-+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
-+  });
 +  act(() => useRightPanelStore.getState().openThread(parentRef, sideChat.id));
-+  const router = getRouter(
-+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${parent.id}`] }),
-+  );
-+  await router.load();
-+  using _focus = { [Symbol.dispose]: startWorkspaceFocus(router) };
-+  await using _app = await render(<AppRoot router={router} />, { router: false });
++  using focus = new DisposableStack();
++  await using _app = await openApp(`/${ENVIRONMENT_ID}/${parent.id}`, (router) => {
++    focus.defer(startWorkspaceFocus(router));
++  });
 +  await expect.element(page.getByText(`Answer 0 for ${sideChat.id}.`)).toBeVisible();
 +  const sideEditor = page.getByRole("textbox", {
 +    name: `Message ${sideChat.title}`,
@@ -124,10 +110,10 @@ index 38db24ffaa..7d22272b85 100644
    await page.viewport(1400, 900);
    const alpha = threadWithHistory("rename-alpha", 1);
 diff --git a/apps/web/src/components/ChatView.tsx b/apps/web/src/components/ChatView.tsx
-index 467f28b40e..122f790d17 100644
+index 2aeee1dcf1..cb53d0278d 100644
 --- a/apps/web/src/components/ChatView.tsx
 +++ b/apps/web/src/components/ChatView.tsx
-@@ -16,7 +16,7 @@ import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
+@@ -18,7 +18,7 @@ import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
  import { queuedRunEditBlockedReason } from "@t3tools/client-runtime/queued-run-edit";
  import { ScrollToEndButton, WorkspaceFileDropOverlay } from "./chat/TimelineOverlays";
  import { usePasteToFocusComposer } from "./chat/usePasteToFocusComposer";
@@ -136,7 +122,7 @@ index 467f28b40e..122f790d17 100644
  import {
    announcedRun,
    isDetailBehindShell,
-@@ -2695,6 +2695,7 @@ export default function ChatView(props: ChatViewProps) {
+@@ -2603,6 +2603,7 @@ export default function ChatView(props: ChatViewProps) {
      !embedded,
      terminalUiState.terminalOpen,
      isCoarsePointer ? ignoreComposerFocus : focusComposerStable,

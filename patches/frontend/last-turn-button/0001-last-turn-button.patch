@@ -1,8 +1,8 @@
 diff --git a/apps/web/src/components/ChatView.tsx b/apps/web/src/components/ChatView.tsx
-index 3b17683972..b1a87eff1a 100644
+index 579f8727c6..70c40f7932 100644
 --- a/apps/web/src/components/ChatView.tsx
 +++ b/apps/web/src/components/ChatView.tsx
-@@ -2670,6 +2670,7 @@ export default function ChatView(props: ChatViewProps) {
+@@ -2583,6 +2583,7 @@ export default function ChatView(props: ChatViewProps) {
      onTimelineFooterGrowStable,
      onIsAtEndChangeStable,
      anchorNewTurn,
@@ -10,7 +10,7 @@ index 3b17683972..b1a87eff1a 100644
      attachTimelineViewport,
      attachComposerOverlay: attachFollowComposerOverlay,
    } = useTimelineFollow({
-@@ -4286,6 +4287,7 @@ export default function ChatView(props: ChatViewProps) {
+@@ -4254,6 +4255,7 @@ export default function ChatView(props: ChatViewProps) {
                <WorkspaceMutationIdContext value={workspaceMutationId}>
                  <ThreadTimeline
                    turnNavigationRef={turnNavigationRef}
@@ -19,7 +19,7 @@ index 3b17683972..b1a87eff1a 100644
                    heldApprovalRequestIds={heldApprovalRequestIds}
                    respondingRequestIds={respondingRequestIds}
 diff --git a/apps/web/src/components/chat/MessagesTimeline.browser.test.tsx b/apps/web/src/components/chat/MessagesTimeline.browser.test.tsx
-index b6153d67fa..058e703967 100644
+index b4b551a033..2e2eec46e5 100644
 --- a/apps/web/src/components/chat/MessagesTimeline.browser.test.tsx
 +++ b/apps/web/src/components/chat/MessagesTimeline.browser.test.tsx
 @@ -1602,6 +1602,7 @@ describe("MessagesTimeline citations", () => {
@@ -114,7 +114,7 @@ index b6153d67fa..058e703967 100644
            </div>
          </PortalContainerContext>
 diff --git a/apps/web/src/components/chat/MessagesTimeline.tsx b/apps/web/src/components/chat/MessagesTimeline.tsx
-index 6cddf186e1..5fd431e075 100644
+index 608743b766..5092b3dc44 100644
 --- a/apps/web/src/components/chat/MessagesTimeline.tsx
 +++ b/apps/web/src/components/chat/MessagesTimeline.tsx
 @@ -27,7 +27,7 @@ import { ChatCanvasTimelineContext } from "./ChatCanvasContext";
@@ -126,7 +126,7 @@ index 6cddf186e1..5fd431e075 100644
  import {
    type AssistantCitation,
    type EnvironmentId,
-@@ -387,8 +387,12 @@ interface MessagesTimelineProps {
+@@ -400,8 +400,12 @@ interface MessagesTimelineProps {
    activeFindMatch?: ThreadFindMatch | null;
    findNavigationId?: number;
    turnNavigationRef?: Ref<TimelineTurnNavigation>;
@@ -139,7 +139,7 @@ index 6cddf186e1..5fd431e075 100644
  export interface TimelineTurnNavigation {
    /** Jumps like the minimap arrows; false when there is no turn that way. */
    step(direction: "previous" | "next"): boolean;
-@@ -454,6 +458,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
+@@ -468,6 +472,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
    activeFindMatch = null,
    findNavigationId = 0,
    turnNavigationRef,
@@ -147,7 +147,7 @@ index 6cddf186e1..5fd431e075 100644
    latestRun,
    announcedRun = null,
    detailBehindShell = false,
-@@ -1094,6 +1099,61 @@ const ConversationTimeline = memo(function ConversationTimeline({
+@@ -1116,6 +1121,61 @@ const ConversationTimeline = memo(function ConversationTimeline({
      size: true,
    };
  
@@ -209,7 +209,7 @@ index 6cddf186e1..5fd431e075 100644
    const refreshMinimap = useStableCallback(() => {
      const state = listRef.current?.getState?.();
      if (restoringThreadPosition || state?.data !== rows) return;
-@@ -2019,14 +2079,8 @@ const ConversationTimeline = memo(function ConversationTimeline({
+@@ -2045,14 +2105,8 @@ const ConversationTimeline = memo(function ConversationTimeline({
                  hasPersistentGutter={minimapHasPersistentGutter}
                  hitStrip={minimapHitStrip}
                  stripMap={minimapStripMap}
@@ -227,10 +227,10 @@ index 6cddf186e1..5fd431e075 100644
              ) : null}
            </TooltipScrollDismissArea>
 diff --git a/apps/web/src/components/chat/TimelineMinimap.tsx b/apps/web/src/components/chat/TimelineMinimap.tsx
-index 639f8ace3e..819c1fe5cd 100644
+index 7376a6061d..e58434ddba 100644
 --- a/apps/web/src/components/chat/TimelineMinimap.tsx
 +++ b/apps/web/src/components/chat/TimelineMinimap.tsx
-@@ -43,6 +43,7 @@ export function TimelineMinimap({
+@@ -53,6 +53,7 @@ export function TimelineMinimap({
    items,
    stripMap,
    onSelect,
@@ -238,7 +238,7 @@ index 639f8ace3e..819c1fe5cd 100644
  }: {
    scrollNode: HTMLElement;
    hasPersistentGutter: boolean;
-@@ -55,6 +56,8 @@ export function TimelineMinimap({
+@@ -65,6 +66,8 @@ export function TimelineMinimap({
    items: ReadonlyArray<TimelineMinimapItem>;
    stripMap: Map<string, HTMLSpanElement>;
    onSelect: (item: TimelineMinimapItem) => void;
@@ -247,14 +247,25 @@ index 639f8ace3e..819c1fe5cd 100644
  }) {
    const gt = useGT();
    const [activeIndex, setActiveIndex] = useState<number | null>(null);
-@@ -178,12 +181,10 @@ export function TimelineMinimap({
-           }}
+@@ -120,10 +123,7 @@ export function TimelineMinimap({
+   const nextItem =
+     resolvedCurrentIndex === null || atEnd ? null : (items[resolvedCurrentIndex + 1] ?? null);
+   // A focused button that becomes disabled loses focus without a blur event.
+-  if (
+-    (focus?.control === "previous" && previousItem === null) ||
+-    (focus?.control === "next" && nextItem === null)
+-  ) {
++  if (focus?.control === "next" && nextItem === null) {
+     setFocus(null);
+   }
+   useImperativeHandle(ref, () => ({
+@@ -213,12 +213,10 @@ export function TimelineMinimap({
          >
            <TimelineMinimapNavigationButton
--            direction="previous"
+             direction="previous"
 -            disabled={previousItem === null}
-+            direction="last"
 +            disabled={false}
+             controlProps={trackControl("previous")}
              interactive={navigationInteractive}
 -            onClick={() => {
 -              if (previousItem) onSelect(previousItem);
@@ -263,44 +274,25 @@ index 639f8ace3e..819c1fe5cd 100644
            />
            <button
              aria-label={gt`Jump to message: ${{ text: activeItem?.userText ?? gt`User message` }}`}
-@@ -339,15 +340,15 @@ function TimelineMinimapNavigationButton({
-   interactive,
-   onClick,
- }: {
--  direction: "previous" | "next";
-+  direction: "last" | "next";
-   disabled: boolean;
-   interactive: boolean;
-   onClick: () => void;
+@@ -322,7 +320,7 @@ export function TimelineMinimap({
+             <TimelineMinimapNavigationIcon
+               key={direction}
+               direction={direction}
+-              disabled={(direction === "previous" ? previousItem : nextItem) === null}
++              disabled={direction === "next" && nextItem === null}
+               hovered={hoveredControl === direction}
+               focused={focus?.control === direction}
+               focusVisible={focus?.control === direction && focus.visible}
+@@ -417,7 +415,8 @@ function TimelineMinimapNavigationButton({
  }) {
    const gt = useGT();
--  const previous = direction === "previous";
+   const previous = direction === "previous";
 -  const label = previous ? gt`Previous turn` : gt`Next turn`;
--  const Icon = previous ? ChevronUpIcon : ChevronDownIcon;
-+  const last = direction === "last";
-+  const label = last ? gt`Last turn` : gt`Next turn`;
-+  const Icon = last ? ChevronUpIcon : ChevronDownIcon;
++  // The up arrow pins the latest prompt; see `onStepBack`.
++  const label = previous ? gt`Last turn` : gt`Next turn`;
  
    return (
      <Tooltip>
-@@ -357,7 +358,7 @@ function TimelineMinimapNavigationButton({
-             className={cn(
-               "absolute left-1 z-10 inline-flex -translate-x-1/2 opacity-0 transition-opacity duration-150 hover:opacity-100 focus-within:opacity-100",
-               interactive ? "pointer-events-auto" : "pointer-events-none",
--              previous ? "bottom-[calc(100%+6px)]" : "top-[calc(100%+6px)]",
-+              last ? "bottom-[calc(100%+6px)]" : "top-[calc(100%+6px)]",
-             )}
-           />
-         }
-@@ -373,7 +374,7 @@ function TimelineMinimapNavigationButton({
-           <Icon className="size-4 text-foreground/90" />
-         </Button>
-       </TooltipTrigger>
--      <TooltipPopup side={previous ? "top" : "bottom"}>{label}</TooltipPopup>
-+      <TooltipPopup side={last ? "top" : "bottom"}>{label}</TooltipPopup>
-     </Tooltip>
-   );
- }
 diff --git a/apps/web/src/components/chat/useTimelineFollow.ts b/apps/web/src/components/chat/useTimelineFollow.ts
 index 5227c12537..40b430457f 100644
 --- a/apps/web/src/components/chat/useTimelineFollow.ts

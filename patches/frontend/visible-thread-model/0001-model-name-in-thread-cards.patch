@@ -1,7 +1,8 @@
 diff --git a/apps/web/src/components/sidebar/SidebarThreadRow.tsx b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
+index 4e3d12dcd3..29780ee819 100644
 --- a/apps/web/src/components/sidebar/SidebarThreadRow.tsx
 +++ b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
-@@ -269,6 +269,20 @@
+@@ -272,6 +272,20 @@ const LINE_BADGE_ROOM_CLASS_NAME = "-mr-0.75 pr-0.75";
  const DIMMED_PROJECT_ICON_CLASS_NAME =
    "opacity-40 grayscale group-focus-within/sidebar-row:opacity-100 group-focus-within/sidebar-row:grayscale-0 group-hover/sidebar-row:opacity-100 group-hover/sidebar-row:grayscale-0";
  
@@ -22,7 +23,7 @@ diff --git a/apps/web/src/components/sidebar/SidebarThreadRow.tsx b/apps/web/src
  export function SidebarProviderStack(props: {
    thread: SidebarThreadSummary;
    providerEntryByInstanceId: ReadonlyMap<string, SidebarProviderEntry>;
-@@ -1222,12 +1236,7 @@
+@@ -1226,12 +1240,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
    const showInstanceBadge =
      providerEntry !== null &&
      shouldShowInstanceBadge(providerEntry, props.providerEntryByInstanceId.values());
@@ -36,7 +37,7 @@ diff --git a/apps/web/src/components/sidebar/SidebarThreadRow.tsx b/apps/web/src
  
    const lines = useThreadLines(thread, props.preview);
  
-@@ -1801,8 +1810,17 @@
+@@ -1805,8 +1814,17 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
          return issueBadge;
        case "agents":
          return (

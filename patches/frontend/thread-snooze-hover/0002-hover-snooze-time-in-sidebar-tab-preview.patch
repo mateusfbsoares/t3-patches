@@ -1,8 +1,8 @@
 diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
-index fced32fa..c5136546 100644
+index 7c3f92803c..4549806568 100644
 --- a/apps/web/src/components/Sidebar.tsx
 +++ b/apps/web/src/components/Sidebar.tsx
-@@ -3860,6 +3860,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -3910,6 +3910,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                  environmentLabelOf={(thread) =>
                    environmentLabelById.get(thread.environmentId) ?? null
                  }
@@ -17,7 +17,7 @@ index fced32fa..c5136546 100644
                    void navigateToThread(scopeThreadRef(thread.environmentId, thread.id))
                  }
 diff --git a/apps/web/src/components/sidebar/SidebarThreadTabs.tsx b/apps/web/src/components/sidebar/SidebarThreadTabs.tsx
-index 97bd86d9..4e844791 100644
+index 97bd86d908..ffc6497d6b 100644
 --- a/apps/web/src/components/sidebar/SidebarThreadTabs.tsx
 +++ b/apps/web/src/components/sidebar/SidebarThreadTabs.tsx
 @@ -1,6 +1,7 @@
@@ -125,20 +125,21 @@ index 97bd86d9..4e844791 100644
    thread: EnvironmentThreadShell;
    projectName: string | null;
    environmentLabel: string | null;
-+  timestampFormat?: TimestampFormat;
-+  onSnooze?: (preset: Pick<SnoozePreset, "snoozedUntil">) => void;
-+  onUnsnooze?: () => void;
-+  onSnoozePickerOpenChange?: (open: boolean) => void;
++  timestampFormat?: TimestampFormat | undefined;
++  onSnooze?: ((preset: Pick<SnoozePreset, "snoozedUntil">) => void) | undefined;
++  onUnsnooze?: (() => void) | undefined;
++  onSnoozePickerOpenChange?: ((open: boolean) => void) | undefined;
    onOpen: () => void;
  }) {
    const gt = useGT();
-@@ -185,10 +219,22 @@ function PreviewThread({
+@@ -185,10 +219,23 @@ function PreviewThread({
    });
    const lines = useThreadLines(thread);
    const displayTitle = lines.title ?? thread.title;
 +  const canEditSnooze =
 +    thread.snoozedUntil != null &&
 +    onSnooze != null &&
++    onUnsnooze != null &&
 +    timestampFormat != null &&
 +    Date.parse(thread.snoozedUntil) > Date.now();
    return (
@@ -157,7 +158,7 @@ index 97bd86d9..4e844791 100644
        className="flex w-full cursor-pointer flex-col gap-0.5 rounded-md px-2 py-1.5 text-left text-xs outline-hidden ring-ring hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset"
      >
        <span className="flex w-full items-start gap-2">
-@@ -200,7 +246,24 @@ function PreviewThread({
+@@ -200,7 +247,24 @@ function PreviewThread({
          <span className="min-w-0 wrap-break-word" dir={textDirection(displayTitle) ?? "auto"}>
            {displayTitle}
          </span>
@@ -183,7 +184,7 @@ index 97bd86d9..4e844791 100644
          {environmentLabel ? (
            <span
              className="max-w-36 shrink-0 truncate text-muted-foreground/60"
-@@ -222,6 +285,6 @@ function PreviewThread({
+@@ -222,6 +286,6 @@ function PreviewThread({
            {lines.description}
          </span>
        ) : null}
