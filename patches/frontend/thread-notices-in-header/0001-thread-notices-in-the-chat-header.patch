@@ -1,0 +1,371 @@
+diff --git a/apps/web/src/components/ThreadNotificationCoordinator.tsx b/apps/web/src/components/ThreadNotificationCoordinator.tsx
+index d1c5fce99f..8831689798 100644
+--- a/apps/web/src/components/ThreadNotificationCoordinator.tsx
++++ b/apps/web/src/components/ThreadNotificationCoordinator.tsx
+@@ -49,6 +49,7 @@ import {
+ } from "./ThreadNotificationCoordinator.logic";
+ import { isThreadPoppedOut, isThreadPopoutFocused, revealThreadPopout } from "../threadPopoutStore";
+ import { toastManager } from "./ui/toast";
++import { headerThreadNotices } from "../headerThreadNotices";
+ import { selectProjectGroupingSettings } from "@t3tools/client-runtime/state/project-grouping";
+ import {
+   buildSidebarProjectSnapshots,
+@@ -66,6 +67,8 @@ interface NotificationState extends ThreadNotificationObservation {
+ }
+ 
+ type ToastId = ReturnType<typeof toastManager.add>;
++// Header notices use numeric ids beside the toast ids.
++type NoticeId = ToastId | number;
+ 
+ const RESTING_STATUSES: ReadonlySet<OrchestrationV2ThreadShell["status"]> = new Set([
+   "idle",
+@@ -173,8 +176,8 @@ export function startThreadNotifications(
+     forgetNotification(tag, entry.notification);
+   };
+   // Toast ids by thread key, so hiding or opening a thread, or removing its environment, closes them.
+-  const openToasts = new Map<string, Array<ToastId>>();
+-  const forgetToast = (key: string, toastId: ToastId) => {
++  const openToasts = new Map<string, Array<NoticeId>>();
++  const forgetToast = (key: string, toastId: NoticeId) => {
+     const remaining = (openToasts.get(key) ?? []).filter((id) => id !== toastId);
+     if (remaining.length === 0) openToasts.delete(key);
+     else openToasts.set(key, remaining);
+@@ -182,7 +185,10 @@ export function startThreadNotifications(
+   const closeToasts = (shouldClose: (key: string) => boolean) => {
+     for (const [key, toastIds] of openToasts) {
+       if (!shouldClose(key)) continue;
+-      for (const toastId of toastIds) toastManager.close(toastId);
++      for (const toastId of toastIds) {
++        if (typeof toastId === "number") headerThreadNotices.close(toastId);
++        else toastManager.close(toastId);
++      }
+       openToasts.delete(key);
+     }
+   };
+@@ -297,6 +303,32 @@ export function startThreadNotifications(
+       (!isOnScreen(environmentId, thread) || isThreadPoppedOut(threadRef))
+     ) {
+       const toastKey = threadKey({ environmentId, threadId: thread.id });
++      if (headerThreadNotices.hasHost()) {
++        const noticeId = headerThreadNotices.add({
++          onRemove: () => forgetToast(toastKey, noticeId),
++          tone: kind === "completion" ? "success" : status === "failed" ? "error" : "warning",
++          title,
++          description: thread.title,
++          icon:
++            kind === "completion" ? (
++              <CircleCheckIcon aria-hidden className="size-3.5 text-success-foreground" />
++            ) : status === "failed" ? (
++              <CircleAlertIcon aria-hidden className="size-3.5 text-destructive-foreground" />
++            ) : status === "approval" ? (
++              <ShieldQuestionIcon aria-hidden className="size-3.5 text-warning-foreground" />
++            ) : status === "limited" ? (
++              <CircleAlertIcon aria-hidden className="size-3.5 text-warning-foreground" />
++            ) : (
++              <MessageCircleQuestionIcon aria-hidden className="size-3.5 text-info-foreground" />
++            ),
++          open: () => {
++            if (revealThreadPopout(threadRef)) return;
++            openThread();
++          },
++        });
++        openToasts.set(toastKey, [...(openToasts.get(toastKey) ?? []), noticeId]);
++        return;
++      }
+       const toastId: ToastId = toastManager.add({
+         onRemove: (): void => forgetToast(toastKey, toastId),
+         type: kind === "completion" ? "success" : status === "failed" ? "error" : "warning",
+diff --git a/apps/web/src/components/chat/ChatHeader.tsx b/apps/web/src/components/chat/ChatHeader.tsx
+index bf630b6b2f..0e3e7a1ddd 100644
+--- a/apps/web/src/components/chat/ChatHeader.tsx
++++ b/apps/web/src/components/chat/ChatHeader.tsx
+@@ -55,6 +55,7 @@ import { cn } from "~/lib/utils";
+ import { textDirection } from "~/textDirection";
+ import { useClientSettings } from "../../hooks/useSettings";
+ import { GuestShareIndicator } from "./GuestShareControls";
++import { HeaderThreadNotices } from "./HeaderThreadNotices";
+ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+ 
+ interface ChatHeaderProps {
+@@ -462,6 +463,7 @@ export const ChatHeader = memo(function ChatHeader({
+           <div data-selection-actions-slot className="ml-2 shrink-0 empty:hidden" />
+         </WorkspaceBreadcrumbItem>
+       </WorkspaceBreadcrumb>
++      <HeaderThreadNotices className="ml-auto" />
+       {isServerThread ? <GuestShareIndicator threadRef={activeThreadRef} /> : null}
+     </div>
+   );
+diff --git a/apps/web/src/components/chat/HeaderThreadNotices.tsx b/apps/web/src/components/chat/HeaderThreadNotices.tsx
+new file mode 100644
+index 0000000000..0e607772ee
+--- /dev/null
++++ b/apps/web/src/components/chat/HeaderThreadNotices.tsx
+@@ -0,0 +1,108 @@
++import { useGT } from "gt-react";
++import { XIcon } from "lucide-react";
++import { useEffect, useState } from "react";
++
++import { Button } from "~/components/ui/button";
++import {
++  headerThreadNotices,
++  useHeaderThreadNotices,
++  type HeaderThreadNotice,
++} from "~/headerThreadNotices";
++import { cn } from "~/lib/utils";
++
++const toneClass: Record<HeaderThreadNotice["tone"], string> = {
++  success: "border-success/24 bg-success/8",
++  warning: "border-warning/32 bg-warning/10",
++  error: "border-destructive/32 bg-destructive/8",
++  info: "border-info/24 bg-info/8",
++};
++
++function NoticeRow(props: { notice: HeaderThreadNotice; onOpened?: () => void }) {
++  const gt = useGT();
++  const { notice } = props;
++  const open = () => {
++    headerThreadNotices.close(notice.id);
++    props.onOpened?.();
++    notice.open();
++  };
++  return (
++    <div
++      data-header-thread-notice={notice.tone}
++      className={cn(
++        "flex h-6 min-w-0 items-center gap-1 rounded-full border pr-0.5 pl-2 text-xs",
++        toneClass[notice.tone],
++      )}
++    >
++      <button
++        type="button"
++        className="flex min-w-0 items-center gap-1.5 text-left"
++        aria-label={`${notice.title}: ${notice.description}`}
++        onClick={open}
++      >
++        <span className="shrink-0">{notice.icon}</span>
++        <span className="shrink-0 font-medium text-foreground">{notice.title}</span>
++        <span className="min-w-0 truncate text-muted-foreground">{notice.description}</span>
++      </button>
++      <Button
++        size="icon-micro"
++        variant="ghost-muted"
++        className="shrink-0"
++        aria-label={gt`Dismiss`}
++        onClick={() => headerThreadNotices.close(notice.id)}
++      >
++        <XIcon />
++      </Button>
++    </div>
++  );
++}
++
++/** Thread completions and requests, in the empty part of the chat header instead of a toast. */
++export function HeaderThreadNotices(props: { className?: string }) {
++  const gt = useGT();
++  const notices = useHeaderThreadNotices();
++  const [expanded, setExpanded] = useState(false);
++  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- counts mounted headers so the coordinator falls back to toasts when none can show notices
++  useEffect(() => headerThreadNotices.registerHost(), []);
++  const [newest, ...older] = notices;
++  if (!newest) return null;
++  return (
++    <div
++      data-slot="header-thread-notices"
++      className={cn(
++        "relative flex min-w-0 max-w-[min(28rem,45%)] shrink items-center gap-1 [-webkit-app-region:no-drag]",
++        props.className,
++      )}
++    >
++      <NoticeRow notice={newest} />
++      {older.length > 0 ? (
++        <Button
++          size="xs-pill"
++          variant="ghost-muted"
++          className="shrink-0"
++          aria-expanded={expanded}
++          onClick={() => setExpanded((value) => !value)}
++        >
++          +{older.length}
++        </Button>
++      ) : null}
++      {expanded && older.length > 0 ? (
++        <div className="absolute top-full right-0 z-50 mt-1 flex w-max max-w-[28rem] flex-col gap-1 rounded-lg border bg-popover p-1.5 shadow-lg">
++          {older.map((notice) => (
++            <NoticeRow key={notice.id} notice={notice} onOpened={() => setExpanded(false)} />
++          ))}
++          <Button
++            size="xs"
++            variant="ghost-muted"
++            className="self-end"
++            onClick={() => {
++              setExpanded(false);
++              headerThreadNotices.closeAll();
++            }}
++          >
++            {gt`Dismiss all`}
++          </Button>
++        </div>
++      ) : null}
++    </div>
++  );
++}
+diff --git a/apps/web/src/components/chat/headerThreadNotices.browser.test.tsx b/apps/web/src/components/chat/headerThreadNotices.browser.test.tsx
+new file mode 100644
+index 0000000000..98b6f2ce05
+--- /dev/null
++++ b/apps/web/src/components/chat/headerThreadNotices.browser.test.tsx
+@@ -0,0 +1,81 @@
++import { EnvironmentId, ThreadId } from "@t3tools/contracts";
++import { CircleCheckIcon } from "lucide-react";
++import { page } from "vite-plus/test/browser";
++import { expect, it, vi } from "vite-plus/test";
++
++import "~/index.css";
++import { headerThreadNotices } from "~/headerThreadNotices";
++import { render } from "../../../test/render";
++import { ChatHeader } from "./ChatHeader";
++
++const environmentId = EnvironmentId.make("environment");
++
++function Header() {
++  return (
++    <div style={{ width: 1100 }} className="flex h-12 items-center">
++      <ChatHeader
++        activeThreadEnvironmentId={environmentId}
++        activeThreadId={ThreadId.make("thread")}
++        activeThreadTitle="Thread completion popup placement"
++        isServerThread={false}
++        activeProject={null}
++        originTitle={null}
++        originDescription={null}
++        onOpenOrigin={() => {}}
++        rightPanelOpen={false}
++      />
++    </div>
++  );
++}
++
++const add = (description: string, open = () => {}) =>
++  headerThreadNotices.add({
++    tone: "success",
++    title: "Thread completed",
++    description,
++    icon: <CircleCheckIcon aria-hidden className="size-3.5" />,
++    open,
++  });
++
++it("shows thread notices in the chat header only while one is mounted", async () => {
++  await page.viewport(1200, 400);
++  using _notices = { [Symbol.dispose]: () => headerThreadNotices.closeAll() };
++  expect(headerThreadNotices.hasHost()).toBe(false);
++  await using screen = await render(<Header />);
++  expect(headerThreadNotices.hasHost()).toBe(true);
++
++  const open = vi.fn();
++  const onRemove = vi.fn();
++  add("Older thread");
++  headerThreadNotices.add({
++    tone: "success",
++    title: "Thread completed",
++    description: "GNOME volume and shortcuts",
++    icon: null,
++    open,
++    onRemove,
++  });
++  await expect
++    .element(page.getByRole("button", { name: "Thread completed: GNOME volume and shortcuts" }))
++    .toBeVisible();
++  await page.getByRole("button", { name: "+1" }).click();
++  await expect
++    .element(page.getByRole("button", { name: "Thread completed: Older thread" }))
++    .toBeVisible();
++
++  await page.getByRole("button", { name: "Thread completed: GNOME volume and shortcuts" }).click();
++  expect(open).toHaveBeenCalledOnce();
++  expect(onRemove).toHaveBeenCalledOnce();
++  expect(page.getByRole("button", { name: "+1" }).query()).toBeNull();
++
++  await page.getByRole("button", { name: "Dismiss" }).click();
++  expect(screen.container.querySelector("[data-slot=header-thread-notices]")).toBeNull();
++});
++
++it("stops counting the header once it unmounts, so toasts come back", async () => {
++  {
++    await using _screen = await render(<Header />);
++    expect(headerThreadNotices.hasHost()).toBe(true);
++  }
++  expect(headerThreadNotices.hasHost()).toBe(false);
++});
+diff --git a/apps/web/src/headerThreadNotices.ts b/apps/web/src/headerThreadNotices.ts
+new file mode 100644
+index 0000000000..a47496c687
+--- /dev/null
++++ b/apps/web/src/headerThreadNotices.ts
+@@ -0,0 +1,67 @@
++import { useSyncExternalStore, type ReactNode } from "react";
++
++export type HeaderThreadNoticeTone = "success" | "warning" | "error" | "info";
++
++export type HeaderThreadNotice = {
++  id: number;
++  title: string;
++  description: string;
++  tone: HeaderThreadNoticeTone;
++  icon: ReactNode;
++  open: () => void;
++  onRemove?: () => void;
++};
++
++type NewNotice = Omit<HeaderThreadNotice, "id">;
++
++let nextId = 0;
++let notices: ReadonlyArray<HeaderThreadNotice> = [];
++let mountedHosts = 0;
++const listeners = new Set<() => void>();
++
++const emit = () => {
++  for (const listener of listeners) listener();
++};
++
++/**
++ * Thread notices shown in the chat header, newest first, instead of as floating toasts.
++ * They stay until opened, dismissed or closed by the notification coordinator.
++ */
++export const headerThreadNotices = {
++  /** True while a chat header can show notices; otherwise callers keep using toasts. */
++  hasHost: () => mountedHosts > 0,
++  add(notice: NewNotice): number {
++    nextId += 1;
++    const id = nextId;
++    notices = [{ ...notice, id }, ...notices];
++    emit();
++    return id;
++  },
++  close(id: number) {
++    const removed = notices.find((notice) => notice.id === id);
++    if (!removed) return;
++    notices = notices.filter((notice) => notice.id !== id);
++    emit();
++    removed.onRemove?.();
++  },
++  closeAll() {
++    for (const notice of notices) headerThreadNotices.close(notice.id);
++  },
++  /** Counts a mounted header; the returned function uncounts it. */
++  registerHost(): () => void {
++    mountedHosts += 1;
++    return () => {
++      mountedHosts -= 1;
++    };
++  },
++};
++
++const subscribe = (listener: () => void) => {
++  listeners.add(listener);
++  return () => listeners.delete(listener);
++};
++const snapshot = () => notices;
++
++export function useHeaderThreadNotices(): ReadonlyArray<HeaderThreadNotice> {
++  return useSyncExternalStore(subscribe, snapshot, snapshot);
++}

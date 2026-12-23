@@ -1,0 +1,11 @@
+# Thread Notices in Header
+
+"Thread completed", "Approval needed", "Input needed" and the other thread notices show as a small pill in the empty part of the chat header, between the thread title and the header buttons, instead of a toast floating over the window.
+
+- Click the pill to open that thread. The **×** dismisses it.
+- Notices stay until you open, dismiss or visit their thread, so you don't miss one that finished while you were away.
+- With more than one, the newest shows and a **+N** button lists the others, with **Dismiss all**.
+- Where no chat header is on screen (Settings, for example), notices fall back to the official toasts.
+- Sounds and system notifications are unchanged.
+
+Run `./install.sh thread-notices-in-header` from the repository root, then [activate the frontend](../../../README.md#activate-once).
