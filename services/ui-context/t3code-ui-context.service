@@ -1,0 +1,6 @@
+[Unit]
+Description=Save the UI context of each T3 Code prompt to ~/.t3/ui-context
+
+[Service]
+Restart=on-failure
+RestartSec=5

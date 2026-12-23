@@ -7,7 +7,7 @@ it("patch gate retries a rejected prompt with the cursor in the middle", async (
     acceptCommands: true,
     holdCommand: command => command.type === "message.dispatch" && reject,
   });
-  // Typed prompts carry UI context as an attachment upload.
+  // Unused since composer-ui-context 0004 stopped uploading the context; harmless.
   using _uploads = acceptAttachmentUploads();
   await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
   const editor = page.getByTestId("composer-editor");

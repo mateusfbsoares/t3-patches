@@ -1,0 +1,254 @@
+diff --git a/apps/web/src/components/ChatView.browser.test.tsx b/apps/web/src/components/ChatView.browser.test.tsx
+index d7e4309c3b..3954bc312c 100644
+--- a/apps/web/src/components/ChatView.browser.test.tsx
++++ b/apps/web/src/components/ChatView.browser.test.tsx
+@@ -146,7 +146,13 @@ vi.mock(import("~/lib/imageCompression"), async (original) => {
+   };
+ });
+ 
+-import { stripUiContextFromPrompt, uiContextTracker } from "~/lib/uiContextTracker";
++import {
++  stripUiContextFromPrompt,
++  UI_CONTEXT_WRITER_URL,
++  uiContextTracker,
++} from "~/lib/uiContextTracker";
++
++const fetchBeforeWriter = globalThis.fetch.bind(globalThis);
+ 
+ // Official tests check exact messages and attachments, so typing in them records no UI context.
+ beforeEach(({ task }) => {
+@@ -201,25 +207,34 @@ it.each(["start", "peekFormattedContext"] as const)("patch gate survives %s fail
+   expect(incident).not.toContain("private diagnostic sentinel");
+ });
+ 
+-it("patch gate sends UI context as an attachment, not prompt text", async () => {
+-  const thread = threadWithHistory("patch-attach", 1);
++it("patch gate sends UI context to the local writer, not the message", async () => {
++  const thread = threadWithHistory("patch-writer", 1);
+   using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+-  using _uploads = acceptAttachmentUploads();
+   await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+   await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
++  using writer = vi
++    .spyOn(globalThis, "fetch")
++    .mockImplementation(async (input, init) =>
++      String(input) === UI_CONTEXT_WRITER_URL
++        ? new Response(null, { status: 204 })
++        : fetchBeforeWriter(input, init),
++    );
+   const editor = page.getByTestId("composer-editor");
+   await userEvent.click(editor);
+   await userEvent.keyboard("abc{Enter}");
+   await vi.waitFor(() =>
+     expect(dispatchedCommands()).toContainEqual(
+-      expect.objectContaining({
+-        type: "message.dispatch",
+-        text: "abc",
+-        attachments: [expect.objectContaining({ type: "file", name: "t3-ui-context.txt" })],
+-      }),
++      expect.objectContaining({ type: "message.dispatch", text: "abc" }),
+     ),
+   );
+-  await expect.element(page.getByText("UI context")).toBeVisible();
++  const dispatched = dispatchedCommands().find((command) => command.type === "message.dispatch");
++  expect(JSON.stringify(dispatched)).not.toContain("t3-ui-context");
++  const call = writer.mock.calls.find(([input]) => String(input) === UI_CONTEXT_WRITER_URL);
++  expect(JSON.parse(String(call?.[1]?.body))).toMatchObject({
++    threadId: thread.id,
++    prompt: "abc",
++    context: expect.stringContaining("<t3_ui_context>"),
++  });
+ });
+ 
+ it("a new draft does not load its reserved thread before the server lists it", async () => {
+diff --git a/apps/web/src/components/chat/useComposerSend.ts b/apps/web/src/components/chat/useComposerSend.ts
+index d1a7111023..d7adc5927d 100644
+--- a/apps/web/src/components/chat/useComposerSend.ts
++++ b/apps/web/src/components/chat/useComposerSend.ts
+@@ -39,7 +39,6 @@ import {
+   type ThreadId,
+   ProviderInteractionMode,
+   RuntimeMode,
+-  PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
+ } from "@t3tools/contracts";
+ import { wasBootstrapThreadDeleted, wasLaunchThreadIdTaken } from "@t3tools/client-runtime/errors";
+ import {
+@@ -78,14 +77,14 @@ import {
+   COMPOSER_CONTEXT_CLIPBOARD_MIME,
+   encodeComposerContextFragment,
+ } from "@t3tools/shared/composerContextClipboard";
+-import { newMessageId, newThreadId, randomUUID } from "~/lib/utils";
++import { newMessageId, newThreadId } from "~/lib/utils";
+ import { planAdvanceToNextThread } from "../../advanceToNextThread";
+ import { useNewThreadHandler } from "../../hooks/useHandleNewThread";
+ import { readPendingWorkspaceDefault } from "../../lib/draftWorkspaceDefaults";
+ import { optionalRecording } from "../../lib/uiContextBoundary";
+ import {
+   isUiContextFile,
+-  uiContextFileForPrompt,
++  publishUiContext,
+   uiContextTracker,
+ } from "../../lib/uiContextTracker";
+ import { buildThreadRouteParams } from "../../threadRoutes";
+@@ -1070,21 +1069,17 @@ export function useComposerSend(input: ComposerSendInput) {
+       return;
+     }
+     const threadIdForSend = activeThread.id;
+-    const uiContextFile = optionalRecording("formatting", () =>
+-      uiContextFileForPrompt(promptForSend, uiContextTracker.peekFormattedContext(), randomUUID()),
++    optionalRecording("formatting", () =>
++      publishUiContext({
++        threadId: threadIdForSend,
++        prompt: promptForSend,
++        context: uiContextTracker.peekFormattedContext(),
++      }),
+     );
+-    // Optional context never blocks a send: without an upload slot it is left out.
+-    const filesForSend =
+-      uiContextFile &&
+-      composerImages.length + composerFiles.length < PROVIDER_SEND_TURN_MAX_ATTACHMENTS &&
+-      liveAttachmentCapabilities(environmentId, [...composerFiles, uiContextFile], m)
+-        .fileBlockReason === null
+-        ? [...composerFiles, uiContextFile]
+-        : composerFiles;
+     const sendSnapshot = snapshotComposerSend({
+       prompt: promptForSend,
+       images: composerImages,
+-      files: filesForSend,
++      files: composerFiles,
+       terminalContexts: composerTerminalContexts,
+       sendableTerminalContexts: sendableComposerTerminalContexts,
+       previewAnnotations: composerPreviewAnnotations,
+diff --git a/apps/web/src/lib/uiContextTracker.test.ts b/apps/web/src/lib/uiContextTracker.test.ts
+index 1f46307703..459367bad2 100644
+--- a/apps/web/src/lib/uiContextTracker.test.ts
++++ b/apps/web/src/lib/uiContextTracker.test.ts
+@@ -1,7 +1,7 @@
+ import { describe, expect, it } from "vite-plus/test";
+ import {
+   isUiContextFile,
+-  uiContextFileForPrompt,
++  uiContextRecordForPrompt,
+   UiContextSessionTracker,
+   stripUiContextFromPrompt,
+ } from "./uiContextTracker";
+@@ -117,21 +117,23 @@ describe("uiContextTracker", () => {
+     expect(block).toContain("Final target");
+   });
+ 
+-  it("attaches context as a file, skips slash commands, and still strips old inline blocks", async () => {
++  it("records context for the writer, skips slash commands, and still strips old inline blocks", () => {
+     const block = "<t3_ui_context>\nWindow: 2.0s (started by typing)\n</t3_ui_context>";
++    const record = (prompt: string, context: string | null = block) =>
++      uiContextRecordForPrompt({ threadId: "thr_1", prompt, context, sentAt: "2026-12-23T22:00:00Z" });
+ 
+-    expect(uiContextFileForPrompt("/compact", block, "id")).toBeNull();
+-    expect(uiContextFileForPrompt("   /clear", block, "id")).toBeNull();
+-    expect(uiContextFileForPrompt("Move this", null, "id")).toBeNull();
+-    const file = uiContextFileForPrompt("Move this", block, "id")!;
+-    expect(file).toMatchObject({
+-      type: "file",
+-      name: "t3-ui-context.txt",
+-      source: { _tag: "pasted-text" },
++    expect(record("/compact")).toBeNull();
++    expect(record("   /clear")).toBeNull();
++    expect(record("Move this", null)).toBeNull();
++    expect(record("  Move this")).toEqual({
++      threadId: "thr_1",
++      sentAt: "2026-12-23T22:00:00Z",
++      prompt: "Move this",
++      context: block,
+     });
+-    expect(isUiContextFile(file)).toBe(true);
++    expect(record("x".repeat(300))?.prompt).toHaveLength(200);
++    expect(isUiContextFile({ name: "t3-ui-context.txt", source: { _tag: "pasted-text" } })).toBe(true);
+     expect(isUiContextFile({ name: "t3-ui-context.txt" })).toBe(false);
+-    expect(await file.file!.text()).toBe(block);
+ 
+     const combined = `Move this button here\n\n${block}`;
+     const stripped = stripUiContextFromPrompt(combined);
+diff --git a/apps/web/src/lib/uiContextTracker.ts b/apps/web/src/lib/uiContextTracker.ts
+index 046e433da1..1fc8c71e71 100644
+--- a/apps/web/src/lib/uiContextTracker.ts
++++ b/apps/web/src/lib/uiContextTracker.ts
+@@ -1,13 +1,12 @@
+-import type { ComposerFileAttachment } from "../composerDraftStore";
+ import { guarded, ownListener } from "./uiContextBoundary";
+ /**
+  * Tracks T3 Code UI context (mouse hover trail, clicks, overlays/popovers/hover-cards,
+  * route/panel changes, selection, and dictation intervals) from the first keystroke in the
+  * composer or the start of dictation until the prompt is sent or cleared.
+  *
+- * The recorded summary is sent as a path-only text attachment, so an agent reads it only when a
+- * prompt needs it. Messages sent before that carry an inline `<t3_ui_context>` block, which the
+- * frontend still strips from the visible message bubble, copy text and prompt history.
++ * On send, the summary goes to a local writer service that keeps it in ~/.t3/ui-context, outside
++ * the message, so an agent reads it only when a prompt needs it. Older messages carry it inline
++ * in a `<t3_ui_context>` block or as a `t3-ui-context.txt` attachment, both still shown as a chip.
+  */
+ 
+ export const T3_UI_CONTEXT_TAG = "t3_ui_context";
+@@ -628,29 +627,45 @@ export function isUiContextFile(file: { readonly name: string; readonly source?:
+   );
+ }
+ 
+-/** Slash commands get no context, as with the inline block. */
+-export function uiContextFileForPrompt(
+-  prompt: string,
+-  uiContextBlock: string | null,
+-  id: string,
+-): ComposerFileAttachment | null {
+-  if (!uiContextBlock) return null;
+-  const trimmed = prompt.trimStart();
++/** The local service in t3-patches/services/ui-context saves this to ~/.t3/ui-context. */
++export const UI_CONTEXT_WRITER_URL = "http://127.0.0.1:47613/ui-context";
++const UI_CONTEXT_WRITER_WAIT_MS = 2_000;
++
++/** Slash commands and prompts with nothing recorded write nothing. */
++export function uiContextRecordForPrompt(input: {
++  readonly threadId: string;
++  readonly prompt: string;
++  readonly context: string | null;
++  readonly sentAt: string;
++}) {
++  if (!input.context) return null;
++  const trimmed = input.prompt.trimStart();
+   if (!trimmed || trimmed.startsWith("/")) return null;
+-  const file = new File([uiContextBlock], UI_CONTEXT_FILE_NAME, {
+-    type: "text/plain;charset=utf-8",
+-  });
+   return {
+-    type: "file",
+-    id,
+-    name: UI_CONTEXT_FILE_NAME,
+-    mimeType: file.type,
+-    sizeBytes: file.size,
+-    file,
+-    source: { _tag: "pasted-text" },
++    threadId: input.threadId,
++    sentAt: input.sentAt,
++    prompt: trimmed.slice(0, 200),
++    context: input.context,
+   };
+ }
+ 
++/** Fire and forget: without the service the context is dropped and the send goes on. */
++export function publishUiContext(input: {
++  readonly threadId: string;
++  readonly prompt: string;
++  readonly context: string | null;
++}): void {
++  const record = uiContextRecordForPrompt({ ...input, sentAt: new Date().toISOString() });
++  if (!record) return;
++  void fetch(UI_CONTEXT_WRITER_URL, {
++    method: "POST",
++    headers: { "Content-Type": "application/json" },
++    body: JSON.stringify(record),
++    keepalive: true,
++    signal: AbortSignal.timeout(UI_CONTEXT_WRITER_WAIT_MS),
++  }).catch(() => undefined);
++}
++
+ function isComposerTypingKeydown(event: KeyboardEvent): boolean {
+   if (event.metaKey || event.ctrlKey || event.altKey) return false;
+   if (

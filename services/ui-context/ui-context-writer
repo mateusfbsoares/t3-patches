@@ -1,0 +1,143 @@
+#!/usr/bin/env python3
+"""Save the UI context Composer UI Context sends on each prompt to ~/.t3/ui-context/<thread>.txt.
+
+Listens on 127.0.0.1 only. Keeps the newest few prompts of each thread, newest first, and deletes
+files of threads untouched for two weeks. No AI, no network beyond loopback.
+"""
+import json
+import os
+import re
+import sys
+import threading
+import time
+from datetime import datetime
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+PORT = 47613
+FOLDER = Path(os.environ.get("T3_UI_CONTEXT_DIR", Path.home() / ".t3" / "ui-context"))
+KEEP_ENTRIES = 5
+KEEP_DAYS = 14
+MAX_BODY = 256 * 1024
+THREAD_ID = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
+# The desktop serves the patched frontend at t3code://app; a Vite dev server uses localhost.
+ORIGIN = re.compile(r"^(t3code://app|https?://(localhost|127\.0\.0\.1)(:\d+)?)$")
+ENTRY = "### Sent "
+lock = threading.Lock()
+
+
+def log(message):
+    print(message, file=sys.stderr, flush=True)
+
+
+def prune():
+    cutoff = time.time() - KEEP_DAYS * 86400
+    for path in FOLDER.glob("*.txt"):
+        try:
+            if path.stat().st_mtime < cutoff:
+                path.unlink()
+        except OSError:
+            pass
+
+
+def local_time(iso):
+    try:
+        return datetime.fromisoformat(iso.replace("Z", "+00:00")).astimezone().strftime(
+            "%Y-%m-%d %H:%M:%S %Z"
+        )
+    except ValueError:
+        return datetime.now().astimezone().strftime("%Y-%m-%d %H:%M:%S %Z")
+
+
+def save(record):
+    thread = record["threadId"]
+    path = FOLDER / f"{thread}.txt"
+    prompt = " ".join(record["prompt"].split())
+    entry = f"{ENTRY}{local_time(record['sentAt'])}\nPrompt starts: {prompt}\n{record['context'].strip()}\n"
+    with lock:
+        FOLDER.mkdir(parents=True, exist_ok=True, mode=0o700)
+        old = []
+        if path.exists():
+            text = path.read_text(encoding="utf-8")
+            old = [part for part in re.split(r"\n(?=### Sent )", text) if part.startswith(ENTRY)]
+        entries = [entry] + [part.rstrip("\n") + "\n" for part in old][: KEEP_ENTRIES - 1]
+        header = (
+            f"UI context of T3 Code thread {thread}: what was hovered, clicked and opened while each "
+            f"prompt was typed or dictated. Newest prompt first, last {KEEP_ENTRIES} kept. "
+            "Use the entry whose \"Prompt starts\" matches the prompt you are answering; "
+            "if none matches, no context was recorded for it.\n\n"
+        )
+        tmp = path.with_name(f".{thread}.tmp")
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as file:
+            file.write(header + "\n".join(entries))
+        os.replace(tmp, path)
+        prune()
+
+
+def valid(record):
+    return (
+        isinstance(record, dict)
+        and isinstance(record.get("threadId"), str)
+        and THREAD_ID.match(record["threadId"])
+        and isinstance(record.get("sentAt"), str)
+        and isinstance(record.get("prompt"), str)
+        and isinstance(record.get("context"), str)
+        and record["context"].strip()
+    )
+
+
+class Handler(BaseHTTPRequestHandler):
+    def origin_ok(self):
+        origin = self.headers.get("Origin")
+        return origin is None or ORIGIN.match(origin) is not None
+
+    def reply(self, status):
+        self.send_response(status)
+        origin = self.headers.get("Origin")
+        if origin and ORIGIN.match(origin):
+            self.send_header("Access-Control-Allow-Origin", origin)
+            self.send_header("Access-Control-Allow-Methods", "POST")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type")
+            self.send_header("Access-Control-Allow-Private-Network", "true")
+            self.send_header("Vary", "Origin")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def do_OPTIONS(self):
+        self.reply(204 if self.path == "/ui-context" and self.origin_ok() else 403)
+
+    def do_POST(self):
+        if self.path != "/ui-context" or not self.origin_ok():
+            return self.reply(403)
+        length = int(self.headers.get("Content-Length") or 0)
+        if not 0 < length <= MAX_BODY:
+            return self.reply(413)
+        try:
+            record = json.loads(self.rfile.read(length))
+        except (ValueError, UnicodeDecodeError):
+            return self.reply(400)
+        if not valid(record):
+            return self.reply(400)
+        try:
+            save(record)
+        except OSError as error:
+            log(f"could not save context for thread {record['threadId']}: {error.strerror}")
+            return self.reply(500)
+        log(f"saved context for thread {record['threadId']}")
+        self.reply(204)
+
+    def log_message(self, *_):
+        pass
+
+
+def main():
+    FOLDER.mkdir(parents=True, exist_ok=True, mode=0o700)
+    prune()
+    server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
+    log(f"listening on 127.0.0.1:{PORT}, saving to {FOLDER}")
+    server.serve_forever()
+
+
+if __name__ == "__main__":
+    main()
