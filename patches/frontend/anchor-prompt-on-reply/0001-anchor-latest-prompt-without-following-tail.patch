@@ -32,7 +32,7 @@ diff --git a/apps/web/src/components/chat/MessagesTimeline.browser.test.tsx b/ap
 index b9cea9ea..66eb7148 100644
 --- a/apps/web/src/components/chat/MessagesTimeline.browser.test.tsx
 +++ b/apps/web/src/components/chat/MessagesTimeline.browser.test.tsx
-@@ -1542,6 +1542,126 @@ describe("MessagesTimeline citations", () => {
+@@ -1542,6 +1542,128 @@ describe("MessagesTimeline citations", () => {
      );
    }
  
@@ -56,7 +56,9 @@ index b9cea9ea..66eb7148 100644
 +      routeThreadKey: threadKey,
 +      activeThreadKey: threadKey,
 +      isServerThread: false,
-+      serverProjection: null,
++      detailLoaded: false,
++      conversationRows: [],
++      workRows: [],
 +      threadStatus: "live",
 +      activeActivityRun: null,
 +      activeRunningTurnId: null,
