@@ -37,10 +37,10 @@ index a4806042e4..0c2feba7fe 100644
            open={commentEditor.open && !voiceSetupOpen}
 diff --git a/apps/web/src/components/chat/AssistantCitationHoverPreview.browser.test.tsx b/apps/web/src/components/chat/AssistantCitationHoverPreview.browser.test.tsx
 new file mode 100644
-index 0000000000..6535c37299
+index 0000000000..dd096bd343
 --- /dev/null
 +++ b/apps/web/src/components/chat/AssistantCitationHoverPreview.browser.test.tsx
-@@ -0,0 +1,122 @@
+@@ -0,0 +1,127 @@
 +import { EnvironmentId, MessageId, ThreadId } from "@t3tools/contracts";
 +import { useState } from "react";
 +import { describe, expect, it } from "vite-plus/test";
@@ -118,9 +118,14 @@ index 0000000000..6535c37299
 +      );
 +      await expect.poll(highlighted).toBe(1);
 +      expect(preview()?.dataset.citationHoverPreview ?? null).toBe(direction);
-+      expect(preview()?.querySelector("[data-citation-hover-comment]")?.textContent).toBe(
-+        "my note",
-+      );
++      const comment = preview()?.querySelector("[data-citation-hover-comment]");
++      const label = comment?.previousElementSibling;
++      expect(comment?.textContent).toBe("my note");
++      expect(label?.textContent).toBe("You:");
++      const labelRect = label!.getBoundingClientRect();
++      const commentRect = comment!.getBoundingClientRect();
++      expect(labelRect.right).toBeLessThan(commentRect.left);
++      expect(labelRect.top).toBeCloseTo(commentRect.top);
 +      if (direction !== "inline") {
 +        expect(preview()?.querySelector("mark")?.textContent).toBe("cited words");
 +        expect(preview()?.textContent).not.toContain("the cited");
@@ -165,7 +170,7 @@ index 0000000000..6535c37299
 +});
 diff --git a/apps/web/src/components/chat/AssistantCitationHoverPreview.tsx b/apps/web/src/components/chat/AssistantCitationHoverPreview.tsx
 new file mode 100644
-index 0000000000..b1adbf2132
+index 0000000000..ea0b9ad7fd
 --- /dev/null
 +++ b/apps/web/src/components/chat/AssistantCitationHoverPreview.tsx
 @@ -0,0 +1,271 @@
@@ -349,13 +354,13 @@ index 0000000000..b1adbf2132
 +function CommentLabel({ comment }: { comment: string }) {
 +  const gt = useGT();
 +  return (
-+    <span data-citation-hover-comment-block className="block">
-+      <span className="block text-2xs font-semibold tracking-wide text-primary uppercase">
-+        {gt`You`}
++    <span data-citation-hover-comment-block className="flex items-start gap-1.5" dir="ltr">
++      <span className="shrink-0 text-2xs leading-5 font-semibold tracking-wide text-primary uppercase">
++        {gt`You:`}
 +      </span>
 +      <span
 +        data-citation-hover-comment
-+        className="line-clamp-6 block whitespace-pre-wrap text-foreground"
++        className="line-clamp-6 min-w-0 wrap-anywhere whitespace-pre-wrap text-foreground"
 +        dir={textDirection(comment)}
 +      >
 +        {comment}
