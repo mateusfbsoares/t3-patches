@@ -24,7 +24,8 @@ for path in paths:
                 problems.append(f"{name}: {case['fullName']}: {reason[0][:200] if reason else ''}")
 required = ["a new draft does not load", "sends a Codex follow-up", "patch gate retries"]
 if context == "yes":
-    required += ["patch gate observes", "patch gate survives start", "patch gate survives peekFormattedContext"]
+    required += ["patch gate observes", "patch gate survives start", "patch gate survives peekFormattedContext",
+                 "patch gate records pointer gestures"]
 problems += [f"Missing check: {name}" for name in required
              if not any(test.startswith(name) for test in passed)]
 print(f"{len(passed)} tests passed, {len(problems)} problems")

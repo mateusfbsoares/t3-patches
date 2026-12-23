@@ -6,7 +6,7 @@ A small local service that saves what [Composer UI Context](../../patches/fronte
 ~/.t3/ui-context/<thread id>.txt
 ```
 
-Each file holds the last 5 prompts of one thread, newest first. Every entry has the time it was sent, the first 200 characters of the prompt, and the recorded hovers, clicks, opened popovers and dictation. An agent matches the prompt opening to find its own entry. If none matches, nothing was recorded for that prompt. Files of threads untouched for 14 days are deleted.
+Each file holds the last 5 prompts of one thread, newest first. Every entry has the time it was sent, the first 200 characters of the prompt, and the recorded hovers, pointer gestures, clicks, opened popovers and dictation. An agent matches the prompt opening to find its own entry. If none matches, nothing was recorded for that prompt. Files of threads untouched for 14 days are deleted.
 
 **No AI is involved.** The patched frontend sends the context to this service when you press send, and the service writes the file. Nothing is added to the message itself.
 
