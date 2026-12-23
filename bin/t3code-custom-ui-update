@@ -72,7 +72,7 @@ fail() {
   # frontend stays until the app updates. If they fail there too, that script says so.
   if superseded; then
     echo "${stamp:-}" >"$STATE/waiting"
-    status "waiting: These patches are for T3 Code $(<"$STATE/next/version"), which installs by itself once ready. Until then the last working frontend stays. ($1)"
+    status "waiting: These patches are for T3 Code $(<"$STATE/next/version"), which is not installed yet. Until you update T3 Code with its own button, the last working frontend stays. ($1)"
     log "$1 They are for the next version, so the last working frontend stays until the app updates."
     exit 0
   fi
@@ -258,7 +258,7 @@ status "deployed $result"
 log "Validated and deployed $stamp $result"
 announce_all <<<"${changes:-}"
 deliver
-# These patches also have to pass against the next version before the app may install it.
+# Get these patches ready for the next version before Mateus clicks T3 Code's update button.
 if [[ -z $PREPARE ]]; then
   systemctl --user start --no-block t3code-custom-ui-next.service 2>/dev/null || true
 fi

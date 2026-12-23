@@ -1,13 +1,12 @@
 #!/usr/bin/env bash
 # Builds and tests the patches for the newest T3 Code version before it is installed, in a separate
-# folder. Only when every check passes does it write prepared-update.json, which tells the Automatic
-# Updates patch to install that version. Otherwise the app stays on the version it has.
+# folder, so they are ready when Mateus clicks T3 Code's own update button: right after the app
+# updates, bin/t3code-custom-ui-update deploys this build instead of building again.
 # Deterministic, no AI. Runs hourly and after each deployment. Exits at once when nothing changed.
 set -euo pipefail
 ROOT=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
 STATE=${T3_CUSTOM_UI_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/t3code-custom-ui}
 NEXT=$STATE/next
-READY=$STATE/frontend/prepared-update.json
 # What this script last did, for the sidebar's update indicator. Kept outside the frontend, which
 # each deployment replaces, and copied into it after every run.
 REPORT=$STATE/update-status.json
@@ -25,7 +24,6 @@ report() {
 
 selection=(all)
 if [[ -f $STATE/selection ]]; then mapfile -t selection <"$STATE/selection"; fi
-grep -q '^automatic-updates/' <<<"$("$ROOT/bin/selected-patches" "${selection[@]}")" || { rm -f "$NEXT/version" "$READY" "$REPORT"; log "Automatic Updates is not selected."; exit 0; }
 [[ -f $STATE/frontend/index.html ]] || { log "No custom frontend is deployed yet."; exit 0; }
 
 mkdir -p "$NEXT"
@@ -35,7 +33,7 @@ flock -n 8 || { show_report; log "Already running."; exit 0; }
 installed=$("$ROOT/bin/t3code-custom-ui-update" --installed-version)
 latest=$("$ROOT/bin/latest-release" "$installed") || { show_report; exit 0; }
 if [[ -z $latest ]]; then
-  rm -f "$READY" "$NEXT/version"
+  rm -f "$NEXT/version"
   report current "$installed"
   log "$installed is the newest version."
   exit 0
@@ -55,20 +53,16 @@ if [[ -f $NEXT/failed && $(<"$NEXT/failed") == "$attempt" && -n $(find "$NEXT/fa
   exit 0
 fi
 
-[[ -f $READY && $(<"$READY") == "{\"version\":\"$latest\"}" ]] || rm -f "$READY"
 printf '%s\n' "$latest" >"$NEXT/version"
 printf '%s\n' "${selection[@]}" >"$NEXT/selection"
 report preparing "$installed" "$latest"
 if T3_CUSTOM_UI_HOME=$NEXT T3_VERSION_FILE=$NEXT/version T3_CUSTOM_UI_PREPARE=$STATE \
   "$ROOT/bin/t3code-custom-ui-update"; then
-  printf '{"version":"%s"}\n' "$latest" >"$READY.tmp"
-  mv "$READY.tmp" "$READY"
   report ready "$installed" "$latest"
-  log "$latest is ready. T3 Code installs it by itself once it is idle."
+  log "$latest is ready. The patches go live as soon as T3 Code is updated to it with its own button."
   exit 0
 fi
 
-rm -f "$READY"
 status=$(<"$NEXT/status")
 [[ $status == blocked:* ]] || { report retrying "$installed" "$latest" "The check stopped early."; log "Preparation stopped early."; exit 1; }
 reason=${status#blocked: }
@@ -83,8 +77,8 @@ case $reason in
 esac
 printf '%s\n' "$attempt" >"$NEXT/failed"
 report held "$installed" "$latest" "${reason//v$latest/$latest}"
-title="T3 Code is staying on its current version for now"
-detail="Version $latest is out, but your patches are not ready for it: ${reason//v$latest/$latest} Nothing is broken: T3 Code and your patches keep working as they are."
+title="Wait before updating T3 Code to $latest"
+detail="Version $latest is out, but your patches are not ready for it: ${reason//v$latest/$latest} Nothing is broken: T3 Code and your patches keep working as they are, as long as you do not click T3 Code's update button yet."
 # The same problem in every later nightly is one event, not one per nightly.
 id="update-held:$patches:${reason//v$latest/}" url=""
 # Optional AI layer, off unless $STATE/autofix exists: see bin/patch-autofix.

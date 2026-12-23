@@ -88,7 +88,7 @@ fi
 
 version=${TAG#v}
 if [[ -n $NEXT ]]; then
-  situation="T3 Code $version is not installed yet. The app stays on its current version, and nothing is broken, until the patches pass every check against $version. Then it updates by itself."
+  situation="T3 Code $version is not installed yet. Nothing is broken: the app and its patches keep working on the current version. Once the patches pass every check against $version, Mateus can update T3 Code with its own button and they go live right away."
   recheck="Commit your change locally (uncommitted patches are not tested). Then run \`systemctl --user start t3code-custom-ui-next.service\` and read $LOGS/status until it says deployed. That does not touch the installed app."
 else
   situation="T3 Code $version is installed and runs the last frontend that worked."
