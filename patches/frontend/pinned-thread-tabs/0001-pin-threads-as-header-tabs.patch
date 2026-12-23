@@ -33,7 +33,7 @@ index c5136546dd..edc7c0155b 100644
              if (result._tag === "Success") {
 diff --git a/apps/web/src/components/sidebar/PinnedThreadTabs.browser.test.tsx b/apps/web/src/components/sidebar/PinnedThreadTabs.browser.test.tsx
 new file mode 100644
-index 0000000000..7877139dfe
+index 0000000000..24b2d4023a
 --- /dev/null
 +++ b/apps/web/src/components/sidebar/PinnedThreadTabs.browser.test.tsx
 @@ -0,0 +1,51 @@
@@ -62,7 +62,7 @@ index 0000000000..7877139dfe
 +it("shows as many pinned tabs as fit and puts the rest in the overflow menu", async () => {
 +  pinTabs(4);
 +  await using _tabs = await render(
-+    <div className="flex" style={{ width: 240 }}>
++    <div className="flex" style={{ width: 200 }}>
 +      <PinnedThreadTabs onBackdrop={false} />
 +    </div>,
 +  );
@@ -90,10 +90,10 @@ index 0000000000..7877139dfe
 +});
 diff --git a/apps/web/src/components/sidebar/PinnedThreadTabs.tsx b/apps/web/src/components/sidebar/PinnedThreadTabs.tsx
 new file mode 100644
-index 0000000000..cb1cb5d512
+index 0000000000..c98dd29f3e
 --- /dev/null
 +++ b/apps/web/src/components/sidebar/PinnedThreadTabs.tsx
-@@ -0,0 +1,219 @@
+@@ -0,0 +1,218 @@
 +import type { ScopedThreadRef } from "@t3tools/contracts";
 +import { useParams, useRouter } from "@tanstack/react-router";
 +import { useGT } from "gt-react";
@@ -109,10 +109,10 @@ index 0000000000..cb1cb5d512
 +import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 +import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 +
-+/** The narrowest a title may get before its tab moves to the overflow menu. */
-+const MIN_TITLE_WIDTH = 88;
-+const MENU_BUTTON_WIDTH = 44;
-+const GAP = 4;
++/** The narrowest a tab may get before moving to the overflow menu. */
++const MIN_TITLE_WIDTH = 72;
++const MENU_BUTTON_WIDTH = 28;
++const GAP = 3;
 +
 +function visibleCount(count: number, width: number): number {
 +  const fitting = (room: number) => Math.max(0, Math.floor((room + GAP) / (MIN_TITLE_WIDTH + GAP)));
@@ -155,7 +155,7 @@ index 0000000000..cb1cb5d512
 +  };
 +  return (
 +    <div
-+      className="group/pinned-tab relative flex min-w-0 max-w-48 flex-1 shrink items-center [-webkit-app-region:no-drag]"
++      className="group/pinned-tab relative flex h-7 min-w-0 max-w-44 flex-1 shrink items-center [-webkit-app-region:no-drag]"
 +      data-active={active ? "true" : undefined}
 +      data-pinned-thread-tab
 +    >
@@ -165,7 +165,7 @@ index 0000000000..cb1cb5d512
 +            aria-current={active ? "page" : undefined}
 +            aria-label={gt`Open pinned tab: ${title}`}
 +            className={cn(
-+              "w-full min-w-0 justify-start pr-5",
++              "h-7 w-full min-w-0 justify-start px-1.5 py-0.5 text-left text-3xs leading-[1.15] font-normal whitespace-normal group-hover/pinned-tab:pr-4",
 +              onBackdrop && "relative top-auto translate-y-0",
 +              active &&
 +                (onBackdrop
@@ -188,14 +188,13 @@ index 0000000000..cb1cb5d512
 +        label={title}
 +        side="bottom"
 +      >
-+        <PinIcon className="size-3 shrink-0 opacity-70" />
-+        <span className="min-w-0 truncate">{title}</span>
++        <span className="line-clamp-2 min-w-0 break-words">{title}</span>
 +      </SharedTooltipTrigger>
 +      <button
 +        type="button"
 +        aria-label={gt`Unpin tab: ${title}`}
 +        className={cn(
-+          "absolute right-1 flex size-4 items-center justify-center rounded-sm opacity-0 transition-opacity focus-visible:opacity-100 group-hover/pinned-tab:opacity-100",
++          "absolute right-0.5 flex size-3.5 items-center justify-center rounded-sm opacity-0 transition-opacity focus-visible:opacity-100 group-hover/pinned-tab:opacity-100",
 +          onBackdrop
 +            ? "text-white/75 hover:bg-white/20 hover:text-white"
 +            : "text-muted-foreground hover:bg-accent hover:text-foreground",
@@ -255,7 +254,7 @@ index 0000000000..cb1cb5d512
 +    params.environmentId === threadRef.environmentId && params.threadId === threadRef.threadId;
 +  return (
 +    <div
-+      className="flex h-7 min-w-11 flex-1 basis-0 items-center gap-1"
++      className="flex h-7 min-w-7 flex-1 basis-0 items-center gap-[3px]"
 +      data-pinned-thread-tabs
 +      ref={(element) => {
 +        if (!element) return;
@@ -284,7 +283,7 @@ index 0000000000..cb1cb5d512
 +                  <Button
 +                    aria-label={menuLabel}
 +                    className={cn(
-+                      "w-11 [-webkit-app-region:no-drag]",
++                      "h-7 w-7 px-1 text-3xs [-webkit-app-region:no-drag]",
 +                      onBackdrop && "relative top-auto translate-y-0",
 +                    )}
 +                    size="compact"
