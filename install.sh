@@ -7,7 +7,7 @@ manual=false
 if [[ ${1:-} == --manual ]]; then manual=true; shift; fi
 if (( $# == 0 )); then set -- all; fi
 "$ROOT/bin/selected-patches" "$@"
-for tool in node git rsync; do
+for tool in node git python3 flock; do
   command -v "$tool" >/dev/null || { echo "Missing $tool"; exit 1; }
 done
 command -v pnpm >/dev/null || command -v corepack >/dev/null || { echo "Install pnpm or corepack"; exit 1; }
@@ -17,7 +17,7 @@ mv "$STATE/selection.tmp" "$STATE/selection"
 if "$manual"; then
   "$ROOT/bin/t3code-custom-ui-update"
 else
-  dirs=$(for tool in node pnpm corepack git rsync; do
+  dirs=$(for tool in node pnpm corepack git python3 flock; do
     if path=$(command -v "$tool"); then dirname "$path"; fi
   done | awk '!seen[$0]++' | paste -sd: -)
   mkdir -p "$UNITS"

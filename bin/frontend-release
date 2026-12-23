@@ -1,0 +1,95 @@
+#!/usr/bin/env python3
+"""Linux only. Caller holds the updater lock. Keep immutable builds outside the web root."""
+import ctypes
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import sys
+import tempfile
+import time
+
+
+def manifest(root):
+    return {str(p.relative_to(root)): hashlib.sha256(p.read_bytes()).hexdigest()
+            for p in root.rglob("*") if p.is_file()}
+
+
+def write(path, data):
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, indent=2) + "\n")
+    tmp.replace(path)
+
+
+def exchange(stage, live):
+    # Desktop watches parent directory replacements and index mtime/size.
+    rename = ctypes.CDLL(None, use_errno=True).renameat2
+    if rename(-100, os.fsencode(stage), -100, os.fsencode(live), 2):
+        raise OSError(ctypes.get_errno(), "Cannot exchange frontend directories")
+
+
+def activate(state, tag, candidate=None):
+    live = state / "frontend"
+    releases = state / "validated"
+    releases.mkdir(exist_ok=True)
+    record = state / "deployment.json"
+    history = json.loads(record.read_text()) if record.exists() else {}
+    active = history.get("active")
+    if candidate is None:
+        target = history.get("previous")
+        if not target or target["tag"] != tag:
+            sys.exit("No matching validated rollback. Choose View → Restore Bundled Frontend.")
+    else:
+        dist, revision, fingerprint = candidate
+        target = dict(tag=tag, revision=revision, fingerprint=fingerprint,
+                      release=str(time.time_ns()), semantic="passed", tests="passed", bundle="built")
+        directory = releases / target["release"]
+        shutil.copytree(dist, directory / "www")
+        files = manifest(directory / "www")
+        if "index.html" not in files or "thread-summaries.json" in files:
+            sys.exit("Invalid web output")
+        write(directory / "files.json", files)
+
+    directory = releases / target["release"]
+    files = json.loads((directory / "files.json").read_text())
+    if manifest(directory / "www") != files:
+        sys.exit("Damaged release. Choose View → Restore Bundled Frontend.")
+    with tempfile.TemporaryDirectory(dir=state) as temporary:
+        stage = Path(temporary)
+        shutil.copytree(directory / "www", stage, dirs_exist_ok=True)
+        # Keep the outgoing page's lazy imports available through reload, including rollback.
+        old = releases / active["release"] / "www" if active else live
+        for src in (old / "assets").rglob("*"):
+            if src.is_file() and not src.is_symlink():
+                dest = stage / src.relative_to(old)
+                if not dest.exists():
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(src, dest)
+                elif src.suffix in (".js", ".css", ".wasm") and src.read_bytes() != dest.read_bytes():
+                    sys.exit("Conflicting asset names across builds")
+        summaries = live / "thread-summaries.json"
+        if summaries.is_file():
+            os.link(summaries, stage / summaries.name)
+        index = stage / "index.html"
+        previous = live / "index.html"
+        now = max(time.time_ns(), previous.stat().st_mtime_ns + 2_000_000 if previous.exists() else 0)
+        os.utime(index, ns=(now, now))
+        pending = state / "pending.json"
+        write(pending, dict(active=target, previous=active, deployedAt=time.strftime("%FT%T%z")))
+        exchange(stage, live)
+        try:
+            pending.replace(record)
+        except OSError:
+            exchange(stage, live)
+            raise
+    keep = {r["release"] for r in (active, target) if r}
+    for path in releases.iterdir():
+        if path.name.isdecimal() and path.name not in keep:
+            shutil.rmtree(path, ignore_errors=True)
+    print("active=" + target["release"], "rollback=" + (active["release"] if active else "bundled"))
+
+
+if __name__ == "__main__":
+    state, tag, *candidate = sys.argv[1:]
+    activate(Path(state), tag, candidate or None)

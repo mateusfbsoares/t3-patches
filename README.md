@@ -43,7 +43,7 @@ The Linux patcher builds a custom frontend from the [upstream source](https://gi
 
 ## Install on Linux
 
-Use Bash, Git, Node.js, pnpm (or Corepack), rsync and sha256sum (or shasum). Automatic rebuilds require systemd user services. Use the Node and pnpm versions pinned by the installed upstream tag. The [tested nightly](https://github.com/pingdotgg/t3code/tree/v0.1.17-nightly.20261217.6347) specifies Node 26.14.0 and pnpm 12.26.0. Other versions may need patch updates.
+Use Bash, Git, Node.js, pnpm (or Corepack), Python 3, flock and sha256sum (or shasum). Automatic rebuilds require systemd user services. The deployment filesystem must support Linux renameat2 directory exchange. Browser tests need the Chromium version pinned by the upstream lockfile. After dependencies are installed, run `pnpm exec playwright install chromium` in the disposable checkout’s `apps/web` if the browser is missing. Use the Node and pnpm versions pinned by the installed upstream tag. The [tested nightly](https://github.com/pingdotgg/t3code/tree/v0.1.17-nightly.20261217.6347) specifies Node 26.14.0 and pnpm 12.26.0. Other versions may need patch updates.
 
 Keep this checkout in place. Start the desktop app once so the patcher can detect its version. Pick one install command.
 
@@ -79,11 +79,16 @@ The helper waits for exit, backs up `~/.t3/userdata/desktop-settings.json` to a 
 
 - User units under `$XDG_CONFIG_HOME/systemd/user` (default `~/.config/systemd/user`) watch the desktop runtime file and retry two minutes after startup and hourly. They reuse the local patches. Review and pull patch updates yourself, then run `systemctl --user start t3code-custom-ui.service`.
 - Under `$XDG_DATA_HOME/t3code-custom-ui` (default `~/.local/share/t3code-custom-ui`), see `selection`, `status`, `install.log` and `build.log`. The updater resets the disposable `src` checkout and replaces files in `frontend`. Keep your edits elsewhere.
-- A patch that no longer applies is skipped individually. Check for `patches=partial` and inspect `journalctl --user -u t3code-custom-ui.service`. A failed compile leaves the previous build in place. Restore the bundled frontend if versions diverge. Retry with `bin/t3code-custom-ui-update --force`.
-- `events.jsonl` in that directory keeps what is worth knowing later: a linked upstream pull request merged or closed, official code changed under a patch, a skipped patch or a failed build. Each line is a JSON object with `id`, `at`, `kind`, `title`, `detail` and `url`, so another tool can show them as an inbox. Each event also sends one desktop notification.
+- The updater requires every selected patch to apply. It installs with the frozen lockfile, checks the web TypeScript project, runs headless composer tests with the fake connection, then builds. A failure leaves the served files alone. See `status`, `semantic.log`, `tests.log`, `browser.json` and `build.log`. Retry with `bin/t3code-custom-ui-update --force`.
+- `deployment.json` identifies the active and previous validated releases, including the upstream revision, patch and validation fingerprint, results and activation time. A failed attempt in `status` does not certify the running build. Pre-validation installations have no certified rollback until two successful deployments.
+- `events.jsonl` in that directory keeps what is worth knowing later: a linked upstream pull request merged or closed, official code changed under a patch, a blocked update or a failed build. Each line is a JSON object with `id`, `at`, `kind`, `title`, `detail` and `url`, so another tool can show them as an inbox. Each event also sends one desktop notification.
 - If version detection fails, open the desktop app or check `t3 --version`. Reinstall after moving the checkout or changing Node locations.
 
 ## Rollback and migration
+
+Run `bin/t3code-custom-ui-update --rollback` to restore the preceding validated build for the installed version. This holds automatic replacement for that version until a successful `--force` build. If the versions differ or no valid backup exists, choose **View → Restore Bundled Frontend**. The updater never restarts the desktop or changes your frontend preference.
+
+The updater stages a complete directory, retains the previous page’s lazy assets for one switch and exchanges directories atomically. The desktop watches the parent and checks the new index timestamp. Keep `validated/` and the deployment record together. Run `python3 tests/release.py` to exercise switching, failed candidates, old chunk access, incompatible versions and rollback without touching your installation. Run `node tests/reload.mjs <path-to-apps-web>` to exercise lazy imports and reloads in headless Chromium with the upstream Playwright dependency.
 
 Choose **View → Restore Bundled Frontend** first. Run `./uninstall.sh` to remove the user units or `./uninstall.sh --purge` to also remove the dedicated build directory. For a manual-only install use `./uninstall.sh --manual --purge`.
 

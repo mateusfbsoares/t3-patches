@@ -1,9 +1,78 @@
+diff --git a/apps/web/src/components/ChatView.browser.test.tsx b/apps/web/src/components/ChatView.browser.test.tsx
+index 3c00a95..22cd04b 100644
+--- a/apps/web/src/components/ChatView.browser.test.tsx
++++ b/apps/web/src/components/ChatView.browser.test.tsx
+@@ -140,6 +140,54 @@ vi.mock(import("~/lib/imageCompression"), async (original) => {
+   };
+ });
+
++import { stripUiContextFromPrompt, uiContextTracker } from "~/lib/uiContextTracker";
++
++it("patch gate observes real draft updates and clearing", async () => {
++  using _environment = installFakeEnvironment([]);
++  await using _app = await openApp("/");
++  const store = useComposerDraftStore.getState();
++  const draft = DraftId.make("patch-draft");
++  store.setProjectDraftThreadId(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID), draft, {
++    threadId: ThreadId.make("patch-thread"),
++  });
++  expect(uiContextTracker.isActive()).toBe(false);
++  store.setPrompt(draft, "abc");
++  expect(uiContextTracker.isActive()).toBe(true);
++  store.setPrompt(draft, "abcdef");
++  expect(uiContextTracker.isActive()).toBe(true);
++  store.clearComposerContent(draft);
++  expect(uiContextTracker.isActive()).toBe(false);
++});
++
++it.each(["start", "peekFormattedContext"] as const)("patch gate survives %s failure", async method => {
++  const thread = threadWithHistory("patch-fault", 1);
++  using _environment = installFakeEnvironment([thread], { acceptCommands: true });
++  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
++  await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
++  using fault = vi.spyOn(uiContextTracker, method).mockImplementation(() => {
++    throw new Error("private diagnostic sentinel");
++  });
++  const store = useComposerDraftStore.getState();
++  if (method === "start") {
++    const draft = DraftId.make("fault-draft");
++    store.setProjectDraftThreadId(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID), draft, {
++      threadId: ThreadId.make("fault-thread"),
++    });
++    store.setPrompt(draft, "first");
++    expect(fault).toHaveBeenCalledTimes(1);
++    store.clearComposerContent(draft);
++  }
++  const editor = page.getByTestId("composer-editor");
++  await userEvent.click(editor);
++  await userEvent.keyboard("ac{ArrowLeft}b{Enter}");
++  await vi.waitFor(() => expect(dispatchedCommands().flatMap(command =>
++    command.type === "message.dispatch" ? [command.text] : [])).toEqual(["abc"]));
++  expect(fault).toHaveBeenCalledTimes(1);
++  const incident = localStorage.getItem("t3-patches:last-ui-context-incident");
++  expect(incident).toContain(method === "start" ? "draft update" : "formatting");
++  expect(incident).not.toContain("private diagnostic sentinel");
++});
++
+ it("a new draft does not load its reserved thread before the server lists it", async () => {
+   using _environment = installFakeEnvironment([]);
+   using fetchSpy = vi.spyOn(globalThis, "fetch");
+@@ -1416,7 +1464,7 @@ it("sends a Codex follow-up on a cold Claude thread without compacting first", a
+   const messages = () =>
+     dispatchedCommands().flatMap((command) =>
+       command.type === "message.dispatch"
+-        ? [{ text: command.text, instanceId: command.modelSelection?.instanceId }]
++        ? [{ text: stripUiContextFromPrompt(command.text).text, instanceId: command.modelSelection?.instanceId }]
+         : [],
+     );
+   const sent = { text: "keep going", instanceId: CODEX_PROVIDER.instanceId };
 diff --git a/apps/web/src/components/UiContextTrackerCoordinator.tsx b/apps/web/src/components/UiContextTrackerCoordinator.tsx
 new file mode 100644
-index 0000000000..d968a7154b
+index 0000000..3fc7b93
 --- /dev/null
 +++ b/apps/web/src/components/UiContextTrackerCoordinator.tsx
-@@ -0,0 +1,64 @@
+@@ -0,0 +1,76 @@
++import { beginRecording, optionalRecording, ownListener } from "../lib/uiContextBoundary";
 +import { useLocation } from "@tanstack/react-router";
 +import { useEffect } from "react";
 +import { useComposerDraftStore } from "../composerDraftStore";
@@ -11,9 +80,9 @@ index 0000000000..d968a7154b
 +import { subscribeGlobalVoiceInputSnapshot } from "../speech/voiceInputSession";
 +
 +function hasAnyNonEmptyDraftPrompt(
-+  draftsByThreadId: Record<string, { readonly prompt?: string | undefined } | undefined>,
++  draftsByThreadKey: Record<string, { readonly prompt?: string | undefined } | undefined>,
 +): boolean {
-+  for (const draft of Object.values(draftsByThreadId)) {
++  for (const draft of Object.values(draftsByThreadKey)) {
 +    if (draft?.prompt && draft.prompt.trim().length > 0) return true;
 +  }
 +  return false;
@@ -29,50 +98,61 @@ index 0000000000..d968a7154b
 +  });
 +
 +  useEffect(() => {
-+    uiContextTracker.recordNavigation(pathname, document.title);
-+  }, [pathname]);
++    const stop = beginRecording(() => uiContextTracker.reset());
++    optionalRecording("setup", () => {
++      attachGlobalUiContextListeners(uiContextTracker, document);
 +
-+  useEffect(() => {
-+    const detachDom = attachGlobalUiContextListeners(uiContextTracker, document);
++      ownListener(
++        subscribeGlobalVoiceInputSnapshot((snapshot) => {
++          optionalRecording("dictation", () => {
++            uiContextTracker.recordDictationPhase(snapshot.state.phase);
++          });
++        }),
++      );
 +
-+    const unsubscribeVoice = subscribeGlobalVoiceInputSnapshot((snapshot) => {
-+      uiContextTracker.recordDictationPhase(snapshot.state.phase);
++      ownListener(
++        useComposerDraftStore.subscribe((next, previous) => {
++          optionalRecording("draft update", () => {
++            for (const [key, nextDraft] of Object.entries(next.draftsByThreadKey)) {
++              const nextPrompt = nextDraft?.prompt ?? "";
++              const prevPrompt = previous.draftsByThreadKey[key]?.prompt ?? "";
++              if (
++                prevPrompt.length === 0 &&
++                nextPrompt.length > 0 &&
++                !uiContextTracker.isActive()
++              ) {
++                uiContextTracker.start("typing");
++                return;
++              }
++            }
++
++            if (
++              uiContextTracker.isActive() &&
++              !uiContextTracker.isDictationActive() &&
++              !hasAnyNonEmptyDraftPrompt(next.draftsByThreadKey) &&
++              hasAnyNonEmptyDraftPrompt(previous.draftsByThreadKey)
++            ) {
++              uiContextTracker.reset();
++            }
++          });
++        }),
++      );
 +    });
-+
-+    const unsubscribeDrafts = useComposerDraftStore.subscribe((next, previous) => {
-+      for (const [key, nextDraft] of Object.entries(next.draftsByThreadId)) {
-+        const nextPrompt = nextDraft?.prompt ?? "";
-+        const prevPrompt = previous.draftsByThreadId[key]?.prompt ?? "";
-+        if (prevPrompt.length === 0 && nextPrompt.length > 0 && !uiContextTracker.isActive()) {
-+          uiContextTracker.start("typing");
-+          return;
-+        }
-+      }
-+
-+      if (
-+        uiContextTracker.isActive() &&
-+        !uiContextTracker.isDictationActive() &&
-+        !hasAnyNonEmptyDraftPrompt(next.draftsByThreadId) &&
-+        hasAnyNonEmptyDraftPrompt(previous.draftsByThreadId)
-+      ) {
-+        uiContextTracker.reset();
-+      }
-+    });
-+
-+    return () => {
-+      detachDom();
-+      unsubscribeVoice();
-+      unsubscribeDrafts();
-+    };
++    return stop;
 +  }, []);
 +
++  useEffect(() => {
++    optionalRecording("navigation", () =>
++      uiContextTracker.recordNavigation(pathname, document.title),
++    );
++  }, [pathname]);
 +  return null;
 +}
 diff --git a/apps/web/src/components/chat/TimelineUserMessageRow.tsx b/apps/web/src/components/chat/TimelineUserMessageRow.tsx
-index 89fb3b34c1..1d5510477b 100644
+index 7d35af3..824f776 100644
 --- a/apps/web/src/components/chat/TimelineUserMessageRow.tsx
 +++ b/apps/web/src/components/chat/TimelineUserMessageRow.tsx
-@@ -72,6 +72,7 @@ import { MessageCopyButton } from "./MessageCopyButton";
+@@ -75,6 +75,7 @@ import { MessageCopyButton } from "./MessageCopyButton";
  import { promptLinkFor } from "../promptLinks/copyPromptLink";
  import { PierreEntryIcon } from "./PierreEntryIcon";
  import { formatBytes } from "../../lib/formatBytes";
@@ -80,10 +160,10 @@ index 89fb3b34c1..1d5510477b 100644
  import {
    asKnownContextRecord,
    resolveUserMessageContext,
-@@ -700,7 +701,9 @@ function UserTimelineRow({
-   const hasLinkedSenderEnvironment = useEnvironmentLabel(linkedSenderEnvironmentId) !== null;
-   const canOpenSender =
-     senderRef !== null && (linkedSenderEnvironmentId === null || hasLinkedSenderEnvironment);
+@@ -716,7 +717,9 @@ function UserTimelineRow({
+     sender?.title?.trim();
+   const senderLabel =
+     senderTitle || gt({ context: "sender of a message from another agent" })`Agent`;
 -  const resolvedContext = resolveUserMessageContext({ ...row.message, text: userMessage.text });
 +  const { text: userVisibleText, uiContext } = stripUiContextFromPrompt(userMessage.text);
 +  const [uiContextExpanded, setUiContextExpanded] = useState(false);
@@ -91,10 +171,10 @@ index 89fb3b34c1..1d5510477b 100644
    const body = splitUserMessageFileQuotes(resolvedContext.text, resolvedContext.records);
    const annotationImages = new Map(
      resolvedContext.records.flatMap((candidate) => {
-@@ -1377,6 +1380,33 @@ function UserTimelineRow({
+@@ -1382,6 +1385,33 @@ function UserTimelineRow({
+           </div>
          ) : null}
        </div>
-       <UserMessageProjectedStatus row={row} />
 +      {uiContext ? (
 +        <div
 +          className="mt-1 flex w-full max-w-[80%] min-w-0 flex-col items-end"
@@ -126,12 +206,12 @@ index 89fb3b34c1..1d5510477b 100644
          <div className="flex w-full max-w-[80%] min-w-0 flex-wrap-reverse items-center justify-end gap-x-2 pe-1">
            {footerActions}
 diff --git a/apps/web/src/components/chat/composerPromptHistory.ts b/apps/web/src/components/chat/composerPromptHistory.ts
-index 0d89b2fd0f..6ed4fadcf8 100644
+index 0d89b2f..6ed4fad 100644
 --- a/apps/web/src/components/chat/composerPromptHistory.ts
 +++ b/apps/web/src/components/chat/composerPromptHistory.ts
 @@ -21,7 +21,12 @@ import { collectComposerPromptInlineTokens } from "@t3tools/client-runtime/compo
  import { PLAN_IMPLEMENTATION_PROMPT_PREFIX } from "../../proposedPlan";
- 
+
  const CLAUDE_ULTRATHINK_PREFIX = "Ultrathink:\n";
 -const LEGACY_CONTEXT_TAGS = ["terminal_context", "element_context", "preview_annotation"] as const;
 +const LEGACY_CONTEXT_TAGS = [
@@ -140,22 +220,23 @@ index 0d89b2fd0f..6ed4fadcf8 100644
 +  "preview_annotation",
 +  "t3_ui_context",
 +] as const;
- 
+
  const isThreadContextRecord = Schema.is(ThreadContextRecord);
  const isEnvironmentContextRecord = Schema.is(EnvironmentContextRecord);
 diff --git a/apps/web/src/components/chat/useComposerSend.ts b/apps/web/src/components/chat/useComposerSend.ts
-index adf5f962ec..e9191e47a2 100644
+index bd91001..10408bb 100644
 --- a/apps/web/src/components/chat/useComposerSend.ts
 +++ b/apps/web/src/components/chat/useComposerSend.ts
-@@ -81,6 +81,7 @@ import { newMessageId, newThreadId } from "~/lib/utils";
+@@ -81,6 +81,8 @@ import { newMessageId, newThreadId } from "~/lib/utils";
  import { planAdvanceToNextThread } from "../../advanceToNextThread";
  import { useNewThreadHandler } from "../../hooks/useHandleNewThread";
  import { readPendingWorkspaceDefault } from "../../lib/draftWorkspaceDefaults";
++import { optionalRecording } from "../../lib/uiContextBoundary";
 +import { appendUiContextToPrompt, uiContextTracker } from "../../lib/uiContextTracker";
  import { buildThreadRouteParams } from "../../threadRoutes";
  import {
    beginBackgroundDraftSubmissionByRef,
-@@ -1222,13 +1223,17 @@ export function useComposerSend(input: ComposerSendInput) {
+@@ -1221,13 +1223,18 @@ export function useComposerSend(input: ComposerSendInput) {
      );
      const messageIdForSend = newMessageId();
      const messageCreatedAt = new Date().toISOString();
@@ -166,8 +247,10 @@ index adf5f962ec..e9191e47a2 100644
 -      effort: ctxSelectedPromptEffort,
 -      text: messageTextForSend || ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
 -    });
-+    const uiContextBlock = uiContextTracker.peekFormattedContext();
-+    const outgoingMessageText = appendUiContextToPrompt(
++    const uiContextBlock = optionalRecording("formatting", () => uiContextTracker.peekFormattedContext());
++    const withContext = (text: string) =>
++      optionalRecording("attachment", () => appendUiContextToPrompt(text, uiContextBlock)) ?? text;
++    const outgoingMessageText = withContext(
 +      formatOutgoingPrompt({
 +        provider: ctxSelectedProvider,
 +        model: ctxSelectedModel,
@@ -175,18 +258,17 @@ index adf5f962ec..e9191e47a2 100644
 +        effort: ctxSelectedPromptEffort,
 +        text: messageTextForSend || ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
 +      }),
-+      uiContextBlock,
 +    );
      if (
        isCurrentRouteThread() &&
        composerRef.current?.validateProviderInput(outgoingMessageText) === false
-@@ -1252,12 +1257,16 @@ export function useComposerSend(input: ComposerSendInput) {
+@@ -1251,12 +1258,16 @@ export function useComposerSend(input: ComposerSendInput) {
          setThreadError(threadIdForSend, resolved.error);
          return;
        }
 +      const resolvedWithUiContext = {
 +        ...resolved,
-+        text: appendUiContextToPrompt(resolved.text, uiContextBlock),
++        text: withContext(resolved.text),
 +      };
        if (
          isCurrentRouteThread() &&
@@ -197,23 +279,110 @@ index adf5f962ec..e9191e47a2 100644
 -      multipleTargets.push(resolved);
 +      multipleTargets.push(resolvedWithUiContext);
      }
- 
+
      const draftBeforePreparation = useComposerDraftStore
-@@ -1596,6 +1605,7 @@ export function useComposerSend(input: ComposerSendInput) {
-     // Keep new-thread flows from reusing this draft while attachments and worktree setup settle.
+@@ -1596,6 +1607,7 @@ export function useComposerSend(input: ComposerSendInput) {
      if (sentDraftThreadRef) markPromotedDraftThreadByRef(sentDraftThreadRef);
-     clearComposerDraftContent(composerDraftTarget, { keepSavedUntil: turnAttachmentsPromise });
-+    uiContextTracker.reset();
-     // The prompt ref and cursor belong to the thread on screen, which may no longer be this one.
-     if (currentRouteThreadKeyRef.current === routeThreadKey) {
-       promptRef.current = "";
+     const messageSent = Promise.withResolvers<void>();
+     clearComposerDraftContent(composerDraftTarget, { keepSavedUntil: messageSent.promise });
++    optionalRecording("reset", () => uiContextTracker.reset());
+     writeToEditor("");
+
+     const title = deriveComposerSendTitle(sendSnapshot, m);
+diff --git a/apps/web/src/lib/uiContextBoundary.ts b/apps/web/src/lib/uiContextBoundary.ts
+new file mode 100644
+index 0000000..09ed0cf
+--- /dev/null
++++ b/apps/web/src/lib/uiContextBoundary.ts
+@@ -0,0 +1,81 @@
++import { toastManager } from "../components/ui/toast";
++
++let disabled = false;
++const releases = new Set<() => void>();
++
++function stop() {
++  disabled = true;
++  for (const release of releases) {
++    releases.delete(release);
++    try {
++      release();
++    } catch {
++      /* Still release the remaining listeners. */
++    }
++  }
++}
++
++export function beginRecording(reset: () => void) {
++  stop();
++  disabled = false;
++  releases.add(reset);
++  return stop;
++}
++
++export function ownListener(release: () => void) {
++  if (disabled) release();
++  else releases.add(release);
++}
++
++// Only wrap recorder work. Store mutations, prompt construction and dispatch stay outside.
++export function optionalRecording<T>(operation: string, run: () => T): T | null {
++  if (disabled) return null;
++  try {
++    return run();
++  } catch (error) {
++    stop();
++    // Keep only line/column numbers. Messages, URLs and function names can contain user data.
++    try {
++      const build = import.meta.env.VITE_PATCH_BUILD ?? "development";
++      const id = "ui-context:" + build + ":" + operation;
++      const stack =
++        error instanceof Error
++          ? error.stack
++              ?.split("\n")
++              .slice(1, 7)
++              .map((line) => line.match(/:\d+:\d+\)?$/)?.[0] ?? "")
++          : [];
++      const title = "UI context recording stopped. You can still type and send without it.";
++      const detail =
++        "The recorder failed during " +
++        operation +
++        ". Reload to retry or ask the patch maintainer for help.";
++      const incident = {
++        id,
++        kind: "ui-context",
++        build,
++        operation,
++        stack,
++        title,
++        detail,
++        at: new Date().toISOString(),
++      };
++      console.warn(incident);
++      try {
++        localStorage.setItem("t3-patches:last-ui-context-incident", JSON.stringify(incident));
++      } catch {
++        /* Storage may be unavailable. */
++      }
++      toastManager.add({ type: "warning", title, description: detail });
++    } catch {
++      /* Reporting must never interrupt editing. */
++    }
++    return null;
++  }
++}
++
++export function guarded<Args extends unknown[]>(operation: string, fn: (...args: Args) => void) {
++  return (...args: Args) => {
++    optionalRecording(operation, () => fn(...args));
++  };
++}
 diff --git a/apps/web/src/lib/uiContextTracker.test.ts b/apps/web/src/lib/uiContextTracker.test.ts
 new file mode 100644
-index 0000000000..d6f8fd1071
+index 0000000..1affdfd
 --- /dev/null
 +++ b/apps/web/src/lib/uiContextTracker.test.ts
 @@ -0,0 +1,137 @@
-+import { describe, expect, it } from "vitest";
++import { describe, expect, it } from "vite-plus/test";
 +import {
 +  UiContextSessionTracker,
 +  appendUiContextToPrompt,
@@ -352,10 +521,11 @@ index 0000000000..d6f8fd1071
 +});
 diff --git a/apps/web/src/lib/uiContextTracker.ts b/apps/web/src/lib/uiContextTracker.ts
 new file mode 100644
-index 0000000000..348896a733
+index 0000000..c428449
 --- /dev/null
 +++ b/apps/web/src/lib/uiContextTracker.ts
-@@ -0,0 +1,722 @@
+@@ -0,0 +1,726 @@
++import { guarded, ownListener } from "./uiContextBoundary";
 +/**
 + * Tracks T3 Code UI context (mouse hover trail, clicks, overlays/popovers/hover-cards,
 + * route/panel changes, selection, and dictation intervals) from the first keystroke in the
@@ -437,9 +607,8 @@ index 0000000000..348896a733
 +  ) {
 +    return "";
 +  }
-+  const innerText = "innerText" in element && typeof element.innerText === "string"
-+    ? element.innerText
-+    : "";
++  const innerText =
++    "innerText" in element && typeof element.innerText === "string" ? element.innerText : "";
 +  const raw = innerText || (element.textContent ?? "");
 +  return truncateText(raw, maxChars);
 +}
@@ -589,10 +758,7 @@ index 0000000000..348896a733
 +            ? "active"
 +            : "";
 +
-+  const label = truncateText(
-+    ariaLabel || titleAttr || readElementText(target, 90) || shortcut,
-+    90,
-+  );
++  const label = truncateText(ariaLabel || titleAttr || readElementText(target, 90) || shortcut, 90);
 +  const threadId = extractThreadIdFromElement(target);
 +
 +  // Skip completely anonymous container hovers unless they are a named region.
@@ -621,7 +787,9 @@ index 0000000000..348896a733
 +      : "";
 +  if (path) parts.push(`path=${path}`);
 +
-+  const headerBreadcrumb = doc.querySelector<HTMLElement>('[data-slot="workspace-breadcrumb-text"]');
++  const headerBreadcrumb = doc.querySelector<HTMLElement>(
++    '[data-slot="workspace-breadcrumb-text"]',
++  );
 +  const headerHeading =
 +    headerBreadcrumb?.textContent?.trim() ||
 +    doc.querySelector<HTMLElement>("header h1, header h2")?.textContent?.trim() ||
@@ -697,9 +865,7 @@ index 0000000000..348896a733
 +          : match.hasAttribute("data-sonner-toast")
 +            ? "toast"
 +            : "dialog";
-+  const label =
-+    match.getAttribute("aria-label")?.trim() ||
-+    readElementText(match, 110);
++  const label = match.getAttribute("aria-label")?.trim() || readElementText(match, 110);
 +  if (!label) return null;
 +  return { kind, summary: truncateText(label, 110) };
 +}
@@ -831,7 +997,12 @@ index 0000000000..348896a733
 +    this.pushEvent(`navigated to ${path}${suffix}`, now);
 +  }
 +
-+  recordOverlay(kind: string, action: "opened" | "closed", summary: string, now = Date.now()): void {
++  recordOverlay(
++    kind: string,
++    action: "opened" | "closed",
++    summary: string,
++    now = Date.now(),
++  ): void {
 +    if (!this.active) return;
 +    const clean = truncateText(summary, 110);
 +    if (!clean) return;
@@ -892,7 +1063,10 @@ index 0000000000..348896a733
 +    const dictationNote =
 +      this.dictationIntervals.length > 0
 +        ? `; dictation ${this.dictationIntervals
-+            .map((interval) => `${formatSeconds(interval.startMs)}-${formatSeconds(interval.endMs ?? durationMs)}`)
++            .map(
++              (interval) =>
++                `${formatSeconds(interval.startMs)}-${formatSeconds(interval.endMs ?? durationMs)}`,
++            )
 +            .join(", ")}`
 +        : "";
 +    lines.push(`Window: ${formatSeconds(durationMs)} (started by ${triggerLabel}${dictationNote})`);
@@ -1010,7 +1184,7 @@ index 0000000000..348896a733
 +export function attachGlobalUiContextListeners(
 +  tracker: UiContextSessionTracker = uiContextTracker,
 +  doc: Document = document,
-+): () => void {
++): void {
 +  let lastPointerSample = 0;
 +
 +  const onKeyDown = (event: KeyboardEvent) => {
@@ -1041,7 +1215,7 @@ index 0000000000..348896a733
 +    const anchor =
 +      selection.anchorNode instanceof Element
 +        ? selection.anchorNode
-+        : selection.anchorNode?.parentElement ?? null;
++        : (selection.anchorNode?.parentElement ?? null);
 +    // Skip selections inside the composer editor itself.
 +    if (anchor?.closest('[data-workspace-area="composer"]')) return;
 +    tracker.recordSelection(selection.toString());
@@ -1049,40 +1223,39 @@ index 0000000000..348896a733
 +
 +  const mutationObserver =
 +    typeof MutationObserver !== "undefined"
-+      ? new MutationObserver((mutations) => {
-+          if (!tracker.isActive()) return;
-+          for (const mutation of mutations) {
-+            for (const added of mutation.addedNodes) {
-+              if (!(added instanceof Element)) continue;
-+              const overlay = describeOverlayNode(added);
-+              if (overlay) tracker.recordOverlay(overlay.kind, "opened", overlay.summary);
++      ? new MutationObserver(
++          guarded("overlay", (mutations: MutationRecord[]) => {
++            if (!tracker.isActive()) return;
++            for (const mutation of mutations) {
++              for (const added of mutation.addedNodes) {
++                if (!(added instanceof Element)) continue;
++                const overlay = describeOverlayNode(added);
++                if (overlay) tracker.recordOverlay(overlay.kind, "opened", overlay.summary);
++              }
 +            }
-+          }
-+        })
++          }),
++        )
 +      : null;
 +
-+  if (mutationObserver && doc.body) {
-+    mutationObserver.observe(doc.body, { childList: true, subtree: true });
-+  }
-+
-+  doc.addEventListener("keydown", onKeyDown, true);
-+  doc.addEventListener("pointermove", onPointerMove, { capture: true, passive: true });
-+  doc.addEventListener("click", onClick, true);
-+  doc.addEventListener("selectionchange", onSelectionChange);
-+
-+  return () => {
-+    doc.removeEventListener("keydown", onKeyDown, true);
-+    doc.removeEventListener("pointermove", onPointerMove, true);
-+    doc.removeEventListener("click", onClick, true);
-+    doc.removeEventListener("selectionchange", onSelectionChange);
-+    mutationObserver?.disconnect();
-+  };
++  const controller = new AbortController();
++  ownListener(() => controller.abort());
++  ownListener(() => mutationObserver?.disconnect());
++  const signal = controller.signal;
++  if (doc.body) mutationObserver?.observe(doc.body, { childList: true, subtree: true });
++  doc.addEventListener("keydown", guarded("typing", onKeyDown), { capture: true, signal });
++  doc.addEventListener("pointermove", guarded("hover", onPointerMove), {
++    capture: true,
++    passive: true,
++    signal,
++  });
++  doc.addEventListener("click", guarded("click", onClick), { capture: true, signal });
++  doc.addEventListener("selectionchange", guarded("selection", onSelectionChange), { signal });
 +}
 diff --git a/apps/web/src/routes/__root.tsx b/apps/web/src/routes/__root.tsx
-index d449b388dc..c4264306a2 100644
+index 40996cd..124e6e8 100644
 --- a/apps/web/src/routes/__root.tsx
 +++ b/apps/web/src/routes/__root.tsx
-@@ -44,6 +44,7 @@ import { DesktopHostRequestNotice } from "../components/cloud/HostRequests";
+@@ -45,6 +45,7 @@ import { DesktopHostRequestNotice } from "../components/cloud/HostRequests";
  import { ConnectDeviceApprovalCoordinator } from "../components/ConnectDeviceApprovalCoordinator";
  import { ChatGptWelcomeCoordinator } from "../components/settings/ChatGptWelcomeCoordinator";
  import { ThemeEditorHost } from "../components/settings/ThemeEditorHost";
@@ -1090,7 +1263,7 @@ index d449b388dc..c4264306a2 100644
  import { useCopyToClipboard } from "../hooks/useCopyToClipboard";
  import { Button } from "../components/ui/button";
  import { StandalonePage, StandalonePageHeader } from "../components/ui/standalone-page";
-@@ -265,6 +266,7 @@ function RootRouteBranch() {
+@@ -267,6 +268,7 @@ function RootRouteBranch() {
        )}
        {/* Above both shells and the router, so drafts survive navigation, including to /welcome. */}
        <ThemeEditorHost />
@@ -1099,7 +1272,7 @@ index d449b388dc..c4264306a2 100644
    );
  }
 diff --git a/apps/web/src/speech/voiceInputSession.ts b/apps/web/src/speech/voiceInputSession.ts
-index a7cb8924cc..e0ce012df4 100644
+index a7cb892..e0ce012 100644
 --- a/apps/web/src/speech/voiceInputSession.ts
 +++ b/apps/web/src/speech/voiceInputSession.ts
 @@ -438,6 +438,7 @@ export class VoiceInputSession {
@@ -1108,7 +1281,7 @@ index a7cb8924cc..e0ce012df4 100644
      for (const listener of this.listeners) listener();
 +    for (const listener of globalVoiceSnapshotListeners) listener(snapshot);
    }
- 
+
    private publishActivity(activity: VoiceInputSessionActivity): void {
 @@ -637,3 +638,12 @@ export function hasPresentedActiveVoiceInput(): boolean {
    }

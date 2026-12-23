@@ -4,7 +4,7 @@
 # loads through View -> Use Custom Frontend. Deterministic, no network calls besides
 # git, pnpm and GitHub's public API for the status of linked pull requests. Safe to run any time: it exits at once when nothing changed.
 #
-#   t3code-custom-ui-update [--force]
+#   t3code-custom-ui-update [--force|--rollback]
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
@@ -17,10 +17,8 @@ LEGACY_VERSION_FILE=$HOME/.t3/userdata/desktop-last-started-version
 REPO=https://github.com/pingdotgg/t3code
 
 mkdir -p "$STATE" "$OUT"
-if command -v flock >/dev/null; then
-  exec 9>"$STATE/lock"
-  flock 9
-fi
+exec 9>"$STATE/lock"
+flock 9
 PNPM=(pnpm)
 if ! command -v pnpm >/dev/null; then PNPM=(corepack pnpm); fi
 
@@ -42,11 +40,19 @@ announce_all() {
     [[ -z $id ]] || announce "$id" "$kind" "$title" "$detail" "$url"
   done
 }
+patched=pending semantic=pending tests=pending bundle=pending
+status() {
+  printf '%s target=%s revision=%s fingerprint=%s patches=%s semantic=%s tests=%s bundle=%s at=%s\n' \
+    "$1" "${tag:-unknown}" "${revision:-unknown}" "${patch_hash:-unknown}" "$patched" "$semantic" "$tests" "$bundle" "$(date -Is)" >"$STATE/status.tmp"
+  mv "$STATE/status.tmp" "$STATE/status"
+}
 fail() {
-  announce "build-failed:${tag:-unknown}:${patch_hash:-}:$1" build-failed "Your T3 Code patches could not be rebuilt" "T3 Code keeps running the last working build, so nothing changed yet. Ask the 🩹 T3 Patches thread to fix it. Reason: $1"
-  echo "failed: $1" >"$STATE/status"
+  trap - ERR
+  status "blocked: $1"
+  announce "build-failed:${tag:-unknown}:${patch_hash:-}:$1" build-failed "T3 Code custom frontend update blocked" "$1 The previous files remain in place. If the app version changed, choose View → Restore Bundled Frontend. Ask the 🩹 T3 Patches thread to review the failure."
   exit 1
 }
+trap 'fail "Unexpected updater failure at line $LINENO."' ERR
 
 detect_version() {
   local v=""
@@ -75,8 +81,19 @@ detect_version() {
 }
 
 version=$(detect_version)
-[[ -n $version ]] || fail "Cannot detect installed T3 Code version (checked $RUNTIME_FILE, $T3_CLI, $LEGACY_VERSION_FILE)."
+[[ -n $version ]] || fail "Cannot detect installed T3 Code version."
 tag="v$version"
+if [[ ${1:-} == --rollback ]]; then
+  result=$("$ROOT/bin/frontend-release" "$STATE" "$tag") || fail "No usable rollback for $tag. Choose View → Restore Bundled Frontend."
+  rm -f "$STATE/stamp"
+  echo "$tag" >"$STATE/hold"
+  echo "rolled back $tag $result $(date -Is)" >"$STATE/status"
+  exit 0
+fi
+if [[ ${1:-} != --force && -f $STATE/hold && $(<"$STATE/hold") == "$tag" ]]; then
+  log "Rollback held for $tag. Use --force to validate a replacement."
+  exit 0
+fi
 selection=(all)
 if [[ -f $STATE/selection ]]; then mapfile -t selection <"$STATE/selection"; fi
 names=$("$ROOT/bin/selected-patches" "${selection[@]}") || fail "Invalid patch selection."
@@ -84,20 +101,22 @@ mapfile -t PATCHES <<<"$names"
 cd "$ROOT/patches/frontend"
 hash=(sha256sum)
 if ! command -v sha256sum >/dev/null; then hash=(shasum -a 256); fi
-patch_hash=$("${hash[@]}" "${PATCHES[@]}" | "${hash[@]}" | cut -c1-16)
+fingerprint() {
+  "${hash[@]}" "${PATCHES[@]}" ../../bin/{t3code-custom-ui-update,validate-frontend,frontend-release} ../../tests/composer-smoke.ts | "${hash[@]}" | cut -c1-24
+}
+patch_hash=$(fingerprint)
 stamp="$tag $patch_hash"
 
 mapfile -t features < <(printf '%s\n' "${PATCHES[@]%%/*}" | sort -u)
 # Runs every hour, also when there is nothing to build.
 announce_all < <("$ROOT/bin/upstream-pr" "$STATE/upstream-prs.json" "${features[@]}" || true)
 
-if [[ ${1:-} != --force && -f $STATE/stamp && $(<"$STATE/stamp") == "$stamp" && -f $OUT/index.html ]]; then
-  log "up to date ($stamp)"
+if [[ ${1:-} != --force && -f $STATE/stamp && $(<"$STATE/stamp") == "$stamp" && -f $STATE/deployment.json && -f $OUT/index.html ]]; then
+  log "Existing deployment for $stamp"
   exit 0
 fi
 log "building $stamp"
-previous_tag=""
-[[ -f $STATE/stamp ]] && previous_tag=$(cut -d' ' -f1 "$STATE/stamp")
+status building
 
 # Shallow checkout of exactly the installed version; keeps node_modules between runs.
 if [[ ! -d $SRC/.git ]]; then
@@ -107,6 +126,7 @@ fi
 git -C "$SRC" fetch -q --depth 1 --no-tags origin "refs/tags/$tag:refs/tags/$tag" || fail "Cannot fetch tag $tag."
 git -C "$SRC" -c advice.detachedHead=false checkout -q -f "$tag"
 git -C "$SRC" clean -fdq
+revision=$(git -C "$SRC" rev-parse HEAD)
 # Drop older tags so the shallow clone does not grow forever.
 { git -C "$SRC" tag -l | grep -vxF "$tag" || true; } | xargs -r git -C "$SRC" tag -d >/dev/null
 git -C "$SRC" reflog expire --expire=now --all
@@ -120,39 +140,50 @@ else
   log "Could not compare the patches with the official code of $tag; the next build tries again."
 fi
 
-# Skip incompatible patches individually and report partial builds.
-patched=all
+# A missing dependency can leave other patches broken even when they apply cleanly.
+context=no
+patched=applying
 for p in "${PATCHES[@]}"; do
-  if git -C "$SRC" apply --check "$PWD/$p" 2>/dev/null; then
-    git -C "$SRC" apply "$PWD/$p"
-  else
-    patched=partial
-    feature=${p%%/*}
-    if [[ -n $(git -C "$ROOT" status --porcelain -- patches/frontend) ]]; then
-      # Uncommitted patch work in progress: an agent is still editing and its own rebuild tells it.
-      log "Skipped $p while uncommitted patch edits are in progress."
-    elif [[ -n $previous_tag && $previous_tag != "$tag" ]]; then
-      announce "patch-skipped:$tag:$p:$patch_hash" patch-skipped "T3 Code updated: “$feature” is off for now" "The update to $version changed code that this patch edits, so it was left out. Your other patches still work. To get it back, ask the 🩹 T3 Patches thread to update it, or to remove it if T3 Code now does the same."
-    else
-      announce "patch-skipped:$tag:$p:$patch_hash" patch-skipped "“$feature” is off: it clashes with another patch" "A recent patch change made it clash with another patch, so this rebuild left it out. Your other patches still work. Ask the 🩹 T3 Patches thread to fix “$feature”."
-    fi
+  if ! git -C "$SRC" apply "$PWD/$p"; then
+    patched=failed
+    fail "The selected patch $p no longer matches $tag."
   fi
+  if [[ $p == composer-ui-context/* ]]; then context=yes; fi
 done
-
+patched=all
+[[ $(fingerprint) == "$patch_hash" ]] || fail "Patches changed during application."
 cd "$SRC"
+git diff --exit-code HEAD -- pnpm-lock.yaml || fail "Unexpected lockfile change."
 "${PNPM[@]}" install --frozen-lockfile --filter '@t3tools/web...' >"$STATE/install.log" 2>&1 \
-  || fail "pnpm install failed for $tag (see $STATE/install.log)."
-(cd apps/web && "${PNPM[@]}" run build) >"$STATE/build.log" 2>&1 \
-  || fail "Web build failed for $tag (see $STATE/build.log)."
-[[ -f apps/web/dist/index.html ]] || fail "Build for $tag produced no index.html."
-
-# The app watches $OUT and reloads on change. Write index.html last so a reload
-# never sees an index pointing at assets that are not there yet.
-# thread-summaries.json belongs to services/thread-summaries.
-rsync -a --delete --exclude /index.html --exclude /thread-summaries.json apps/web/dist/ "$OUT/"
-cp apps/web/dist/index.html "$OUT/index.html.tmp"
-mv -f "$OUT/index.html.tmp" "$OUT/index.html"
-
+  || fail "Dependency installation failed for $tag."
+cd apps/web
+export VITE_PATCH_BUILD="$revision-$patch_hash"
+semantic=running
+status building
+"$ROOT/bin/validate-frontend" "$STATE" "$context" semantic || {
+  semantic=failed
+  fail "TypeScript validation failed for $tag."
+}
+semantic=passed tests=running
+status building
+"$ROOT/bin/validate-frontend" "$STATE" "$context" tests >"$STATE/tests.log" 2>&1 || {
+  tests=failed
+  fail "Composer acceptance tests failed for $tag."
+}
+tests=passed bundle=building
+status building
+rm -rf dist
+"${PNPM[@]}" run build >"$STATE/build.log" 2>&1 || {
+  bundle=failed
+  fail "Web build failed for $tag."
+}
+[[ -s dist/index.html ]] || fail "Build for $tag produced no index.html."
+bundle=built
+status validated
+[[ $(detect_version) == "$version" ]] || fail "Desktop updated during validation."
+[[ $(cd "$ROOT/patches/frontend" && fingerprint) == "$patch_hash" ]] || fail "Patches changed during validation."
+result=$("$ROOT/bin/frontend-release" "$STATE" "$tag" "$PWD/dist" "$revision" "$patch_hash") || fail "Frontend activation failed."
+rm -f "$STATE/hold"
 echo "$stamp" >"$STATE/stamp"
-echo "ok: $tag patches=$patched $(date -Is)" >"$STATE/status"
-log "done: $tag (patches: $patched)"
+status "deployed $result"
+log "Validated and deployed $stamp $result"

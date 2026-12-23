@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# Run from apps/web, after a frozen install. No real provider or desktop session.
+set -euo pipefail
+state=$1
+context=$2
+root=$(cd "$(dirname "$0")/.." && pwd)
+pnpm=(pnpm)
+command -v pnpm >/dev/null || pnpm=(corepack pnpm)
+chat=src/components/ChatView.browser.test.tsx
+coordinator=src/components/UiContextTrackerCoordinator.tsx
+if [[ $3 == semantic ]]; then
+  [[ -f $chat ]]
+  cat "$root/tests/composer-smoke.ts" >>"$chat"
+  # Resolve the compiler from the frozen pnpm tree. Ambiguity requires review.
+  compilers=(../../node_modules/.pnpm/typescript@*/node_modules/typescript/bin/tsc)
+  [[ ${#compilers[@]} == 1 && -f ${compilers[0]} ]]
+  node --max-old-space-size=8192 "${compilers[0]}" -p tsconfig.json --noEmit --listFiles >"$state/semantic.log" 2>&1
+  if [[ $context == yes ]]; then
+    grep -Fxq "$(pwd -P)/$coordinator" "$state/semantic.log"
+  fi
+  exit 0
+fi
+
+if [[ $context == yes ]]; then
+  "${pnpm[@]}" exec vp test run --project unit src/lib/uiContextTracker.test.ts
+fi
+report=$state/browser.json
+rm -f "$report"
+"${pnpm[@]}" exec vp test run --project browser ChatView.browser.test.tsx \
+  -t 'patch gate|a new draft does not load|sends a Codex follow-up' \
+  --testTimeout 30000 --reporter=json --outputFile="$report"
+python3 - "$report" "$context" <<'PY'
+import json, sys
+report = json.load(open(sys.argv[1]))
+passed = [case["fullName"] for suite in report["testResults"]
+          for case in suite["assertionResults"] if case["status"] == "passed"]
+required = ["a new draft does not load", "sends a Codex follow-up", "patch gate retries"]
+if sys.argv[2] == "yes":
+    required += ["patch gate observes", "patch gate survives start", "patch gate survives peekFormattedContext"]
+for name in required:
+    if not any(test.startswith(name) for test in passed):
+        sys.exit("Missing browser check: " + name)
+PY
