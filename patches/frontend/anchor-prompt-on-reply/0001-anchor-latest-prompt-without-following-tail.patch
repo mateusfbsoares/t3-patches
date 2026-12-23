@@ -1,8 +1,8 @@
 diff --git a/apps/web/src/components/ChatView.tsx b/apps/web/src/components/ChatView.tsx
-index 467f28b40e..bbbf60bb7e 100644
+index 36f84313..81f79c96 100644
 --- a/apps/web/src/components/ChatView.tsx
 +++ b/apps/web/src/components/ChatView.tsx
-@@ -1358,24 +1358,7 @@ export default function ChatView(props: ChatViewProps) {
+@@ -1293,24 +1293,7 @@ export default function ChatView(props: ChatViewProps) {
      setTimelineAnchor({ threadKey: activeThreadKey, messageId: null });
    }
    const timelineAnchorMessageId = timelineAnchor.messageId;
@@ -29,10 +29,10 @@ index 467f28b40e..bbbf60bb7e 100644
      selectThreadRightPanelState(state.byThreadKey, activeThreadRef),
    );
 diff --git a/apps/web/src/components/chat/MessagesTimeline.browser.test.tsx b/apps/web/src/components/chat/MessagesTimeline.browser.test.tsx
-index 8418036ec3..acad482979 100644
+index b9cea9ea..66eb7148 100644
 --- a/apps/web/src/components/chat/MessagesTimeline.browser.test.tsx
 +++ b/apps/web/src/components/chat/MessagesTimeline.browser.test.tsx
-@@ -1500,6 +1500,126 @@ describe("MessagesTimeline citations", () => {
+@@ -1542,6 +1542,126 @@ describe("MessagesTimeline citations", () => {
      );
    }
  
@@ -160,7 +160,7 @@ index 8418036ec3..acad482979 100644
      setup();
      const routeThreadKey = `environment-local:thread-wheel-${Math.random().toString(36).slice(2)}`;
 diff --git a/apps/web/src/components/chat/timelineViewport.test.ts b/apps/web/src/components/chat/timelineViewport.test.ts
-index 304c617094..48edc279e0 100644
+index 304c6170..48edc279 100644
 --- a/apps/web/src/components/chat/timelineViewport.test.ts
 +++ b/apps/web/src/components/chat/timelineViewport.test.ts
 @@ -44,6 +44,12 @@ describe("transitionTimelineFollow", () => {
@@ -177,10 +177,10 @@ index 304c617094..48edc279e0 100644
  
  describe("navigationReleasesFollow", () => {
 diff --git a/apps/web/src/components/chat/timelineViewport.ts b/apps/web/src/components/chat/timelineViewport.ts
-index b3fa7d0f49..0a28975380 100644
+index fa721d21..78a84240 100644
 --- a/apps/web/src/components/chat/timelineViewport.ts
 +++ b/apps/web/src/components/chat/timelineViewport.ts
-@@ -329,6 +329,7 @@ export type TimelineFollow =
+@@ -330,6 +330,7 @@ export type TimelineFollow =
  
  export type TimelineFollowEvent =
    | { readonly type: "navigated" }
@@ -188,7 +188,7 @@ index b3fa7d0f49..0a28975380 100644
    | { readonly type: "followEnd" }
    | { readonly type: "reachedEnd" }
    | { readonly type: "leftEnd" };
-@@ -346,6 +347,8 @@ export function transitionTimelineFollow(
+@@ -347,6 +348,8 @@ export function transitionTimelineFollow(
    switch (event.type) {
      case "navigated":
        return state.mode === "released" ? state : { mode: "released", atEnd: true };
@@ -198,7 +198,7 @@ index b3fa7d0f49..0a28975380 100644
        return FOLLOWING;
      case "reachedEnd":
 diff --git a/apps/web/src/components/chat/useTimelineFollow.ts b/apps/web/src/components/chat/useTimelineFollow.ts
-index 1ca58b6561..5227c12537 100644
+index 65da4a43..cd08194d 100644
 --- a/apps/web/src/components/chat/useTimelineFollow.ts
 +++ b/apps/web/src/components/chat/useTimelineFollow.ts
 @@ -36,10 +36,7 @@ import {
@@ -211,10 +211,13 @@ index 1ca58b6561..5227c12537 100644
 -} from "../ChatView.logic";
 +import { releaseChatTimelineAnchor } from "../ChatView.logic";
  import type { Dispatch, RefObject } from "react";
- import type { ThreadStructure } from "@t3tools/client-runtime/state/shell";
+ import type { ThreadStructureVisibleTurnItem } from "@t3tools/client-runtime/state/shell";
  import type { deriveThreadActivityRun } from "@t3tools/client-runtime/state/thread-execution";
-@@ -217,8 +214,6 @@ export function useTimelineFollow(input: TimelineFollowInput) {
-     serverProjection,
+@@ -220,11 +217,8 @@ export function useTimelineFollow(input: TimelineFollowInput) {
+     isServerThread,
+     detailLoaded,
+     conversationRows,
+-    workRows,
      threadStatus,
      activeActivityRun,
 -    activeRunningTurnId,
@@ -222,7 +225,7 @@ index 1ca58b6561..5227c12537 100644
      timelineAnchorMessageId,
      setTimelineAnchor,
    } = input;
-@@ -285,13 +280,18 @@ export function useTimelineFollow(input: TimelineFollowInput) {
+@@ -291,13 +285,18 @@ export function useTimelineFollow(input: TimelineFollowInput) {
      const { before } = followStore.dispatch(visit, { type: "navigated" });
      if (before.mode === "following") viewportRef.current?.followReleased();
      const scroll = visitScroll();
@@ -242,7 +245,7 @@ index 1ca58b6561..5227c12537 100644
    };
  
    // A run that starts while the live end is followed anchors its user message
-@@ -516,6 +516,12 @@ export function useTimelineFollow(input: TimelineFollowInput) {
+@@ -522,6 +521,12 @@ export function useTimelineFollow(input: TimelineFollowInput) {
              if (legendListRef.current === list && isPositioning()) {
                scroll.settledAnchor = messageId;
                scroll.releaseAnchorScrollHold = null;
@@ -255,7 +258,7 @@ index 1ca58b6561..5227c12537 100644
              } else {
                abandon();
              }
-@@ -567,6 +573,17 @@ export function useTimelineFollow(input: TimelineFollowInput) {
+@@ -573,6 +578,17 @@ export function useTimelineFollow(input: TimelineFollowInput) {
  
    const onIsAtEndChange = (isAtEnd: boolean) => {
      const scroll = visitScroll();
@@ -273,7 +276,7 @@ index 1ca58b6561..5227c12537 100644
      if (!isAtEnd && readFollow().mode === "following") {
        scroll.showScrollDebouncer.cancel();
        setShowScrollToBottom(false);
-@@ -586,44 +603,18 @@ export function useTimelineFollow(input: TimelineFollowInput) {
+@@ -592,42 +608,18 @@ export function useTimelineFollow(input: TimelineFollowInput) {
    };
    const onIsAtEndChangeStable = useStableCallback(onIsAtEndChange);
  
@@ -281,9 +284,7 @@ index 1ca58b6561..5227c12537 100644
 -  // structure), and reasoning counts as tool activity, like any work row.
 -  const runningTurnHasReasoning =
 -    activeRunningTurnId !== null &&
--    serverProjection?.visibleTurnItems.some(
--      (row) => row.item.type === "reasoning" && row.item.runId === activeRunningTurnId,
--    ) === true;
+-    workRows.some((row) => row.item.type === "reasoning" && row.item.runId === activeRunningTurnId);
 -  // Z: the release scrolls, and that scroll must follow the commit that drops
 -  // the anchored end space; the trigger is streamed thread data. A
 -  // totalSize listener cannot replace it: the anchored end space can already
@@ -326,7 +327,7 @@ index 1ca58b6561..5227c12537 100644
      setTimelineAnchor({ threadKey, messageId });
 diff --git a/packages/shared/src/chatList.test.ts b/packages/shared/src/chatList.test.ts
 new file mode 100644
-index 0000000000..4c85bb4b91
+index 00000000..4c85bb4b
 --- /dev/null
 +++ b/packages/shared/src/chatList.test.ts
 @@ -0,0 +1,33 @@
@@ -364,7 +365,7 @@ index 0000000000..4c85bb4b91
 +  });
 +});
 diff --git a/packages/shared/src/chatList.ts b/packages/shared/src/chatList.ts
-index adfdcad4ea..640bd01bf7 100644
+index adfdcad4..640bd01b 100644
 --- a/packages/shared/src/chatList.ts
 +++ b/packages/shared/src/chatList.ts
 @@ -19,23 +19,18 @@ export function resolveChatListAnchoredEndSpace<Item, AnchorId>(

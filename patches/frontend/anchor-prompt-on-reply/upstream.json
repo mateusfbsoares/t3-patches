@@ -22,7 +22,7 @@
       "file": "apps/web/src/components/chat/useTimelineFollow.ts",
       "from": "  // timelineEntries leave out reasoning rows",
       "to": "  return {\n",
-      "fingerprint": "58a17761944d9672"
+      "fingerprint": "17f9fc169d44b1a3"
     },
     {
       "label": "anchor dropped when its run settles",
@@ -32,5 +32,5 @@
       "fingerprint": "89edbb5b97b54ec5"
     }
   ],
-  "reviewed": "v0.1.18-nightly.20261221.6574"
+  "reviewed": "v0.1.18-nightly.20261223.6683"
 }

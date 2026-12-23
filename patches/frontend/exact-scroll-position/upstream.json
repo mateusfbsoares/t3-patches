@@ -7,7 +7,7 @@
       "file": "apps/web/src/components/chat/timelineScrollAnchoring.ts",
       "from": "export interface RememberedTimelinePosition",
       "to": "export function rememberTimelinePosition(",
-      "fingerprint": "4c978c9337e20e95"
+      "fingerprint": "f48e9f91fd6a6d45"
     },
     {
       "label": "where a thread opens",
@@ -24,5 +24,5 @@
       "fingerprint": "61bdc845a8d6a538"
     }
   ],
-  "reviewed": "v0.1.18-nightly.20261221.6574"
+  "reviewed": "v0.1.18-nightly.20261223.6683"
 }
