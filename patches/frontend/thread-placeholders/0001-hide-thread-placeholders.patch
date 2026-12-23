@@ -47,7 +47,7 @@ index b6b8b617..35db5e10 100644
          existing.id,
          clientSettings.sidebarThreadSortOrder,
 diff --git a/apps/web/src/components/Sidebar.browser.test.tsx b/apps/web/src/components/Sidebar.browser.test.tsx
-index a696de9c..fe0c104a 100644
+index a696de9c..9824a899 100644
 --- a/apps/web/src/components/Sidebar.browser.test.tsx
 +++ b/apps/web/src/components/Sidebar.browser.test.tsx
 @@ -1644,6 +1644,47 @@ describe("sidebar thread group collapse", () => {
@@ -86,9 +86,9 @@ index a696de9c..fe0c104a 100644
 +    const heading = (id: string) =>
 +      screen.container.querySelector<HTMLButtonElement>(
 +        `button[data-sidebar-row="group:active:${id}"]`,
-+      )!;
-+    await expect.element(heading(group.id)).toHaveTextContent(/1$/);
-+    await expect.element(heading(emptyGroup.id)).toHaveTextContent(/0$/);
++      )?.textContent;
++    await expect.poll(() => heading(group.id)).toMatch(/1$/);
++    await expect.poll(() => heading(emptyGroup.id)).toMatch(/0$/);
 +    await expect.element(screen.getByText("Pin troubleshooting", { exact: true })).toBeVisible();
 +    for (const title of ["📌", "Pin", "pin"]) {
 +      await expect.element(screen.getByText(title, { exact: true })).not.toBeInTheDocument();
