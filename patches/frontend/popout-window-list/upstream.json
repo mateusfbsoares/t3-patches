@@ -1,0 +1,22 @@
+{
+  "title": "Pop-out Window List",
+  "ends": "An official nightly lists the open thread windows in the main window. Then remove the patch, its catalog rows and Thread Snippet's fourth patch.",
+  "link": "https://github.com/mateusfbsoares/t3-patches/tree/main/patches/frontend/popout-window-list",
+  "watch": [
+    {
+      "label": "the header at the top of the sidebar",
+      "file": "apps/web/src/components/sidebar/SidebarChrome.tsx",
+      "from": "export const SidebarChromeHeader",
+      "to": "\n});",
+      "fingerprint": "554f437f57affbd6"
+    },
+    {
+      "label": "the list of open thread windows",
+      "file": "apps/web/src/threadPopoutStore.ts",
+      "from": "export const useThreadPopoutStore",
+      "to": "\n}",
+      "fingerprint": "0e4b93a36b3f35b6"
+    }
+  ],
+  "reviewed": "v0.1.18-nightly.20261221.6574"
+}

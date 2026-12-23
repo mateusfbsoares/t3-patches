@@ -1,0 +1,21 @@
+diff --git a/apps/web/src/components/sidebar/ThreadPopoutList.tsx b/apps/web/src/components/sidebar/ThreadPopoutList.tsx
+--- a/apps/web/src/components/sidebar/ThreadPopoutList.tsx
++++ b/apps/web/src/components/sidebar/ThreadPopoutList.tsx
+@@ -10,6 +10,7 @@
+ import { Button } from "../ui/button";
+ import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
+ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
++import { useThreadSummaryTitle } from "./threadSummaryStore";
+ 
+ /** The narrowest a title may get before its window moves to the menu. */
+ const MIN_TITLE_WIDTH = 88;
+@@ -22,7 +23,8 @@
+ }
+ 
+ function useThreadTitle(threadRef: ScopedThreadRef): string {
+-  return useQuietThreadShell(threadRef)?.title ?? "";
++  const title = useQuietThreadShell(threadRef)?.title ?? "";
++  return useThreadSummaryTitle(threadRef.environmentId, threadRef.threadId) ?? title;
+ }
+ 
+ function ThreadPopoutButton({
