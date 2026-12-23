@@ -1,0 +1,341 @@
+diff --git a/apps/web/src/components/chat/RunUsageGrid.tsx b/apps/web/src/components/chat/RunUsageGrid.tsx
+index 80f570a758..b36b6d9173 100644
+--- a/apps/web/src/components/chat/RunUsageGrid.tsx
++++ b/apps/web/src/components/chat/RunUsageGrid.tsx
+@@ -19,10 +19,12 @@ import { cn } from "../../lib/utils";
+ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+ import { PROVIDER_PRESENTATION } from "../usage/usageProviders";
+ import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
++import type { ProviderRow } from "./runUsage.logic";
+ 
+ export interface RunUsageGridRow {
+   readonly driver: string;
+   readonly name: string;
++  readonly pool?: ProviderRow["pool"];
+   /** The run used this provider, or the chat will. */
+   readonly own: boolean;
+   /** The global default provider for new chats and unlocked threads. */
+@@ -100,15 +102,17 @@ export function RunUsageGrid({
+         actions ? "gap-y-0" : "gap-y-0.5",
+       )}
+     >
+-      {rows.map((row) => {
++      {rows.map((row, index) => {
+         const { driver, name, own } = row;
+         const driverKind = ProviderDriverKind.make(driver);
++        const firstProviderRow = rows[index - 1]?.driver !== driver;
+         return (
+           <span
+-            key={driver}
++            key={row.pool ? driver + ":" + row.pool : driver}
++            data-quota-pool={row.pool}
+             data-run-usage-provider={driver}
+             data-own={own || undefined}
+-            data-default={row.isDefault || undefined}
++            data-default={(firstProviderRow && row.isDefault) || undefined}
+             className={cn(
+               "col-span-full grid grid-cols-subgrid items-center",
+               own && "font-semibold",
+@@ -127,7 +131,7 @@ export function RunUsageGrid({
+                   <span className="sr-only">{ownLabel}</span>
+                 </>
+               ) : null}
+-              {actions?.locked === driver ? (
++              {firstProviderRow && actions?.locked === driver ? (
+                 <button
+                   type="button"
+                   aria-label={gt`Unlock ${{ name }} for this thread`}
+@@ -138,7 +142,7 @@ export function RunUsageGrid({
+                 </button>
+               ) : null}
+             </span>
+-            {actions ? (
++            {actions && firstProviderRow ? (
+               <button
+                 type="button"
+                 className={cn(
+@@ -151,8 +155,12 @@ export function RunUsageGrid({
+                 <RowCells row={row} compact={compact} hasResets={hasResets} />
+               </button>
+             ) : (
+-              <span className={ROW_CELLS}>
+-                <RowCells row={row} compact={compact} hasResets={hasResets} />
++              <span className={cn(ROW_CELLS, actions && "px-1.5 py-0.5")}>
++                <RowCells
++                  row={firstProviderRow ? row : { ...row, isDefault: false }}
++                  compact={compact}
++                  hasResets={hasResets}
++                />
+               </span>
+             )}
+           </span>
+@@ -175,7 +183,7 @@ function RowCells({
+   readonly hasResets: boolean;
+ }) {
+   const gt = useGT();
+-  const { driver, name, isDefault, effort, session, weekly, tokens, resets } = row;
++  const { driver, name, pool, isDefault, effort, session, weekly, tokens, resets } = row;
+   const driverKind = ProviderDriverKind.make(driver);
+   const gap = compact ? "ml-1.5" : "ml-3";
+   return (
+@@ -193,6 +201,9 @@ function RowCells({
+             <span className="sr-only">{gt`Default provider`}</span>
+           </>
+         ) : null}
++        {pool ? (
++          <span className="text-[10px]">{pool === "gemini" ? gt`Gemini` : gt`Claude/GPT`}</span>
++        ) : null}
+         {effort ? <span>{effort}</span> : null}
+       </span>
+       {session || weekly ? (
+diff --git a/apps/web/src/components/chat/RunUsageLine.tsx b/apps/web/src/components/chat/RunUsageLine.tsx
+index 3ac2777ce5..83b7ad48ab 100644
+--- a/apps/web/src/components/chat/RunUsageLine.tsx
++++ b/apps/web/src/components/chat/RunUsageLine.tsx
+@@ -25,6 +25,8 @@ import { serverEnvironment } from "../../state/server";
+ import { resolveActiveThreadRouteRef } from "../../threadRoutes";
+ import { usableResets, useKnownResets, type KnownResets } from "./resetCredits";
+ import {
++  antigravityModelPool,
++  antigravityPool,
+   formatRunChange,
+   formatRunPercent,
+   limitKind,
+@@ -140,6 +142,7 @@ export function NewChatUsage({
+       rows={rows.map((row) => ({
+         driver: row.driver,
+         name: row.name,
++        pool: row.pool,
+         own: row.own,
+         isDefault: row.driver === defaultDriver,
+         effort: row.own ? effort : null,
+@@ -329,6 +332,7 @@ function SidebarUsageRows({
+       rows={rows.map((row) => ({
+         driver: row.driver,
+         name: row.name,
++        pool: row.pool,
+         own: row.own,
+         isDefault: row.driver === defaultDriver,
+         session: text.cell(row, "session", null),
+@@ -404,6 +408,7 @@ function RunUsage({
+   const shared = readings?.shared === true;
+   const changes = limits.map((limit) => ({
+     kind: limitKind(limit),
++    pool: driver === "antigravity" ? antigravityPool(limit.id) : undefined,
+     notable: limit.change !== null && limit.change >= NOTABLE_CHANGE,
+     change:
+       limit.change === null
+@@ -419,15 +424,27 @@ function RunUsage({
+           ),
+   }));
+ 
++  const runPool =
++    antigravityModelPool(run.modelSelection.model) ??
++    changes.find((change) => change.pool !== undefined)?.pool ??
++    rows.find((row) => row.instanceId === run.providerInstanceId)?.pool;
+   const gridRows = rows.map((row) => {
+-    const isRunProvider = row.driver === driver;
++    const isRunProvider =
++      row.driver === driver &&
++      (row.pool === undefined ||
++        (row.instanceId === run.providerInstanceId && row.pool === runPool));
+     const cell = (kind: "session" | "weekly") => {
+-      const used = isRunProvider ? changes.find((entry) => entry.kind === kind) : undefined;
++      const used = isRunProvider
++        ? changes.find(
++            (entry) => entry.kind === kind && (row.pool === undefined || entry.pool === row.pool),
++          )
++        : undefined;
+       return text.cell(row, kind, used?.notable ? used.change : null);
+     };
+     return {
+       driver: row.driver,
+       name: row.name,
++      pool: row.pool,
+       own: row.own,
+       isDefault: newest && row.driver === defaultDriver,
+       session: cell("session"),
+diff --git a/apps/web/src/components/chat/runUsage.logic.test.ts b/apps/web/src/components/chat/runUsage.logic.test.ts
+index 4b459a6e05..c27f14ed06 100644
+--- a/apps/web/src/components/chat/runUsage.logic.test.ts
++++ b/apps/web/src/components/chat/runUsage.logic.test.ts
+@@ -222,6 +222,7 @@ describe("liveProviderRows", () => {
+       ["3p-5h", "session", 90],
+       ["gemini-5h", "session", 5],
+       ["gemini-weekly", "weekly", 1],
++      ["3p-weekly", "weekly", 50],
+     ]),
+     provider("githubCopilot", [["premium", "session", 80]]),
+   ];
+@@ -232,7 +233,8 @@ describe("liveProviderRows", () => {
+       // Its session window has reset since its last reading.
+       { driver: "codex", name: "Codex", session: 100, weekly: 88, own: false },
+       { driver: "claudeAgent", name: "Claude", session: 1, weekly: 1, own: true },
+-      { driver: "antigravity", name: "Antigravity", session: 95, weekly: 99, own: false },
++      { driver: "antigravity", pool: "gemini", session: 95, weekly: 99, own: false },
++      { driver: "antigravity", pool: "3p", session: 10, weekly: 50, own: false },
+     ]);
+   });
+ 
+@@ -272,11 +274,30 @@ describe("liveProviderRows", () => {
+     expect(pace(5)).not.toHaveProperty("weeklyPace");
+   });
+ 
+-  it("follows the pool the run's model spends and adds a provider that is not listed", () => {
+-    const last = (driver: string, model: string) =>
+-      liveProviderRows(providers, own(driver, model), now).at(-1);
+-    expect(last("antigravity", "claude-opus-5-6")).toMatchObject({ session: 10, own: true });
+-    expect(last("githubCopilot", "")).toMatchObject({ driver: "githubCopilot", own: true });
++  it("keeps both Antigravity readings stable while the selected pool changes", () => {
++    const pools = (driver: string, model: string) =>
++      liveProviderRows(providers, own(driver, model), now).filter(
++        (row) => row.driver === "antigravity",
++      );
++    expect(pools("codex", "gpt-6.2-sol")).toMatchObject([
++      { pool: "gemini", session: 95, weekly: 99, own: false },
++      { pool: "3p", session: 10, weekly: 50, own: false },
++    ]);
++    expect(pools("antigravity", "claude-opus-5-6")).toMatchObject([
++      { pool: "gemini", session: 95, weekly: 99, own: false },
++      { pool: "3p", session: 10, weekly: 50, own: true },
++    ]);
++    expect(pools("antigravity", "gemini-4-neon")).toMatchObject([
++      { pool: "gemini", session: 95, weekly: 99, own: true },
++      { pool: "3p", session: 10, weekly: 50, own: false },
++    ]);
++  });
++
++  it("adds the selected provider when it is outside the usual list", () => {
++    expect(liveProviderRows(providers, own("githubCopilot"), now).at(-1)).toMatchObject({
++      driver: "githubCopilot",
++      own: true,
++    });
+   });
+ 
+   it("asks again only for old readings, and not again right after a refusal", () => {
+diff --git a/apps/web/src/components/chat/runUsage.logic.ts b/apps/web/src/components/chat/runUsage.logic.ts
+index 89089459f6..195f8d9a79 100644
+--- a/apps/web/src/components/chat/runUsage.logic.ts
++++ b/apps/web/src/components/chat/runUsage.logic.ts
+@@ -116,6 +116,19 @@ export function runTokens(
+   return known ? total : null;
+ }
+ 
++const ANTIGRAVITY_POOLS = ["gemini", "3p"] as const;
++type AntigravityPool = (typeof ANTIGRAVITY_POOLS)[number];
++
++export function antigravityPool(windowId: string): AntigravityPool | undefined {
++  return ANTIGRAVITY_POOLS.find((pool) => windowId.startsWith(pool + "-"));
++}
++
++export function antigravityModelPool(model: string): AntigravityPool | undefined {
++  if (model.startsWith("gemini-")) return "gemini";
++  if (/^(claude|gpt)-/.test(model)) return "3p";
++  return undefined;
++}
++
+ /** The session and weekly windows `model` spends. */
+ export function runLimitWindows(
+   provider: Pick<ServerProvider, "driver" | "usageLimits">,
+@@ -127,9 +140,9 @@ export function runLimitWindows(
+       if (window.modelIds !== undefined && !window.modelIds.includes(model)) return false;
+       if (!windowLimitsModel(window, model)) return false;
+       // Antigravity meters Gemini and Claude/GPT models in separate pools.
+-      const pool = provider.driver === "antigravity" && /^(gemini|3p)-/.exec(window.id)?.[1];
+-      const family = /^(gemini|claude|gpt)-/.exec(model)?.[1];
+-      return !pool || family === undefined || (pool === "gemini") === (family === "gemini");
++      const pool = provider.driver === "antigravity" ? antigravityPool(window.id) : undefined;
++      const modelPool = antigravityModelPool(model);
++      return pool === undefined || modelPool === undefined || pool === modelPool;
+     })
+     .map(({ id, kind, label, usedPercent, resetsAt }) => ({
+       id,
+@@ -172,14 +185,16 @@ function windowsLeft(
+ }
+ 
+ export interface ProviderRow extends ProviderLeft {
++  readonly pool?: AntigravityPool;
++  /** The account whose live limits this row displays. */
++  readonly instanceId?: string;
+   /** The run used this provider. */
+   readonly own: boolean;
+ }
+ 
+ /**
+- * What every listed provider has left now, always in the same order. The run's own provider shows
+- * the windows its model spends; Antigravity otherwise shows its Gemini pool. A run on any other
+- * provider adds its own row.
++ * What every listed provider has left now, always in the same order. Antigravity's pools
++ * each keep their own row when the model changes. A run on any other provider adds its own row.
+  */
+ export function liveProviderRows(
+   providers: ReadonlyArray<
+@@ -201,27 +216,49 @@ export function liveProviderRows(
+     provider: (typeof providers)[number] | undefined,
+     model: string,
+     isOwn: boolean,
+-  ): ProviderRow => ({
+-    driver,
+-    name,
+-    ...windowsLeft(
+-      provider ? runLimitWindows(provider, model) : [],
+-      now,
+-      provider?.usageLimits?.windows ?? [],
+-    ),
+-    ...(provider?.usageLimits ? { checkedAt: provider.usageLimits.checkedAt } : {}),
+-    own: isOwn,
+-  });
++    pool?: AntigravityPool,
++  ): ProviderRow => {
++    const reported = provider?.usageLimits?.windows ?? [];
++    const windows = provider ? runLimitWindows(provider, model) : [];
++    return {
++      driver,
++      name,
++      ...(pool === undefined ? {} : { pool }),
++      ...(provider ? { instanceId: provider.instanceId } : {}),
++      ...windowsLeft(
++        pool === undefined
++          ? windows
++          : windows.filter((window) => antigravityPool(window.id) === pool),
++        now,
++        reported,
++      ),
++      ...(provider?.usageLimits ? { checkedAt: provider.usageLimits.checkedAt } : {}),
++      own: isOwn,
++    };
++  };
+   const listed = COMBINED_PROVIDERS.flatMap((entry): ReadonlyArray<ProviderRow> => {
+-    if (own && entry.driver === own.driver) return [row(entry, ownProvider, own.model, true)];
+-    const provider = providers.find(
+-      ({ driver, enabled, usageLimits }) =>
+-        driver === entry.driver && enabled && usageLimits?.windows.length,
+-    );
+-    const other = row(entry, provider, entry.driver === "antigravity" ? "gemini-" : "", false);
+-    return other.session === undefined && other.weekly === undefined ? [] : [other];
++    const isOwn = entry.driver === own?.driver;
++    const provider = isOwn
++      ? ownProvider
++      : providers.find(
++          ({ driver, enabled, usageLimits }) =>
++            driver === entry.driver && enabled && usageLimits?.windows.length,
++        );
++    const hasLimits = (entry: ProviderRow) =>
++      entry.session !== undefined || entry.weekly !== undefined;
++    if (entry.driver === "antigravity") {
++      const pools = ANTIGRAVITY_POOLS.map((pool) => row(entry, provider, "", false, pool)).filter(
++        hasLimits,
++      );
++      if (pools.length > 0) {
++        const selectedPool = antigravityModelPool(own?.model ?? "") ?? pools[0]?.pool;
++        return pools.map((entry) => ({ ...entry, own: isOwn && entry.pool === selectedPool }));
++      }
++    }
++    const other = row(entry, provider, isOwn ? own.model : "", isOwn);
++    return isOwn || hasLimits(other) ? [other] : [];
+   });
+-  return own === null || listed.some((entry) => entry.own)
++  return own === null || listed.some((entry) => entry.driver === own.driver)
+     ? listed
+     : [...listed, row(own, ownProvider, own.model, true)];
+ }

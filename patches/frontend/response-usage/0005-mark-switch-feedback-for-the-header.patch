@@ -1,0 +1,22 @@
+diff --git a/apps/web/src/components/chat/useSwitchProvider.ts b/apps/web/src/components/chat/useSwitchProvider.ts
+index 448b08bd97..fd35561bab 100644
+--- a/apps/web/src/components/chat/useSwitchProvider.ts
++++ b/apps/web/src/components/chat/useSwitchProvider.ts
+@@ -283,6 +283,8 @@ export function useSwitchProvider(
+         : []),
+     ];
+     const canUndo = changed.size > 0 || defaultChanged;
++    // The optional header patch picks this up; the regular toast is the fallback.
++    const noticeData = { hideCopyButton: true, placement: "chat-header" as const };
+     const toastId = toastManager.add(
+       stackedThreadToast({
+         type: "success",
+@@ -322,7 +324,7 @@ export function useSwitchProvider(
+               },
+             }
+           : {}),
+-        data: { hideCopyButton: true },
++        data: noticeData,
+       }),
+     );
+   };

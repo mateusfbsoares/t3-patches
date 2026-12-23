@@ -6,6 +6,7 @@
 - Notices stay until you open, dismiss or visit their thread, so you don't miss one that finished while you were away.
 - With more than one, the newest shows and a **N more** button lists the others, with **Dismiss all**.
 - Where no chat header is on screen (Settings, for example), notices fall back to the official toasts.
+- When [Response Usage](../response-usage) switches models across threads, its confirmation appears in the same header with **Undo** for ten seconds.
 - Sounds and system notifications are unchanged.
 
 Run `./install.sh thread-notices-in-header` from the repository root, then [activate the frontend](../../../README.md#activate-once).

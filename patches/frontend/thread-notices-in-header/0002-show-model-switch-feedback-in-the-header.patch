@@ -1,0 +1,216 @@
+diff --git a/apps/web/src/components/chat/HeaderThreadNotices.tsx b/apps/web/src/components/chat/HeaderThreadNotices.tsx
+index ee8992d986..ef75af8fd0 100644
+--- a/apps/web/src/components/chat/HeaderThreadNotices.tsx
++++ b/apps/web/src/components/chat/HeaderThreadNotices.tsx
+@@ -23,8 +23,15 @@ function NoticeRow(props: { notice: HeaderThreadNotice; onOpened?: () => void })
+   const open = () => {
+     headerThreadNotices.close(notice.id);
+     props.onOpened?.();
+-    notice.open();
++    notice.open?.();
+   };
++  const content = (
++    <>
++      <span className="shrink-0">{notice.icon}</span>
++      <span className="max-w-full shrink-0 truncate font-medium text-foreground">{notice.title}</span>
++      <span className="min-w-0 truncate text-muted-foreground">{notice.description}</span>
++    </>
++  );
+   return (
+     <div
+       data-header-thread-notice={notice.tone}
+@@ -33,16 +40,27 @@ function NoticeRow(props: { notice: HeaderThreadNotice; onOpened?: () => void })
+         toneClass[notice.tone],
+       )}
+     >
+-      <button
+-        type="button"
+-        className="flex min-w-0 items-center gap-1.5 text-left"
+-        aria-label={`${notice.title}: ${notice.description}`}
+-        onClick={open}
+-      >
+-        <span className="shrink-0">{notice.icon}</span>
+-        <span className="shrink-0 font-medium text-foreground">{notice.title}</span>
+-        <span className="min-w-0 truncate text-muted-foreground">{notice.description}</span>
+-      </button>
++      {notice.open ? (
++        <button
++          type="button"
++          className="flex min-w-0 items-center gap-1.5 text-left"
++          aria-label={`${notice.title}: ${notice.description}`}
++          onClick={open}
++        >
++          {content}
++        </button>
++      ) : (
++        <span
++          role="status"
++          title={`${notice.title}: ${notice.description}`}
++          className="flex min-w-0 items-center gap-1.5"
++        >
++          {content}
++        </span>
++      )}
++      {notice.actionProps ? (
++        <Button size="xs" variant="ghost-muted" {...notice.actionProps} />
++      ) : null}
+       <button
+         type="button"
+         className="flex size-4.5 shrink-0 items-center justify-center rounded-full text-muted-foreground/70 transition-colors hover:bg-foreground/8 hover:text-foreground"
+diff --git a/apps/web/src/components/chat/headerThreadNotices.browser.test.tsx b/apps/web/src/components/chat/headerThreadNotices.browser.test.tsx
+index 01117c7240..aec50555fb 100644
+--- a/apps/web/src/components/chat/headerThreadNotices.browser.test.tsx
++++ b/apps/web/src/components/chat/headerThreadNotices.browser.test.tsx
+@@ -6,6 +6,7 @@ import { expect, it, vi } from "vite-plus/test";
+ import "~/index.css";
+ import { headerThreadNotices } from "~/headerThreadNotices";
+ import { render } from "../../../test/render";
++import { stackedThreadToast, ToastProvider, toastManager } from "../ui/toast";
+ import { ChatHeader } from "./ChatHeader";
+ 
+ const environmentId = EnvironmentId.make("environment");
+@@ -79,3 +80,51 @@ it("stops counting the header once it unmounts, so toasts come back", async () =
+   }
+   expect(headerThreadNotices.hasHost()).toBe(false);
+ });
++
++it("shows model-switch feedback and its Undo action in the header", async () => {
++  await page.viewport(1200, 400);
++  using _notices = { [Symbol.dispose]: () => headerThreadNotices.closeAll() };
++  await using screen = await render(
++    <ToastProvider>
++      <Header />
++    </ToastProvider>,
++  );
++  expect(headerThreadNotices.hasHost()).toBe(true);
++  const undo = vi.fn();
++  const toastId = toastManager.add(
++    stackedThreadToast({
++      type: "success",
++      title: "27 threads switched to GPT-6.2-Sol",
++      description: "It applies from each thread's next message.",
++      timeout: 0,
++      actionProps: {
++        children: "Undo",
++        onClick: () => {
++          undo();
++          toastManager.close(toastId);
++        },
++      },
++      data: { placement: "chat-header" },
++    }),
++  );
++  await expect
++    .element(page.getByText("27 threads switched to GPT-6.2-Sol", { exact: true }))
++    .toBeVisible();
++  expect(document.querySelector("[data-slot=toast-title]")).toBeNull();
++  await page.getByRole("button", { name: "Undo", exact: true }).click();
++  expect(undo).toHaveBeenCalledOnce();
++  expect(screen.container.querySelector("[data-slot=header-thread-notices]")).toBeNull();
++});
++
++it("falls back to a toast when the chat header is absent", async () => {
++  await using _screen = await render(<ToastProvider>{null}</ToastProvider>);
++  const toastId = toastManager.add({
++    type: "success",
++    title: "Default model set",
++    description: "",
++    data: { placement: "chat-header" },
++  });
++  using _toast = { [Symbol.dispose]: () => toastManager.close(toastId) };
++  await expect.element(page.getByText("Default model set")).toBeVisible();
++  expect(document.querySelector("[data-slot=header-thread-notices]")).toBeNull();
++});
+diff --git a/apps/web/src/components/ui/toast.tsx b/apps/web/src/components/ui/toast.tsx
+index 1bd32585fc..ad4a8ed835 100644
+--- a/apps/web/src/components/ui/toast.tsx
++++ b/apps/web/src/components/ui/toast.tsx
+@@ -24,6 +24,7 @@ import {
+ } from "lucide-react";
+ 
+ import { cn } from "~/lib/utils";
++import { headerThreadNotices } from "~/headerThreadNotices";
+ import { Button, buttonVariants } from "~/components/ui/button";
+ import { useComposerDraftStore } from "~/composerDraftStore";
+ import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
+@@ -47,6 +48,7 @@ export type ThreadToastData = {
+   onClose?: (() => void) | undefined;
+   dismissAfterVisibleMs?: number;
+   hideCopyButton?: boolean;
++  placement?: "chat-header";
+   additionalActions?: ReadonlyArray<{
+     id: string;
+     props: ComponentPropsWithoutRef<"button">;
+@@ -108,7 +110,51 @@ function createBufferedToastManager(): BaseToastManager {
+   };
+ }
+ 
+-const toastManager = createBufferedToastManager();
++const bufferedToastManager = createBufferedToastManager();
++const headerToastIds = new Map<ToastId, number>();
++const toastManager: BaseToastManager = {
++  ...bufferedToastManager,
++  add(options) {
++    if (
++      options.data?.placement !== "chat-header" ||
++      options.type !== "success" ||
++      typeof options.title !== "string" ||
++      typeof options.description !== "string" ||
++      !headerThreadNotices.hasHost()
++    ) {
++      return bufferedToastManager.add(options);
++    }
++    const timeout = options.timeout ?? 0;
++    const noticeId = headerThreadNotices.add({
++      title: options.title,
++      description: options.description,
++      tone: "success",
++      icon: <CircleCheckIcon aria-hidden className="size-3.5" />,
++      ...(options.actionProps ? { actionProps: options.actionProps } : {}),
++      onRemove: () => {
++        if (timer !== undefined) clearTimeout(timer);
++        headerToastIds.delete(toastId);
++        options.onRemove?.();
++      },
++    });
++    const toastId = `chat-header-${noticeId}`;
++    const timer =
++      timeout > 0 ? setTimeout(() => headerThreadNotices.close(noticeId), timeout) : undefined;
++    headerToastIds.set(toastId, noticeId);
++    return toastId;
++  },
++  close(toastId) {
++    const noticeId = toastId === undefined ? undefined : headerToastIds.get(toastId);
++    if (noticeId !== undefined) {
++      headerThreadNotices.close(noticeId);
++      return;
++    }
++    if (toastId === undefined) {
++      for (const id of headerToastIds.values()) headerThreadNotices.close(id);
++    }
++    bufferedToastManager.close(toastId);
++  },
++};
+ const anchoredToastManager = createBufferedToastManager();
+ type ToastId = ReturnType<typeof toastManager.add>;
+ const threadToastVisibleTimeoutRemainingMs = new Map<ToastId, number>();
+diff --git a/apps/web/src/headerThreadNotices.ts b/apps/web/src/headerThreadNotices.ts
+index a47496c687..f3c6c7eeed 100644
+--- a/apps/web/src/headerThreadNotices.ts
++++ b/apps/web/src/headerThreadNotices.ts
+@@ -1,4 +1,4 @@
+-import { useSyncExternalStore, type ReactNode } from "react";
++import { useSyncExternalStore, type ComponentPropsWithoutRef, type ReactNode } from "react";
+ 
+ export type HeaderThreadNoticeTone = "success" | "warning" | "error" | "info";
+ 
+@@ -8,7 +8,8 @@ export type HeaderThreadNotice = {
+   description: string;
+   tone: HeaderThreadNoticeTone;
+   icon: ReactNode;
+-  open: () => void;
++  open?: () => void;
++  actionProps?: ComponentPropsWithoutRef<"button">;
+   onRemove?: () => void;
+ };
+ 
