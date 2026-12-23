@@ -325,16 +325,15 @@ index 0000000000..e1d7eb38e5
 +  );
 +}
 diff --git a/apps/web/src/index.css b/apps/web/src/index.css
-index 9d97520b62..ce948e6484 100644
 --- a/apps/web/src/index.css
 +++ b/apps/web/src/index.css
-@@ -834,6 +834,9 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
-   body[data-citation-comment-highlights] ::highlight(t3-assistant-citation-comment) {
-     background-color: color-mix(in oklab, var(--primary) 45%, transparent);
-   }
+@@ -822,6 +822,9 @@
+ }
+ 
+ @layer base {
 +  body[data-citation-hover-highlights] ::highlight(t3-assistant-citation-hover) {
 +    background-color: color-mix(in oklab, var(--primary) 35%, transparent);
 +  }
-   :root {
-     /* Keep the original T3 Code artwork palettes as the defaults. Built-in
-        themes override them with their own pigments in the components layer. */
+   /* The cited reply carries the marker and the animated opacity. */
+   [data-citation-highlighted]::highlight(t3-assistant-citation),
+   [data-citation-highlighted] ::highlight(t3-assistant-citation) {
