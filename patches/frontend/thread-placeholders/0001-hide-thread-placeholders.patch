@@ -87,8 +87,8 @@ index 919f720..8864967 100644
 +      screen.container.querySelector<HTMLButtonElement>(
 +        `button[data-sidebar-row="group:active:${id}"]`,
 +      )!;
-+    await expect.element(heading(group.id)).toHaveTextContent("1");
-+    await expect.element(heading(emptyGroup.id)).toHaveTextContent("0");
++    await expect.element(heading(group.id)).toHaveTextContent(/1$/);
++    await expect.element(heading(emptyGroup.id)).toHaveTextContent(/0$/);
 +    await expect.element(screen.getByText("Pin troubleshooting", { exact: true })).toBeVisible();
 +    for (const title of ["📌", "Pin", "pin"]) {
 +      await expect.element(screen.getByText(title, { exact: true })).not.toBeInTheDocument();
