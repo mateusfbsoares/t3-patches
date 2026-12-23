@@ -1,9 +1,9 @@
 diff --git a/apps/web/src/components/Sidebar.archived.browser.test.tsx b/apps/web/src/components/Sidebar.archived.browser.test.tsx
 new file mode 100644
-index 0000000000..7e6a435f12
+index 0000000000..df59a0adb1
 --- /dev/null
 +++ b/apps/web/src/components/Sidebar.archived.browser.test.tsx
-@@ -0,0 +1,131 @@
+@@ -0,0 +1,136 @@
 +// oxlint-disable t3code/no-mock-soup-in-tests -- Drives the whole sidebar, like Sidebar.tabs.browser.test.tsx.
 +import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 +import { presentThreadShell } from "@t3tools/client-runtime/state/models";
@@ -129,8 +129,13 @@ index 0000000000..7e6a435f12
 +    scopeThreadRef(environmentId, ThreadId.make("Older")),
 +    { navigate: true },
 +  );
-+  // Only the hovered row shows its button.
-+  await list.getByRole("button", { name: "Unarchive without opening" }).click();
++  // The button shows only on hover, which headless runs do not always apply; click it directly.
++  const olderRow = [...list.element().querySelectorAll("li")].find((row) =>
++    row.textContent?.includes("Older"),
++  );
++  olderRow
++    ?.querySelector<HTMLButtonElement>('button[aria-label="Unarchive without opening"]')
++    ?.click();
 +  expect(unarchiveThread).toHaveBeenLastCalledWith(
 +    scopeThreadRef(environmentId, ThreadId.make("Older")),
 +  );
@@ -259,7 +264,7 @@ index cc98601f7d..3a486a5093 100644
                sensors={dndSensors}
 diff --git a/apps/web/src/components/sidebar/SidebarArchivedThreads.tsx b/apps/web/src/components/sidebar/SidebarArchivedThreads.tsx
 new file mode 100644
-index 0000000000..633f51eb58
+index 0000000000..82118ce7fb
 --- /dev/null
 +++ b/apps/web/src/components/sidebar/SidebarArchivedThreads.tsx
 @@ -0,0 +1,104 @@
@@ -336,7 +341,7 @@ index 0000000000..633f51eb58
 +        >
 +          {title}
 +        </span>
-+        <span className="shrink-0 text-2xs text-sidebar-muted-foreground/70 tabular-nums group-hover/archived:hidden">
++        <span className="shrink-0 text-2xs text-sidebar-muted-foreground/70 tabular-nums group-any-hover/archived:hidden">
 +          {thread.archivedAt ? <RelativeTime timestamp={thread.archivedAt} /> : null}
 +        </span>
 +        <SharedTooltipTrigger
@@ -349,7 +354,7 @@ index 0000000000..633f51eb58
 +                event.stopPropagation();
 +                onUnarchive();
 +              }}
-+              className="hidden size-4 shrink-0 cursor-pointer items-center justify-center rounded-sm text-sidebar-muted-foreground hover:text-sidebar-foreground group-hover/archived:inline-flex focus-visible:inline-flex"
++              className="hidden size-4 shrink-0 cursor-pointer items-center justify-center rounded-sm text-sidebar-muted-foreground hover:text-sidebar-foreground group-any-hover/archived:inline-flex focus-visible:inline-flex"
 +            />
 +          }
 +        >
