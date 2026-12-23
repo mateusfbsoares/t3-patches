@@ -36,7 +36,7 @@ Unofficial patches for the T3 Code desktop app. This project is independent of T
 | [Side Chat Return](patches/frontend/side-chat-return) | Come back to a thread with focus still in its side chat, also after a restart or if you were only reading it. |
 | [Side Chat Settle](patches/frontend/side-chat-settle) | Settle a side chat with the same key that settles threads. |
 | [Side Chat Shortcut](patches/frontend/side-chat-shortcut) | Press Ctrl+Alt+C to ask about the selected text in a side chat. |
-| [Sidebar Tabs](patches/frontend/sidebar-tabs) | Inbox, Working, Snoozed and Settled as tabs above the thread list, with live counts. |
+| [Sidebar Tabs](patches/frontend/sidebar-tabs) | Inbox, Working, Snoozed, Archived and Settled as tabs above the thread list, with live counts. |
 | [Snoozed Order](patches/frontend/snoozed-order) | Order snoozed threads closest-wake on top, indefinite on the bottom, with ties sorted most recently snoozed first. |
 | [Thread Snippet](patches/frontend/thread-snippet) | Replace each thread title with a live generated title and show its description below, or fall back to T3 Code's title and the latest message without the [service that writes them](services/thread-summaries). Hovers also say how long a thread has been working, snoozed or settled. |
 | [Thread Snooze Hover](patches/frontend/thread-snooze-hover) | Hover a snoozed thread's remaining time in the sidebar or tab hover preview to open a right-side picker and change its snooze duration in one click. |

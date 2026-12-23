@@ -1,23 +1,24 @@
 # Sidebar Tabs
 
-Four tabs above the thread list, **Inbox**, **Working**, **Snoozed** and **Settled**, instead of collapsible sections at the bottom. One shows at a time, and the choice is remembered on this device.
+Five tabs above the thread list, **Inbox**, **Working**, **Snoozed**, **Archived** and **Settled**, instead of collapsible sections at the bottom. One shows at a time, and the choice is remembered on this device.
 
 ```text
 Search                            ≡  ✎
-[Inbox 12]  Working 3  Snoozed 2  Settled 120
+[Inbox 12]  Working 3  Snoozed 2  Archived 8  Settled 120
 ```
 
 - **Hover a tab** to see its first ten threads without switching to it, in a popup wide enough to show full titles along with each thread's device (fainter) and project. Click one to open it. The tab already open has no preview, since its threads are listed below.
 - **Counts are live** and always show. **Working** shows the working icon and turns blue while one or more threads are running, and counts running threads plus threads waiting on a subagent, a background task or a watched pull request, across the projects the sidebar is showing.
-- **Snoozed** shows the snooze clock icon; **Snoozed** and **Settled** are fainter when inactive.
+- **Snoozed** shows the snooze clock icon; **Snoozed**, **Archived** and **Settled** are fainter when inactive.
+- **Archived** lists T3 Code's own archived threads, newest first, for threads you want to keep and come back to without them waiting in Snoozed. Archive a thread from its row menu. T3 Code cannot open an archived thread, so clicking one unarchives and opens it; the button on a hovered row unarchives it without opening. Archived threads are also listed in **Settings → Archived threads**, and T3 Code never deletes them on its own.
 - **Inbox** holds unsent drafts, pinned threads and active threads. **Working** also lists pinned and grouped threads that are running. They keep their place in the inbox too, so the two counts can overlap.
 - The open thread shows only in its own tab. When you send a message, an unpinned, ungrouped thread moves from Inbox to Working and comes back when it finishes.
 - **Search** still covers every tab, and hides the tabs while you type.
 - Thread shortcuts (next, previous, jump to number) follow the tab that is open.
-- A narrow sidebar swaps the Settled, Snoozed and Inbox labels for icons, in that order.
+- A narrow sidebar swaps the Archived, Settled, Snoozed and Inbox labels for icons, in that order, and the narrowest one drops the Archived count.
 - You can no longer drag a thread to Settled, or out of Snoozed and Settled. Use the buttons or menu on the row. Reordering in the inbox and dragging a thread to the composer still work.
 
-New text appears in English in every language. The second patch only updates official tests, so nothing visible changes if it is skipped.
+New text appears in English in every language. The second patch only updates official tests, so nothing visible changes if it is skipped. The third adds the Archived tab.
 
 Run `./install.sh sidebar-tabs` from the repository root, then [activate the frontend](../../../README.md#activate-once).
 

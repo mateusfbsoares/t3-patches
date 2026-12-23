@@ -1,0 +1,469 @@
+diff --git a/apps/web/src/components/Sidebar.archived.browser.test.tsx b/apps/web/src/components/Sidebar.archived.browser.test.tsx
+new file mode 100644
+index 0000000000..7e6a435f12
+--- /dev/null
++++ b/apps/web/src/components/Sidebar.archived.browser.test.tsx
+@@ -0,0 +1,131 @@
++// oxlint-disable t3code/no-mock-soup-in-tests -- Drives the whole sidebar, like Sidebar.tabs.browser.test.tsx.
++import { scopeThreadRef } from "@t3tools/client-runtime/environment";
++import { presentThreadShell } from "@t3tools/client-runtime/state/models";
++import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
++import { AsyncResult } from "effect/reactivity";
++import { expect, it, vi } from "vite-plus/test";
++
++import "~/index.css";
++import { render } from "../../test/render";
++import { useHandleNewThread } from "../hooks/useHandleNewThread";
++import { useThreadActions } from "../hooks/useThreadActions";
++import { useThreadRouteTarget } from "../hooks/useThreadRouteTarget";
++import { useArchivedThreadSnapshots } from "../lib/archivedThreadsState";
++import {
++  useProjects,
++  useQuietThreadShells,
++  useServerConfigEnvironmentIds,
++} from "../state/entities";
++import { makeThreadFixture } from "../test-fixtures";
++import Sidebar from "./Sidebar";
++import { SidebarProvider } from "./ui/sidebar";
++
++vi.mock("../state/entities", { spy: true });
++vi.mock("../hooks/useHandleNewThread", { spy: true });
++vi.mock("../hooks/useThreadActions", { spy: true });
++vi.mock("../hooks/useThreadRouteTarget", { spy: true });
++vi.mock("../lib/archivedThreadsState", { spy: true });
++vi.mock("@t3tools/client-runtime/state/models", { spy: true });
++vi.mock("./sidebar/SidebarChrome", () => ({
++  SidebarChromeHeader: () => null,
++  SidebarChromeFooter: () => null,
++}));
++
++const environmentId = EnvironmentId.make("local");
++const projectId = ProjectId.make("web");
++const thread = (id: string, archivedAt?: string) =>
++  makeThreadFixture({
++    environmentId,
++    projectId,
++    id: ThreadId.make(id),
++    title: id,
++    ...(archivedAt ? { archivedAt } : {}),
++  });
++
++it("lists archived threads newest first and unarchives the one opened", async () => {
++  window.localStorage.removeItem("t3code:sidebar:tab");
++  vi.mocked(useProjects).mockReturnValue([
++    {
++      id: projectId,
++      environmentId,
++      title: "web",
++      workspaceRoot: "/projects/web",
++      repositoryIdentity: null,
++      defaultModelSelection: null,
++      createdAt: "2026-01-01T00:00:00.000Z",
++      updatedAt: "2026-01-01T00:00:00.000Z",
++      scripts: [],
++    },
++  ]);
++  vi.mocked(useServerConfigEnvironmentIds).mockReturnValue(new Set([environmentId]));
++  vi.mocked(useThreadRouteTarget).mockReturnValue(null);
++  vi.mocked(useHandleNewThread).mockReturnValue({
++    activeDraftThread: null,
++    activeThread: null,
++    defaultProjectRef: { environmentId, projectId },
++    defaultProjectFallbackReady: true,
++    handleNewThread: vi.fn().mockResolvedValue(null),
++    routeDraftId: null,
++    routeThreadRef: null,
++  });
++  vi.mocked(useQuietThreadShells).mockReturnValue([thread("Idle")]);
++  // The archived fixtures below are already presented, so presenting them again keeps them.
++  const actualModels = await vi.importActual<typeof import("@t3tools/client-runtime/state/models")>(
++    "@t3tools/client-runtime/state/models",
++  );
++  vi.mocked(presentThreadShell).mockImplementation((id, shell, pending) =>
++    "environmentId" in shell
++      ? (shell as never)
++      : actualModels.presentThreadShell(id, shell, pending),
++  );
++  vi.mocked(useArchivedThreadSnapshots).mockReturnValue({
++    snapshots: [
++      {
++        environmentId,
++        snapshot: {
++          threads: [
++            thread("Older", "2026-01-02T00:00:00.000Z"),
++            thread("Newer", "2026-01-05T00:00:00.000Z"),
++          ],
++          projects: [],
++        } as never,
++      },
++    ],
++    error: null,
++    isLoading: false,
++    refresh: () => {},
++  });
++  const unarchiveThread = vi.fn().mockResolvedValue(AsyncResult.success(undefined));
++  const actual = await vi.importActual<typeof import("../hooks/useThreadActions")>(
++    "../hooks/useThreadActions",
++  );
++  vi.mocked(useThreadActions).mockImplementation(() => ({
++    ...actual.useThreadActions(),
++    unarchiveThread,
++  }));
++
++  await using screen = await render(
++    <SidebarProvider>
++      <div className="flex min-w-0 flex-col bg-sidebar" style={{ width: 304 }}>
++        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
++      </div>
++    </SidebarProvider>,
++  );
++  await screen.getByRole("tab", { name: "Archived 2" }).click();
++  const list = screen.getByTestId("sidebar-archived");
++  await expect
++    .poll(() => [...list.element().querySelectorAll("li")].map((row) => row.textContent))
++    .toEqual([expect.stringContaining("Newer"), expect.stringContaining("Older")]);
++  expect(screen.container.querySelector("[data-thread-item]")).toBeNull();
++
++  await list.getByText("Older").click();
++  expect(unarchiveThread).toHaveBeenLastCalledWith(
++    scopeThreadRef(environmentId, ThreadId.make("Older")),
++    { navigate: true },
++  );
++  // Only the hovered row shows its button.
++  await list.getByRole("button", { name: "Unarchive without opening" }).click();
++  expect(unarchiveThread).toHaveBeenLastCalledWith(
++    scopeThreadRef(environmentId, ThreadId.make("Older")),
++  );
++});
+diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
+index cc98601f7d..3a486a5093 100644
+--- a/apps/web/src/components/Sidebar.tsx
++++ b/apps/web/src/components/Sidebar.tsx
+@@ -70,6 +70,7 @@ import {
+ import { foldSearchQuery, rankMessageMatches } from "@t3tools/shared/paletteSearch";
+ import { findForMessageMatch, openThreadFindOnQuery } from "./chat/threadFindStore";
+ import {
++  presentThreadShell,
+   threadRuntimeCanArchive,
+   type EnvironmentThreadShell,
+ } from "@t3tools/client-runtime/state/models";
+@@ -282,6 +283,8 @@ import {
+   useSidebarOutlines,
+ } from "./sidebar/SidebarThreadGroup";
+ import { SidebarTabSchema, SidebarThreadTabs, type SidebarTab } from "./sidebar/SidebarThreadTabs";
++import { SidebarArchivedThreads } from "./sidebar/SidebarArchivedThreads";
++import { useArchivedThreadSnapshots } from "../lib/archivedThreadsState";
+ import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
+ import { isSidebarUtilityPage } from "./sidebar/mainAppLocation";
+ import { onNavigationBlocked } from "../lib/navigationBlockers";
+@@ -1069,6 +1072,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+     reorderActiveThread,
+     markThreadUnread,
+     archiveThread,
++    unarchiveThread,
+     deleteThread,
+   } = useThreadActions();
+   const updateThreadMetadata = useOrchestrationCommand(threadEnvironment.updateMetadata, {
+@@ -1359,6 +1363,24 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+   const scopedProjectGroups = revealWidensScope ? [] : chosenProjectGroups;
+   const scopedProjectRefs = scopedProjectGroups.flatMap((project) => project.memberProjectRefs);
+   const scopedProjectKeys = revealWidensScope ? null : chosenScopeProjectKeys;
++  const { snapshots: archivedSnapshots } = useArchivedThreadSnapshots([...serverConfigs]);
++  const archivedThreads = archivedSnapshots
++    .flatMap(({ environmentId, snapshot }) =>
++      snapshot.threads
++        .filter(
++          (thread) =>
++            scopedProjectKeys === null ||
++            scopedProjectKeys.has(`${environmentId}:${thread.projectId}`),
++        )
++        .map((thread) => presentThreadShell(environmentId, thread)),
++    )
++    .toSorted(
++      (left, right) =>
++        (right.archivedAt ?? right.createdAt).localeCompare(left.archivedAt ?? left.createdAt) ||
++        right.id.localeCompare(left.id),
++    );
++  const openArchivedThread = (thread: EnvironmentThreadShell) =>
++    void unarchiveThread(scopeThreadRef(thread.environmentId, thread.id), { navigate: true });
+   const searchEnvironmentLabels =
+     environmentLabelById.size > 1
+       ? Object.fromEntries(
+@@ -2539,12 +2561,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+     !hasProjectFolders &&
+     pinnedThreads.length + activeThreads.length === 0;
+   const otherTabsHaveThreads =
+-    workingThreads.length + snoozedThreads.length > 0 ||
++    workingThreads.length + snoozedThreads.length + archivedThreads.length > 0 ||
+     (settledCount > 0 && scopedProjectGroups.length === 0);
+   const isTabEmpty =
+     showThreadList &&
+     ((tab === "working" && workingThreads.length === 0) ||
+       (tab === "snoozed" && snoozedThreads.length === 0) ||
++      (tab === "archived" && archivedThreads.length === 0) ||
+       (tab === "settled" && settledCount === 0));
+   const showEmptyState = useComposerDraftStore(
+     (store) =>
+@@ -2591,6 +2614,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+           },
+         ];
+       });
++    // Archived threads are not in the live thread store, so they get their own list.
++    if (tab === "archived") return [];
+     // Boring mode keeps a pinned open project or one the user filtered to, so it can start a thread.
+     if (
+       !hasProjectFolders &&
+@@ -3933,6 +3958,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+                   },
+                   working: { count: workingThreads.length, threads: workingThreads },
+                   snoozed: { count: snoozedThreads.length, threads: snoozedThreads },
++                  archived: { count: archivedThreads.length, threads: archivedThreads },
+                   settled: { count: settledCount, threads: settledThreads },
+                 }}
+                 projectNameOf={(thread) =>
+@@ -3942,7 +3968,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+                   environmentLabelById.get(thread.environmentId) ?? null
+                 }
+                 onOpenThread={(thread) =>
+-                  void navigateToThread(scopeThreadRef(thread.environmentId, thread.id))
++                  thread.archivedAt != null
++                    ? openArchivedThread(thread)
++                    : void navigateToThread(scopeThreadRef(thread.environmentId, thread.id))
+                 }
+                 onSelect={(next) => {
+                   setTab(next);
+@@ -4097,9 +4125,23 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+                 ? gt`No threads are working`
+                 : tab === "snoozed"
+                   ? gt`No snoozed threads`
+-                  : gt`No settled threads`}
++                  : tab === "archived"
++                    ? gt`No archived threads`
++                    : gt`No settled threads`}
+             </p>
+           ) : null}
++          {showThreadList && tab === "archived" ? (
++            <SidebarArchivedThreads
++              threads={archivedThreads}
++              projectNameOf={(thread) =>
++                projectDisplayNameByKey.get(`${thread.environmentId}:${thread.projectId}`) ?? null
++              }
++              onOpen={openArchivedThread}
++              onUnarchive={(thread) =>
++                void unarchiveThread(scopeThreadRef(thread.environmentId, thread.id))
++              }
++            />
++          ) : null}
+           {showThreadList ? (
+             <DndContext
+               sensors={dndSensors}
+diff --git a/apps/web/src/components/sidebar/SidebarArchivedThreads.tsx b/apps/web/src/components/sidebar/SidebarArchivedThreads.tsx
+new file mode 100644
+index 0000000000..633f51eb58
+--- /dev/null
++++ b/apps/web/src/components/sidebar/SidebarArchivedThreads.tsx
+@@ -0,0 +1,104 @@
++import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
++import { useGT } from "gt-react";
++import { ArchiveRestoreIcon } from "lucide-react";
++
++import { textDirection } from "~/textDirection";
++import { RelativeTime } from "../RelativeTime";
++import { SharedTooltipTrigger } from "../ui/shared-tooltip";
++
++/** Archived threads, newest first. The app cannot open an archived thread, so opening one unarchives it. */
++export function SidebarArchivedThreads({
++  threads,
++  projectNameOf,
++  onOpen,
++  onUnarchive,
++}: {
++  threads: readonly EnvironmentThreadShell[];
++  projectNameOf: (thread: EnvironmentThreadShell) => string | null;
++  onOpen: (thread: EnvironmentThreadShell) => void;
++  onUnarchive: (thread: EnvironmentThreadShell) => void;
++}) {
++  const gt = useGT();
++  return (
++    <ul aria-label={gt({ context: "sidebar section" })`Archived`} data-testid="sidebar-archived">
++      {threads.map((thread) => (
++        <li key={`${thread.environmentId}:${thread.id}`}>
++          <ArchivedThreadRow
++            thread={thread}
++            projectName={projectNameOf(thread)}
++            onOpen={() => onOpen(thread)}
++            onUnarchive={() => onUnarchive(thread)}
++          />
++        </li>
++      ))}
++    </ul>
++  );
++}
++
++function ArchivedThreadRow({
++  thread,
++  projectName,
++  onOpen,
++  onUnarchive,
++}: {
++  thread: EnvironmentThreadShell;
++  projectName: string | null;
++  onOpen: () => void;
++  onUnarchive: () => void;
++}) {
++  const gt = useGT();
++  const title = thread.title;
++  const unarchiveLabel = gt`Unarchive without opening`;
++  return (
++    <div
++      role="button"
++      tabIndex={0}
++      title={gt`Unarchive and open`}
++      onClick={onOpen}
++      onKeyDown={(event) => {
++        if (event.target !== event.currentTarget) return;
++        if (event.key === "Enter" || event.key === " ") {
++          event.preventDefault();
++          onOpen();
++        }
++      }}
++      className="group/archived flex w-full cursor-pointer flex-col gap-0.5 rounded-md px-2 py-1.5 text-left text-xs outline-hidden ring-ring hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset"
++    >
++      <span className="flex w-full min-w-0 items-center gap-2">
++        <span
++          className="min-w-0 flex-1 truncate text-sidebar-foreground"
++          dir={textDirection(title) ?? "auto"}
++        >
++          {title}
++        </span>
++        <span className="shrink-0 text-2xs text-sidebar-muted-foreground/70 tabular-nums group-hover/archived:hidden">
++          {thread.archivedAt ? <RelativeTime timestamp={thread.archivedAt} /> : null}
++        </span>
++        <SharedTooltipTrigger
++          label={unarchiveLabel}
++          render={
++            <button
++              type="button"
++              aria-label={unarchiveLabel}
++              onClick={(event) => {
++                event.stopPropagation();
++                onUnarchive();
++              }}
++              className="hidden size-4 shrink-0 cursor-pointer items-center justify-center rounded-sm text-sidebar-muted-foreground hover:text-sidebar-foreground group-hover/archived:inline-flex focus-visible:inline-flex"
++            />
++          }
++        >
++          <ArchiveRestoreIcon aria-hidden className="size-3.5" />
++        </SharedTooltipTrigger>
++      </span>
++      {projectName ? (
++        <span
++          className="w-full truncate text-sidebar-muted-foreground/75"
++          dir={textDirection(projectName) ?? "auto"}
++        >
++          {projectName}
++        </span>
++      ) : null}
++    </div>
++  );
++}
+diff --git a/apps/web/src/components/sidebar/SidebarThreadTabs.tsx b/apps/web/src/components/sidebar/SidebarThreadTabs.tsx
+index 51a1bd7a5b..6228ba0668 100644
+--- a/apps/web/src/components/sidebar/SidebarThreadTabs.tsx
++++ b/apps/web/src/components/sidebar/SidebarThreadTabs.tsx
+@@ -3,7 +3,7 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell
+ import { resolveThreadListRowStatus } from "@t3tools/client-runtime/state/thread-status";
+ import * as Schema from "effect/Schema";
+ import { useGT } from "gt-react";
+-import { CircleCheckIcon, CircleDashedIcon, ClockIcon, InboxIcon } from "lucide-react";
++import { ArchiveIcon, CircleCheckIcon, CircleDashedIcon, ClockIcon, InboxIcon } from "lucide-react";
+ import { useState } from "react";
+ 
+ import { cn } from "~/lib/utils";
+@@ -11,7 +11,13 @@ import { textDirection } from "~/textDirection";
+ import { PreviewCard, PreviewCardPopup, PreviewCardTrigger } from "../ui/preview-card";
+ import { resolveThreadStatusPresentation, TopStatusIcon } from "./SidebarThreadRow";
+ 
+-export const SidebarTabSchema = Schema.Literals(["inbox", "working", "snoozed", "settled"]);
++export const SidebarTabSchema = Schema.Literals([
++  "inbox",
++  "working",
++  "snoozed",
++  "archived",
++  "settled",
++]);
+ export type SidebarTab = typeof SidebarTabSchema.Type;
+ 
+ const PREVIEW_DELAY_MS = 250;
+@@ -47,15 +53,15 @@ export function SidebarThreadTabs({
+       value: "inbox",
+       label: gt({ context: "sidebar section" })`Inbox`,
+       Icon: InboxIcon,
+-      iconClass: "hidden @max-3xs:block",
+-      labelClass: "@max-3xs:hidden",
++      iconClass: "hidden @max-[18rem]:block",
++      labelClass: "@max-[18rem]:hidden",
+       faint: false,
+     },
+     {
+       value: "working",
+       label: gt({ context: "sidebar section" })`Working`,
+       Icon: CircleDashedIcon,
+-      iconClass: "-translate-y-[0.5px] @max-[13.5rem]:hidden",
++      iconClass: "-translate-y-[0.5px] @max-[15.5rem]:hidden",
+       labelClass: "",
+       faint: false,
+     },
+@@ -64,15 +70,23 @@ export function SidebarThreadTabs({
+       label: gt({ context: "sidebar section" })`Snoozed`,
+       Icon: ClockIcon,
+       iconClass: "",
+-      labelClass: "@max-[19rem]:hidden",
++      labelClass: "@max-[21.5rem]:hidden",
++      faint: true,
++    },
++    {
++      value: "archived",
++      label: gt({ context: "sidebar section" })`Archived`,
++      Icon: ArchiveIcon,
++      iconClass: "hidden @max-[27rem]:block",
++      labelClass: "@max-[27rem]:hidden",
+       faint: true,
+     },
+     {
+       value: "settled",
+       label: gt({ context: "sidebar section" })`Settled`,
+       Icon: CircleCheckIcon,
+-      iconClass: "hidden @max-[21rem]:block",
+-      labelClass: "@max-[21rem]:hidden",
++      iconClass: "hidden @max-[23.5rem]:block",
++      labelClass: "@max-[23.5rem]:hidden",
+       faint: true,
+     },
+   ] as const;
+@@ -105,7 +119,7 @@ export function SidebarThreadTabs({
+                     }}
+                     data-testid={`sidebar-tab-${value}`}
+                     className={cn(
+-                      "flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-md px-1.5 text-xs font-medium outline-hidden ring-ring focus-visible:ring-2 focus-visible:ring-inset @max-3xs:gap-0.5 @max-3xs:px-1",
++                      "flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-md px-1.5 text-xs font-medium outline-hidden ring-ring focus-visible:ring-2 focus-visible:ring-inset @max-[18rem]:gap-0.5 @max-[18rem]:px-1 @max-[13rem]:gap-px @max-[13rem]:px-0.5",
+                       value === tab
+                         ? "bg-sidebar-row-active text-sidebar-foreground"
+                         : faint
+@@ -120,7 +134,15 @@ export function SidebarThreadTabs({
+                   <Icon aria-hidden className={cn("size-3.5 shrink-0", iconClass)} />
+                 ) : null}
+                 <span className={labelClass}>{label}</span>
+-                <span className="tabular-nums">{count}</span>
++                <span
++                  className={cn(
++                    "tabular-nums",
++                    // The narrowest sidebar has no room for an archive count; hovering shows it.
++                    value === "archived" && "@max-[13rem]:hidden",
++                  )}
++                >
++                  {count}
++                </span>
+               </PreviewCardTrigger>
+               <PreviewCardPopup
+                 side="bottom"

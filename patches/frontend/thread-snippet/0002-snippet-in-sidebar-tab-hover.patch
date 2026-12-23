@@ -1,5 +1,5 @@
 diff --git a/apps/web/src/components/Sidebar.tabs.browser.test.tsx b/apps/web/src/components/Sidebar.tabs.browser.test.tsx
-index 814f79b8027..70198c2e25e 100644
+index 814f79b802..70198c2e25 100644
 --- a/apps/web/src/components/Sidebar.tabs.browser.test.tsx
 +++ b/apps/web/src/components/Sidebar.tabs.browser.test.tsx
 @@ -1,6 +1,6 @@
@@ -91,7 +91,7 @@ index 814f79b8027..70198c2e25e 100644
    setup();
    vi.mocked(useQuietThreadShells).mockReturnValue([threads[3]!]);
 diff --git a/apps/web/src/components/sidebar/SidebarThreadTabs.tsx b/apps/web/src/components/sidebar/SidebarThreadTabs.tsx
-index 51a1bd7a5b8..97bd86d9083 100644
+index 6228ba0668..cceaec8b44 100644
 --- a/apps/web/src/components/sidebar/SidebarThreadTabs.tsx
 +++ b/apps/web/src/components/sidebar/SidebarThreadTabs.tsx
 @@ -9,7 +9,12 @@ import { useState } from "react";
@@ -106,9 +106,9 @@ index 51a1bd7a5b8..97bd86d9083 100644
 +} from "./SidebarThreadRow";
 +import { useThreadLines } from "./threadSummaryStore";
  
- export const SidebarTabSchema = Schema.Literals(["inbox", "working", "snoozed", "settled"]);
- export type SidebarTab = typeof SidebarTabSchema.Type;
-@@ -124,7 +129,7 @@ export function SidebarThreadTabs({
+ export const SidebarTabSchema = Schema.Literals([
+   "inbox",
+@@ -146,7 +151,7 @@ export function SidebarThreadTabs({
                </PreviewCardTrigger>
                <PreviewCardPopup
                  side="bottom"
@@ -117,7 +117,7 @@ index 51a1bd7a5b8..97bd86d9083 100644
                >
                  <div className="p-1">
                    <p className="px-2 py-1 text-xs font-medium text-muted-foreground">
-@@ -178,21 +183,24 @@ function PreviewThread({
+@@ -200,21 +205,24 @@ function PreviewThread({
      woke: false,
      unread: false,
    });
@@ -151,7 +151,7 @@ index 51a1bd7a5b8..97bd86d9083 100644
          {environmentLabel ? (
            <span
              className="max-w-36 shrink-0 truncate text-muted-foreground/60"
-@@ -201,9 +209,18 @@ function PreviewThread({
+@@ -223,9 +231,18 @@ function PreviewThread({
              {environmentLabel}
            </span>
          ) : null}

@@ -1,8 +1,8 @@
 diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
-index 7c3f92803c..4549806568 100644
+index 3a486a5093..e2c68529c6 100644
 --- a/apps/web/src/components/Sidebar.tsx
 +++ b/apps/web/src/components/Sidebar.tsx
-@@ -3910,6 +3910,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -3967,6 +3967,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                  environmentLabelOf={(thread) =>
                    environmentLabelById.get(thread.environmentId) ?? null
                  }
@@ -14,10 +14,10 @@ index 7c3f92803c..4549806568 100644
 +                  attemptUnsnooze(scopeThreadRef(thread.environmentId, thread.id))
 +                }
                  onOpenThread={(thread) =>
-                   void navigateToThread(scopeThreadRef(thread.environmentId, thread.id))
-                 }
+                   thread.archivedAt != null
+                     ? openArchivedThread(thread)
 diff --git a/apps/web/src/components/sidebar/SidebarThreadTabs.tsx b/apps/web/src/components/sidebar/SidebarThreadTabs.tsx
-index 97bd86d908..ffc6497d6b 100644
+index cceaec8b44..578b530708 100644
 --- a/apps/web/src/components/sidebar/SidebarThreadTabs.tsx
 +++ b/apps/web/src/components/sidebar/SidebarThreadTabs.tsx
 @@ -1,6 +1,7 @@
@@ -27,7 +27,7 @@ index 97bd86d908..ffc6497d6b 100644
 +import type { TimestampFormat } from "@t3tools/contracts/settings";
  import * as Schema from "effect/Schema";
  import { useGT } from "gt-react";
- import { CircleCheckIcon, CircleDashedIcon, ClockIcon, InboxIcon } from "lucide-react";
+ import { ArchiveIcon, CircleCheckIcon, CircleDashedIcon, ClockIcon, InboxIcon } from "lucide-react";
 @@ -8,12 +9,14 @@ import { useState } from "react";
  
  import { cn } from "~/lib/utils";
@@ -42,8 +42,8 @@ index 97bd86d908..ffc6497d6b 100644
 +import { SnoozeHoverPicker } from "./SnoozeHoverPicker";
  import { useThreadLines } from "./threadSummaryStore";
  
- export const SidebarTabSchema = Schema.Literals(["inbox", "working", "snoozed", "settled"]);
-@@ -34,18 +37,28 @@ export function SidebarThreadTabs({
+ export const SidebarTabSchema = Schema.Literals([
+@@ -40,18 +43,28 @@ export function SidebarThreadTabs({
    tabs,
    projectNameOf,
    environmentLabelOf,
@@ -72,7 +72,7 @@ index 97bd86d908..ffc6497d6b 100644
    // As the sidebar narrows, labels give way to icons one by one. Counts and Working always show.
    const entries = [
      {
-@@ -90,10 +103,11 @@ export function SidebarThreadTabs({
+@@ -104,10 +117,11 @@ export function SidebarThreadTabs({
            const showIcon = value !== "working" || isWorkingActive;
            // The open tab's threads are already listed right below.
            const canPreview = value !== tab && threads.length > 0;
@@ -85,7 +85,7 @@ index 97bd86d908..ffc6497d6b 100644
                onOpenChange={(open) =>
                  setPreviewed((current) => (open ? value : current === value ? null : current))
                }
-@@ -129,6 +143,7 @@ export function SidebarThreadTabs({
+@@ -151,6 +165,7 @@ export function SidebarThreadTabs({
                </PreviewCardTrigger>
                <PreviewCardPopup
                  side="bottom"
@@ -93,7 +93,7 @@ index 97bd86d908..ffc6497d6b 100644
                  className="max-h-(--available-height) w-max max-w-[min(42rem,calc(100vw-2rem))] min-w-72 overflow-y-auto"
                >
                  <div className="p-1">
-@@ -142,7 +157,18 @@ export function SidebarThreadTabs({
+@@ -164,7 +179,18 @@ export function SidebarThreadTabs({
                            thread={thread}
                            projectName={projectNameOf(thread)}
                            environmentLabel={environmentLabelOf(thread)}
@@ -112,7 +112,7 @@ index 97bd86d908..ffc6497d6b 100644
                              setPreviewed(null);
                              onOpenThread(thread);
                            }}
-@@ -169,11 +195,19 @@ function PreviewThread({
+@@ -191,11 +217,19 @@ function PreviewThread({
    thread,
    projectName,
    environmentLabel,
@@ -132,7 +132,7 @@ index 97bd86d908..ffc6497d6b 100644
    onOpen: () => void;
  }) {
    const gt = useGT();
-@@ -185,10 +219,23 @@ function PreviewThread({
+@@ -207,10 +241,23 @@ function PreviewThread({
    });
    const lines = useThreadLines(thread);
    const displayTitle = lines.title ?? thread.title;
@@ -158,7 +158,7 @@ index 97bd86d908..ffc6497d6b 100644
        className="flex w-full cursor-pointer flex-col gap-0.5 rounded-md px-2 py-1.5 text-left text-xs outline-hidden ring-ring hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset"
      >
        <span className="flex w-full items-start gap-2">
-@@ -200,7 +247,24 @@ function PreviewThread({
+@@ -222,7 +269,24 @@ function PreviewThread({
          <span className="min-w-0 wrap-break-word" dir={textDirection(displayTitle) ?? "auto"}>
            {displayTitle}
          </span>
@@ -184,7 +184,7 @@ index 97bd86d908..ffc6497d6b 100644
          {environmentLabel ? (
            <span
              className="max-w-36 shrink-0 truncate text-muted-foreground/60"
-@@ -222,6 +286,6 @@ function PreviewThread({
+@@ -244,6 +308,6 @@ function PreviewThread({
            {lines.description}
          </span>
        ) : null}
