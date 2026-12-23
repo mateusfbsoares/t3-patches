@@ -1,0 +1,153 @@
+#!/usr/bin/env python3
+"""Pause Linux media players while T3 Code dictates, and resume exactly those afterwards.
+
+Pause Media While Dictating calls POST /pause when a recording starts, /hold every few seconds
+while it lasts, and /resume when it stops. Players are reached over MPRIS on the session bus,
+so Spotify, Firefox, Chromium, VLC and most others work. A player is resumed only if this service
+paused it and it is still paused, so pressing play or stop yourself in between always wins.
+Listens on 127.0.0.1 only. No AI, no network beyond loopback.
+"""
+import re
+import sys
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlsplit
+
+import dbus
+
+PORT = 47614
+# A window that stops sending /hold (crash, kill) gives its players back after this long.
+HOLD_SECONDS = 45
+CLIENT = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+# The desktop serves the patched frontend at t3code://app; a Vite dev server uses localhost.
+ORIGIN = re.compile(r"^(t3code://app|https?://(localhost|127\.0\.0\.1)(:\d+)?)$")
+MPRIS = "org.mpris.MediaPlayer2."
+PLAYER = "org.mpris.MediaPlayer2.Player"
+
+lock = threading.Lock()
+holders = {}  # client id -> last time it was heard from
+paused_by_us = set()  # bus names
+
+
+def log(message):
+    print(message, file=sys.stderr, flush=True)
+
+
+def players(bus):
+    return [str(name) for name in bus.list_names() if str(name).startswith(MPRIS)]
+
+
+def player(bus, name):
+    return bus.get_object(name, "/org/mpris/MediaPlayer2")
+
+
+def status(bus, name):
+    return str(player(bus, name).Get(PLAYER, "PlaybackStatus", dbus_interface=dbus.PROPERTIES_IFACE))
+
+
+def pause_playing():
+    bus = dbus.SessionBus()
+    for name in players(bus):
+        try:
+            if status(bus, name) == "Playing":
+                player(bus, name).Pause(dbus_interface=PLAYER)
+                paused_by_us.add(name)
+                log(f"paused {name[len(MPRIS):]}")
+        except dbus.DBusException as error:
+            log(f"could not pause {name[len(MPRIS):]}: {error.get_dbus_name()}")
+
+
+def resume_ours():
+    bus = dbus.SessionBus()
+    for name in sorted(paused_by_us):
+        try:
+            if status(bus, name) == "Paused":
+                player(bus, name).Play(dbus_interface=PLAYER)
+                log(f"resumed {name[len(MPRIS):]}")
+            else:
+                log(f"left {name[len(MPRIS):]} alone: it was changed meanwhile")
+        except dbus.DBusException as error:
+            log(f"could not resume {name[len(MPRIS):]}: {error.get_dbus_name()}")
+    paused_by_us.clear()
+
+
+def act(action, client):
+    with lock:
+        if action == "pause":
+            holders[client] = time.monotonic()
+            pause_playing()
+        elif action == "hold":
+            if client in holders:
+                holders[client] = time.monotonic()
+        elif action == "resume":
+            holders.pop(client, None)
+            if not holders:
+                resume_ours()
+
+
+def expire():
+    while True:
+        time.sleep(5)
+        with lock:
+            cutoff = time.monotonic() - HOLD_SECONDS
+            stale = [client for client, seen in holders.items() if seen < cutoff]
+            for client in stale:
+                del holders[client]
+            if stale and not holders:
+                log("a dictating window went quiet; resuming")
+                resume_ours()
+
+
+class Handler(BaseHTTPRequestHandler):
+    def origin_ok(self):
+        origin = self.headers.get("Origin")
+        return origin is None or ORIGIN.match(origin)
+
+    def reply(self, code):
+        self.send_response(code)
+        origin = self.headers.get("Origin")
+        # The desktop's t3code://app scheme sends no Origin. Web pages always send one.
+        if self.origin_ok():
+            self.send_header("Access-Control-Allow-Origin", origin or "*")
+            self.send_header("Access-Control-Allow-Methods", "POST")
+            self.send_header("Access-Control-Allow-Private-Network", "true")
+            self.send_header("Vary", "Origin")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def request_parts(self):
+        url = urlsplit(self.path)
+        client = parse_qs(url.query).get("client", [""])[0]
+        action = url.path.strip("/")
+        if action in ("pause", "hold", "resume") and CLIENT.match(client) and self.origin_ok():
+            return action, client
+        return None
+
+    def do_OPTIONS(self):
+        self.reply(204 if self.request_parts() else 403)
+
+    def do_POST(self):
+        parts = self.request_parts()
+        if not parts:
+            return self.reply(403)
+        try:
+            act(*parts)
+        except dbus.DBusException as error:
+            log(f"session bus unavailable: {error.get_dbus_name()}")
+            return self.reply(503)
+        self.reply(204)
+
+    def log_message(self, *_):
+        pass
+
+
+def main():
+    threading.Thread(target=expire, daemon=True).start()
+    server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
+    log(f"listening on 127.0.0.1:{PORT}")
+    server.serve_forever()
+
+
+if __name__ == "__main__":
+    main()

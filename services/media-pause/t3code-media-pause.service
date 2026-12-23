@@ -1,0 +1,6 @@
+[Unit]
+Description=Pause media players while T3 Code dictates
+
+[Service]
+Restart=on-failure
+RestartSec=5

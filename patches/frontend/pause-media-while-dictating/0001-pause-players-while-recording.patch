@@ -1,0 +1,89 @@
+diff --git a/apps/web/src/speech/pauseMediaWhileDictating.ts b/apps/web/src/speech/pauseMediaWhileDictating.ts
+new file mode 100644
+index 00000000..b12ddf95
+--- /dev/null
++++ b/apps/web/src/speech/pauseMediaWhileDictating.ts
+@@ -0,0 +1,43 @@
++import { isElectron } from "../env";
++
++/**
++ * The local service in t3-patches/services/media-pause pauses the Linux players that are playing
++ * and later resumes only those. Without it, these requests fail quietly and dictation goes on.
++ */
++const MEDIA_PAUSE_URL = "http://127.0.0.1:47614";
++/** The service gives the players back if a window stops holding them, such as after a crash. */
++const HOLD_EVERY_MS = 15_000;
++const REQUEST_WAIT_MS = 2_000;
++
++// Each window dictates on its own; the service resumes once no window holds the players.
++const client = crypto.randomUUID();
++let paused = false;
++let holding: ReturnType<typeof setInterval> | null = null;
++
++function send(action: "pause" | "hold" | "resume"): void {
++  void fetch(`${MEDIA_PAUSE_URL}/${action}?client=${client}`, {
++    method: "POST",
++    keepalive: true,
++    signal: AbortSignal.timeout(REQUEST_WAIT_MS),
++  }).catch(() => undefined);
++}
++
++function release(): void {
++  if (!paused) return;
++  paused = false;
++  if (holding !== null) clearInterval(holding);
++  holding = null;
++  window.removeEventListener("pagehide", release);
++  send("resume");
++}
++
++/** Called with whether any dictation is preparing or recording in this window. */
++export function setMediaPausedForDictation(recording: boolean): void {
++  if (!isElectron) return;
++  if (!recording) return release();
++  if (paused) return;
++  paused = true;
++  send("pause");
++  holding = setInterval(() => send("hold"), HOLD_EVERY_MS);
++  window.addEventListener("pagehide", release);
++}
+diff --git a/apps/web/src/speech/voiceInputSession.ts b/apps/web/src/speech/voiceInputSession.ts
+index 58ca3836..0deebff2 100644
+--- a/apps/web/src/speech/voiceInputSession.ts
++++ b/apps/web/src/speech/voiceInputSession.ts
+@@ -27,6 +27,7 @@ import * as Schema from "effect/Schema";
+ import { useEffect, useSyncExternalStore } from "react";
+ 
+ import { toastManager } from "../components/ui/toast";
++import { setMediaPausedForDictation } from "./pauseMediaWhileDictating";
+ import { chooseRecordingMicrophone } from "./browserMicrophones";
+ import {
+   createAppleSpeechVoiceInputPlatform,
+@@ -645,6 +646,27 @@ function subscribeRegistry(listener: () => void): () => void {
+   return () => registryListeners.delete(listener);
+ }
+ 
++// Players pause while any session prepares or records, and resume once the microphone stops.
++const mediaWatchedSessions = new Map<VoiceInputSession, () => void>();
++function syncMediaPause(): void {
++  for (const session of sessions.keys()) {
++    if (!mediaWatchedSessions.has(session))
++      mediaWatchedSessions.set(session, session.subscribe(syncMediaPause));
++  }
++  let recording = false;
++  for (const [session, unsubscribe] of mediaWatchedSessions) {
++    if (!sessions.has(session)) {
++      unsubscribe();
++      mediaWatchedSessions.delete(session);
++      continue;
++    }
++    const { phase } = session.state;
++    if (phase === "preparing" || phase === "recording") recording = true;
++  }
++  setMediaPausedForDictation(recording);
++}
++registryListeners.add(syncMediaPause);
++
+ // A raw recording and its error belong to the draft until it finishes or is dismissed.
+ function activeRecording() {
+   for (const session of sessions.keys()) {
