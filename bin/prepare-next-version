@@ -90,17 +90,11 @@ id="update-held:$patches:${reason//v$latest/}" url=""
 # Optional AI layer, off unless $STATE/autofix exists: see bin/patch-autofix.
 out=$("$ROOT/bin/patch-autofix" "$STATE" "v$latest" "$patches" "$reason" "$NEXT" 2>/dev/null) && rc=0 || rc=$?
 case $rc in
-  0)
-    url=${out##*$'\t'} id="update-autofix:$latest:$url" title="Getting your T3 Code patches ready for an update"
-    detail+=" ${out%%$'\t'*} Nothing to do now: the update installs by itself once that works."
-    ;;
-  4 | 5)
+  0 | 4 | 5 | 6)
     log "$latest is not ready: $reason ${out%%$'\t'*}"
-    exit 0
-    ;;
-  *) detail+="${out:+ $out} To move on, open a T3 Code thread and ask it to repair the patches in t3-patches. The update then installs by itself." ;;
+    # Retry on the next timer if T3 was unavailable.
+    if [[ $rc == 6 ]]; then rm -f "$NEXT/failed"; fi
+    exit 0 ;;
 esac
-if new=$("$ROOT/bin/record-event" "$STATE/events.jsonl" "$id" update-held "$title" "$detail" "$url") && [[ -n $new ]]; then
-  command -v notify-send >/dev/null && notify-send -a "T3 Code custom UI" "$title" "$detail" || true
-fi
-log "$title. $detail"
+"$ROOT/bin/patch-inbox" "$STATE" "$id" update-held "$title" "$detail${out:+ $out}"
+"$ROOT/bin/patch-inbox" "$STATE" || log "Thread delivery deferred until the next run."

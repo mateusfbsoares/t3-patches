@@ -76,10 +76,10 @@ for (const feature of features) {
     changed: changed.map(([label]) => label),
     key,
   };
-  // Printed on every run until reviewed. record-event announces each distinct change once.
+  // Printed on every run until reviewed. patch-inbox batches reviews after successful builds.
   if (key) {
     const id = `${feature}:official-changed:${createHash("sha256").update(key).digest("hex").slice(0, 16)}`;
-    const detail = `T3 Code ${tag.replace(/^v/, "")} changed the code that “${config.title}” replaces (${next[feature].changed.join(", ")}). T3 Code may now do this itself. Your patch keeps working; when you have time, open a T3 Code thread and ask it to check whether this patch in t3-patches can go.`;
+    const detail = `T3 Code ${tag.replace(/^v/, "")} changed the code that “${config.title}” replaces (${next[feature].changed.join(", ")}).`;
     console.log([id, "official-changed", `“${config.title}” may no longer be needed`, detail, config.link].join("\t"));
   }
 }

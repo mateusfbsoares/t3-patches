@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Optional AI layer on top of the deterministic updater: when a rebuild fails, start one T3 Code
 # thread that fixes the patches. The updater never calls an AI provider itself; it only runs this
-# after a failure, and gives the plain manual notification whenever this script declines.
+# after a failure, and leaves unresolved decisions to patch-inbox.
 #
 #   patch-autofix <state dir> <tag> <fingerprint> <reason> [next version's state dir]
 #
@@ -15,7 +15,8 @@
 #   0  a new fixing thread was started; stdout is "<sentence><TAB><thread link>"
 #   5  a fixing thread for this version is still open, or one for another version is still working; stdout is "<sentence><TAB><thread link>"
 #   4  patch files are being edited right now, so whoever edits them owns the fix
-#   3  declined (off, T3 unreachable, too many attempts): the caller gives the manual instructions
+#   3  declined (off, stale edits, too many attempts)
+#   6  T3 unavailable, retry later
 set -euo pipefail
 
 STATE=$1 TAG=$2 FINGERPRINT=$3 REASON=$4 NEXT=${5:-}
@@ -33,7 +34,7 @@ model=$(sed -n 's/^model=//p' "$CONFIG" | tail -n 1)
 project=${project/#\~/$HOME}
 [[ -n $project ]] || { echo "The automatic fix has no project set, so no thread was opened."; exit 3; }
 if [[ ! -x $T3_CLI ]]; then T3_CLI=$(command -v t3 || true); fi
-[[ -n $T3_CLI ]] || { echo "The t3 command is missing, so no fixing thread was opened."; exit 3; }
+[[ -n $T3_CLI ]] || { echo "The t3 command is missing, so no fixing thread was opened."; exit 6; }
 
 # Uncommitted patch edits mean an agent (or Mateus) is in the middle of changing them.
 dirty=$(git -C "$ROOT" status --porcelain -- patches bin tests | cut -c4-)
@@ -108,18 +109,19 @@ Where to look:
 
 What to do:
 1. Find why it failed and update the patches so they apply, type-check, pass the tests and build against $version. Follow the "T3 Code local patches" rules.
+Also review all changed entries for this version in $STATE/upstream.json. Check whether the official behavior matches each patch and refresh reviewed fingerprints only after verifying them.
 2. $recheck
 3. Commit and push t3-patches.
 4. If the official app now does what a patch did, don't delete the patch: tell Mateus and let him decide.
 5. Never choose View → Restore Bundled Frontend, and never post anything upstream.
-6. End with a short reply for Mateus: what broke, what you changed, whether it is deployed, and anything he has to decide.
+6. Settle silently if no action or acknowledgement is needed. Keep public pushes open for acknowledgement. Otherwise end with a short reply for Mateus: what broke, what you changed, whether it is deployed, and anything he has to decide.
 EOF
 )
 args=(thread start "$project" - --title "Fix T3 patches for $version" --json)
 if [[ -n $model ]]; then args+=(--provider "${model%%/*}" --model "${model#*/}"); fi
 if ! out=$(printf '%s' "$message" | "$T3_CLI" "${args[@]}" 2>&1); then
   echo "T3 Code could not open a fixing thread: $(printf '%s' "$out" | tail -n 1 | cut -c1-160)"
-  exit 3
+  exit 6
 fi
 id=$(json_field threadId <<<"$out")
 [[ -n $id ]] || id=$(json_field id <<<"$out")

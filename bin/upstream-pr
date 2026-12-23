@@ -38,8 +38,8 @@ async function main() {
       if (status === "open") continue;
       const [heading, detail] =
         status === "merged"
-          ? [`T3 Code accepted “${title}”`, "It ships in an upcoming nightly. Until then your patch keeps working, and a later notice says when the official code changes so the patch can go."]
-          : [`T3 Code declined “${title}”`, "The pull request was closed without merging. Your patch keeps working. If you still want it officially, open a T3 Code thread and ask it to look for another route upstream for this patch in t3-patches."];
+          ? [`T3 Code accepted “${title}”`, "It ships in an upcoming nightly. Your patch stays in place until the official behavior is verified."]
+          : [`T3 Code declined “${title}”`, "The pull request was closed without merging. Your patch keeps working."];
       const id = `${feature}:pr-${status}:${number}:${pr.merged_at || pr.closed_at}`;
       console.log([id, `pr-${status}`, heading, detail, link].join("\t"));
     } catch (error) {
