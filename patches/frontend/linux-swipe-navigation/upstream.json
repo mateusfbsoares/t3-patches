@@ -1,0 +1,13 @@
+{
+  "title": "Linux Swipe Navigation",
+  "ends": "An official nightly turns on two-finger swipe navigation on Linux, or changes the swipe component this patch edits. Then review or remove the patch and its catalog rows.",
+  "link": "https://github.com/mateusfbsoares/t3-patches/tree/main/patches/frontend/linux-swipe-navigation",
+  "watch": [
+    {
+      "label": "official swipe navigation component",
+      "file": "apps/web/src/components/HistorySwipeNavigation.tsx",
+      "fingerprint": "a7a406f6f0865e92"
+    }
+  ],
+  "reviewed": "v0.1.18-nightly.20261223.6683"
+}

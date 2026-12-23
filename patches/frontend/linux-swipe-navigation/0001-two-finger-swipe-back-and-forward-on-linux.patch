@@ -1,0 +1,208 @@
+diff --git a/apps/web/src/components/HistorySwipeNavigation.browser.test.tsx b/apps/web/src/components/HistorySwipeNavigation.browser.test.tsx
+index 96d6a93dd6..b2169daf73 100644
+--- a/apps/web/src/components/HistorySwipeNavigation.browser.test.tsx
++++ b/apps/web/src/components/HistorySwipeNavigation.browser.test.tsx
+@@ -1,6 +1,6 @@
+ import { describe, expect, it, vi } from "vite-plus/test";
+ 
+-import { render, stubGlobal } from "../../test/render";
++import { fakeTimers, render, stubGlobal } from "../../test/render";
+ import { HistorySwipeNavigation } from "./HistorySwipeNavigation";
+ 
+ const navigateHistory = vi.hoisted(() => vi.fn());
+@@ -199,4 +199,44 @@ describe("HistorySwipeNavigation", () => {
+ 
+     expect(navigateHistory).toHaveBeenCalledTimes(navigates ? 1 : 0);
+   });
++
++  // Linux sends no end-of-scroll event, so the fingers count as lifted after a pause.
++  it.each([
++    ["a Linux trackpad swipe back navigates after the pause", [-30, -30, -30, -30, -30], 0, true],
++    ["a Linux trackpad swipe forward navigates after the pause", [30, 30, 30, 30, 30], 0, true],
++    ["a short Linux swipe only shows the arrow", [-30, -30], 0, false],
++    ["Linux mouse wheel tilt notches keep the thread", [-120, -120], 120, false],
++  ] as const)("%s", async (_name, deltas, notch, navigates) => {
++    navigateHistory.mockReset();
++    using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux x86_64");
++    await using screen = await render(<HistorySwipeNavigation />);
++    using _timers = fakeTimers();
++    const target = screen.container.appendChild(document.createElement("div"));
++    for (const deltaX of deltas) {
++      const wheelDeltaX = notch * Math.sign(-deltaX);
++      const init = { deltaX, wheelDeltaX, bubbles: true };
++      target.dispatchEvent(new WheelEvent("wheel", init));
++    }
++    expect(navigateHistory).not.toHaveBeenCalled();
++    vi.advanceTimersByTime(300);
++    expect(navigateHistory).toHaveBeenCalledTimes(navigates ? 1 : 0);
++    if (navigates) {
++      expect(navigateHistory).toHaveBeenCalledWith(deltas[0]! < 0 ? "back" : "forward");
++    }
++  });
++
++  it("a Linux swipe right after another one starts a new gesture", async () => {
++    navigateHistory.mockReset();
++    using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux x86_64");
++    await using screen = await render(<HistorySwipeNavigation />);
++    using _timers = fakeTimers();
++    const target = screen.container.appendChild(document.createElement("div"));
++    for (let round = 0; round < 2; round++) {
++      for (let event = 0; event < 5; event++) {
++        target.dispatchEvent(new WheelEvent("wheel", { deltaX: -30, bubbles: true }));
++      }
++      vi.advanceTimersByTime(300);
++    }
++    expect(navigateHistory).toHaveBeenCalledTimes(2);
++  });
+ });
+diff --git a/apps/web/src/components/HistorySwipeNavigation.tsx b/apps/web/src/components/HistorySwipeNavigation.tsx
+index 9ed7888b5c..1aaf6989e1 100644
+--- a/apps/web/src/components/HistorySwipeNavigation.tsx
++++ b/apps/web/src/components/HistorySwipeNavigation.tsx
+@@ -13,13 +13,14 @@ const SWIPE_HORIZONTAL_DOMINANCE = 2;
+ const SWIPE_DOMINANCE_DISTANCE = 30;
+ const MOMENTUM_SAMPLE_SIZE = 5;
+ const WHEEL_NOTCH_DELTA = 120;
++// Linux has no event for lifting the fingers, so a pause in the scroll stands in for it.
++const LINUX_SWIPE_RELEASE_DELAY_MS = 200;
+ 
+ type SwipeBounds = { left: number; top: number; width: number; height: number };
+ type SwipeGesture =
+   | {
+       kind: "pending";
+       path: EventTarget[];
+-      y: number;
+       sumX: number;
+       sumY: number;
+       notchesOnly: boolean;
+@@ -32,7 +33,6 @@ type SwipeGesture =
+       deltas: number[];
+       travelX: number;
+       travelY: number;
+-      y: number;
+       bounds: SwipeBounds;
+     }
+   // Not a swipe, or one already decided: the rest of its events are ignored.
+@@ -40,7 +40,6 @@ type SwipeGesture =
+ type SwipeIndicatorState = {
+   direction: HistoryDirection;
+   progress: number;
+-  y: number;
+   bounds: SwipeBounds;
+   tracking: boolean;
+ };
+@@ -117,7 +116,6 @@ function lockSwipeAxis(
+     deltas: [],
+     travelX: Math.abs(sumX),
+     travelY: Math.abs(sumY),
+-    y: pending.y,
+     bounds: readMainContentBounds(),
+   };
+ }
+@@ -139,15 +137,18 @@ export function isMomentumTail(deltas: readonly number[]): boolean {
+ 
+ /**
+  * Two-finger horizontal trackpad swipes go back and forward, like a browser.
+- * macOS only: on Windows and Linux a mouse tilt wheel is indistinguishable from a trackpad swipe.
++ * macOS and Linux: Linux mouse wheels tick in whole notches, which never navigate, and a
++ * pause stands in for the missing end-of-scroll event. Windows tilt wheels look like swipes.
+  */
+ export function HistorySwipeNavigation() {
+   const [swipe, setSwipe] = useState<SwipeIndicatorState | null>(null);
+ 
+   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- window wheel and desktop gesture listeners track trackpad swipes
+   useEffect(() => {
+-    if (!isMacPlatform(navigator.platform)) return;
++    const linux = /linux/i.test(navigator.platform);
++    if (!isMacPlatform(navigator.platform) && !linux) return;
+     let gesture: SwipeGesture | null = null;
++    let releaseTimer: ReturnType<typeof setTimeout> | undefined;
+     const hideIndicator = () =>
+       setSwipe((current) => (current === null ? null : { ...current, tracking: false }));
+     // The fingers lifted: navigate if the swipe went far enough, then ignore its momentum.
+@@ -171,6 +172,13 @@ export function HistorySwipeNavigation() {
+       gesture = null;
+     });
+     const onWheel = (event: WheelEvent) => {
++      if (linux) {
++        clearTimeout(releaseTimer);
++        releaseTimer = setTimeout(() => {
++          if (gesture?.kind === "tracking") release();
++          gesture = null;
++        }, LINUX_SWIPE_RELEASE_DELAY_MS);
++      }
+       if (event.shiftKey) {
+         if (gesture?.kind === "tracking") hideIndicator();
+         gesture = { kind: "ignored" };
+@@ -183,7 +191,6 @@ export function HistorySwipeNavigation() {
+             : {
+                 kind: "pending",
+                 path: event.composedPath(),
+-                y: event.clientY,
+                 sumX: 0,
+                 sumY: 0,
+                 notchesOnly: true,
+@@ -215,13 +222,13 @@ export function HistorySwipeNavigation() {
+       setSwipe({
+         direction: gesture.direction,
+         progress: Math.min(1, gesture.distance / SWIPE_TRIGGER_DISTANCE),
+-        y: gesture.y,
+         bounds: gesture.bounds,
+         tracking: true,
+       });
+     };
+     window.addEventListener("wheel", onWheel, { capture: true, passive: true });
+     return () => {
++      clearTimeout(releaseTimer);
+       unsubscribeScrollBegin?.();
+       unsubscribeScrollEnd?.();
+       window.removeEventListener("wheel", onWheel, { capture: true });
+@@ -231,11 +238,13 @@ export function HistorySwipeNavigation() {
+   return swipe === null ? null : <SwipeIndicator {...swipe} />;
+ }
+ 
+-// A circle pinned to the edge of the main content that peeks in up to half its width.
+-function SwipeIndicator({ direction, progress, y, bounds, tracking }: SwipeIndicatorState) {
++// Like Firefox: a circle slides in from the edge of the main content, vertically centered,
++// and fills with the accent color once releasing would navigate.
++function SwipeIndicator({ direction, progress, bounds, tracking }: SwipeIndicatorState) {
+   const armed = progress >= 1;
+   const Icon = direction === "back" ? ArrowLeftIcon : ArrowRightIcon;
+-  const hidden = 100 - progress * 50;
++  // From just out of view to fully in, one rem from the edge.
++  const offset = `calc(${(progress - 1) * 100}% + ${progress * 2 - 1}rem)`;
+   return (
+     <div
+       aria-hidden="true"
+@@ -244,22 +253,20 @@ function SwipeIndicator({ direction, progress, y, bounds, tracking }: SwipeIndic
+     >
+       <div
+         className={cn(
+-          "absolute flex size-14 items-center rounded-full bg-muted text-foreground dark:bg-black dark:text-white",
+-          direction === "back" ? "left-0 justify-end pr-2" : "right-0 justify-start pl-2",
+-          !tracking && "transition-[opacity,transform] duration-200 ease-out",
++          "absolute top-1/2 -mt-6 flex size-12 items-center justify-center rounded-full shadow-md transition-[background-color,color,scale] duration-150",
++          armed
++            ? "scale-110 bg-primary text-primary-foreground"
++            : "bg-input text-foreground dark:border dark:bg-popover",
++          direction === "back" ? "left-0" : "right-0",
++          !tracking &&
++            "transition-[opacity,translate,background-color,color,scale] duration-200 ease-out",
+         )}
+         style={{
+-          top: `clamp(0px, calc(${y - bounds.top}px - 1.75rem), calc(100% - 3.5rem))`,
+           opacity: tracking ? 1 : 0,
+-          transform: `translateX(${direction === "back" ? -hidden : hidden}%)`,
++          translate: direction === "back" ? offset : `calc(-1 * ${offset})`,
+         }}
+       >
+-        <Icon
+-          className={cn(
+-            "size-4 transition-opacity duration-100",
+-            armed ? "opacity-100" : "opacity-40",
+-          )}
+-        />
++        <Icon className={cn("size-5 transition-opacity duration-100", !armed && "opacity-60")} />
+       </div>
+     </div>
+   );
