@@ -2,14 +2,14 @@
 
 Scroll a chat from the keyboard instead of the touchpad or mouse wheel:
 
-- **Alt+Shift+J** (Option+Shift+J on Mac): scroll down (`thread.scrollDown`).
-- **Alt+Shift+K** (Option+Shift+K on Mac): scroll up (`thread.scrollUp`).
+- **Ctrl+Shift+J** (Cmd+Shift+J on Mac): scroll down (`thread.scrollDown`).
+- **Ctrl+Shift+K** (Cmd+Shift+K on Mac): scroll up (`thread.scrollUp`).
 
-A press moves a fifth of the visible height. Holding the key keeps scrolling smoothly and speeds up, like holding Page Down, until you let go of the key, Alt or Shift.
+A press moves a fifth of the visible height. Holding the key keeps scrolling smoothly and speeds up, like holding Page Down, until you let go of the key, Ctrl or Shift.
 
-The keys go to the chat that has focus: the side chat when focus is in it, otherwise the main thread. They do nothing in a terminal.
+The keys go to the chat that has focus: the side chat when focus is in it, otherwise the main thread. They do nothing in a terminal, and while the model picker is open they are left to [Model Picker Motions](../model-picker-motions).
 
-Alt+Shift+J/K have no official default, so Ctrl+Shift+J/K keep theirs (**Preview: Toggle** and **Pull Request: Copy Number**) and stay free for [Model Picker Motions](../model-picker-motions). Because the official server does not know the new commands, changing their keys in Settings fails to save; edit the defaults in [the patch](0001-alt-shift-j-k-scroll-the-focused-chat.patch) and rebuild instead.
+They replace the official defaults on these keys, **Preview: Toggle** (Ctrl+Shift+J) and **Pull Request: Copy Number** (Ctrl+Shift+K). Give those other keys in **Settings → Keybindings** if you use them. Because the official server does not know the new commands, changing their keys in Settings fails to save; edit the defaults in [the patch](0001-ctrl-shift-j-k-scroll-the-focused-chat.patch) and rebuild instead. A custom binding of **Thread: Next** or **Thread: Previous** on Ctrl+Shift+J/K in `keybindings.json` wins over these keys, so remove it.
 
 Run `./install.sh scroll-keys` from the repository root, then [activate the frontend](../../../README.md#activate-once).
 
