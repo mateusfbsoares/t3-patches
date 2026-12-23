@@ -1,0 +1,283 @@
+diff --git a/apps/web/src/components/sidebar/SidebarThreadRow.tsx b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
+index 19f258d562..48a0b8db41 100644
+--- a/apps/web/src/components/sidebar/SidebarThreadRow.tsx
++++ b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
+@@ -33,6 +33,8 @@ import {
+ } from "@t3tools/client-runtime/state/models";
+ import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
+ import { secondTick, toServerClock } from "@t3tools/client-runtime/clock";
++import { usePrimaryEnvironmentId } from "~/state/environments";
++import { idleOverlapMs, IDLE_GAP_MS, readIdleState } from "./idleTime";
+ import {
+   AuthOrchestrationOperateScope,
+   type ContextMenuSource,
+@@ -236,22 +238,47 @@ export function JumpHintBadge(props: { label: string }) {
+ export const JUMP_HINT_SLOT_CLASS_NAME =
+   "grid justify-items-end [&>*]:col-start-1 [&>*]:row-start-1 [&>:not([data-jump-hint])]:invisible";
+ 
+-function WorkingDuration(props: { environmentId: EnvironmentId; startedAt: string | null }) {
++type WorkingDurationVariant = "pill" | "sentence";
++
++function WorkingDuration(props: {
++  environmentId: EnvironmentId;
++  startedAt: string | null;
++  variant?: WorkingDurationVariant;
++}) {
+   const startedMs = props.startedAt !== null ? Date.parse(props.startedAt) : Number.NaN;
+   if (Number.isNaN(startedMs)) return null;
+-  return <WorkingDurationLabel environmentId={props.environmentId} startedMs={startedMs} />;
++  return (
++    <WorkingDurationLabel
++      environmentId={props.environmentId}
++      startedMs={startedMs}
++      variant={props.variant ?? "pill"}
++    />
++  );
+ }
+ 
+ // Self-ticking on the shared clock, keeping the snapshot stable until the displayed duration changes.
+-function WorkingDurationLabel(props: { environmentId: EnvironmentId; startedMs: number }) {
+-  const readShownMs = () =>
+-    workingDurationShownMs(
+-      toServerClock(props.environmentId, secondTick.getSnapshot()) - props.startedMs,
+-    );
+-  const clock = visibleClock(secondTick, useOwnerWindow());
+-  const shownMs = useSyncExternalStore(clock.subscribe, readShownMs, readShownMs);
++// Only the local environment pauses while this computer sleeps, so only it subtracts idle time.
++function WorkingDurationLabel(props: {
++  environmentId: EnvironmentId;
++  startedMs: number;
++  variant: WorkingDurationVariant;
++}) {
++  const local = usePrimaryEnvironmentId() === props.environmentId;
+   const messages = useMessages();
+-  return <span className="tabular-nums">{formatWorkingDurationLabel(shownMs, messages)}</span>;
++  const readLabel = () => {
++    const clientNow = secondTick.getSnapshot();
++    const elapsedMs = toServerClock(props.environmentId, clientNow) - props.startedMs;
++    const idleMs = local ? idleOverlapMs(readIdleState(), clientNow - elapsedMs, clientNow) : 0;
++    const active = formatWorkingDurationLabel(workingDurationShownMs(elapsedMs - idleMs), messages);
++    if (idleMs < IDLE_GAP_MS) return active;
++    const idle = formatWorkingDurationLabel(workingDurationShownMs(idleMs), messages);
++    return props.variant === "sentence"
++      ? messages(msg`${{ active }}, plus ${{ idle }} idle (computer asleep or app closed)`)
++      : messages(msg`${{ active }} · ${{ idle }} idle`);
++  };
++  const clock = visibleClock(secondTick, useOwnerWindow());
++  const label = useSyncExternalStore(clock.subscribe, readLabel, readLabel);
++  return <span className="tabular-nums">{label}</span>;
+ }
+ 
+ function terminalProcessLabel(count: number, resolve: MessageResolver): string {
+diff --git a/apps/web/src/components/sidebar/idleTime.test.ts b/apps/web/src/components/sidebar/idleTime.test.ts
+new file mode 100644
+index 0000000000..db47384f5a
+--- /dev/null
++++ b/apps/web/src/components/sidebar/idleTime.test.ts
+@@ -0,0 +1,104 @@
++import { describe, expect, it } from "vite-plus/test";
++
++import { HEARTBEAT_MS, idleOverlapMs, IDLE_GAP_MS, KEEP_MS, recordAwake } from "./idleTime";
++
++const MIN = 60_000;
++const HOUR = 60 * MIN;
++
++describe("recordAwake", () => {
++  it("records no idle time on the first mark or between regular heartbeats", () => {
++    let state = recordAwake({ lastMark: null, spans: [] }, 0);
++    for (let now = HEARTBEAT_MS; now <= 10 * MIN; now += HEARTBEAT_MS) {
++      state = recordAwake(state, now);
++    }
++    expect(state).toEqual({ lastMark: 10 * MIN, spans: [] });
++  });
++
++  it("turns a gap longer than the threshold into an idle span", () => {
++    const state = recordAwake({ lastMark: 1000, spans: [] }, 1000 + 8 * HOUR);
++    expect(state.spans).toEqual([[1000, 1000 + 8 * HOUR]]);
++    expect(recordAwake({ lastMark: 0, spans: [] }, IDLE_GAP_MS).spans).toEqual([]);
++  });
++
++  it("merges the same gap recorded by two windows", () => {
++    const before = { lastMark: 0, spans: [] };
++    const first = recordAwake(before, 2 * HOUR);
++    const second = recordAwake({ ...first, lastMark: 0 }, 2 * HOUR + 5_000);
++    expect(second.spans).toEqual([[0, 2 * HOUR + 5_000]]);
++  });
++
++  it("drops spans older than the retention window", () => {
++    const now = KEEP_MS + 10 * HOUR;
++    const state = recordAwake(
++      {
++        lastMark: now - HEARTBEAT_MS,
++        spans: [
++          [0, HOUR],
++          [KEEP_MS + HOUR, KEEP_MS + 2 * HOUR],
++        ],
++      },
++      now,
++    );
++    expect(state.spans).toEqual([[KEEP_MS + HOUR, KEEP_MS + 2 * HOUR]]);
++  });
++
++  it("never invents idle time when the clock goes backwards", () => {
++    const state = recordAwake({ lastMark: 10 * HOUR, spans: [] }, 2 * HOUR);
++    expect(state).toEqual({ lastMark: 2 * HOUR, spans: [] });
++    expect(recordAwake(state, 2 * HOUR + HEARTBEAT_MS).spans).toEqual([]);
++  });
++
++  it("ignores malformed spans", () => {
++    expect(
++      recordAwake(
++        {
++          lastMark: null,
++          spans: [
++            [5, 5],
++            [9, 3],
++          ],
++        },
++        10,
++      ).spans,
++    ).toEqual([]);
++  });
++});
++
++describe("idleOverlapMs", () => {
++  const night = { lastMark: 12 * HOUR, spans: [[2 * HOUR, 10 * HOUR] as const] };
++
++  it("subtracts a span fully inside the interval", () => {
++    expect(idleOverlapMs(night, HOUR, 12 * HOUR)).toBe(8 * HOUR);
++  });
++
++  it("counts only the part of a span after the start", () => {
++    expect(idleOverlapMs(night, 6 * HOUR, 12 * HOUR)).toBe(4 * HOUR);
++  });
++
++  it("counts only the part of a span before the end", () => {
++    expect(idleOverlapMs(night, 0, 5 * HOUR)).toBe(3 * HOUR);
++  });
++
++  it("counts nothing outside the interval or for an empty interval", () => {
++    expect(idleOverlapMs(night, 10 * HOUR, 12 * HOUR)).toBe(0);
++    expect(idleOverlapMs(night, 5 * HOUR, 5 * HOUR)).toBe(0);
++    expect(idleOverlapMs(night, 6 * HOUR, 3 * HOUR)).toBe(0);
++  });
++
++  it("counts overlapping spans once and adds separate ones", () => {
++    const state = {
++      lastMark: 20 * HOUR,
++      spans: [
++        [HOUR, 3 * HOUR],
++        [2 * HOUR, 4 * HOUR],
++        [6 * HOUR, 7 * HOUR],
++      ] as const,
++    };
++    expect(idleOverlapMs(state, 0, 20 * HOUR)).toBe(4 * HOUR);
++  });
++
++  it("counts a gap still open since the last mark, but not a short one", () => {
++    expect(idleOverlapMs({ lastMark: HOUR, spans: [] }, 0, 3 * HOUR)).toBe(2 * HOUR);
++    expect(idleOverlapMs({ lastMark: HOUR, spans: [] }, 0, HOUR + HEARTBEAT_MS)).toBe(0);
++  });
++});
+diff --git a/apps/web/src/components/sidebar/idleTime.ts b/apps/web/src/components/sidebar/idleTime.ts
+new file mode 100644
+index 0000000000..0127a5cedc
+--- /dev/null
++++ b/apps/web/src/components/sidebar/idleTime.ts
+@@ -0,0 +1,96 @@
++// Time this computer spent asleep or with the app closed, so local durations count only awake time.
++// Every window marks "awake" in localStorage on a heartbeat; a gap longer than IDLE_GAP_MS between
++// two marks becomes an idle span. Storage failures mean nothing is subtracted.
++
++export const HEARTBEAT_MS = 15_000;
++export const IDLE_GAP_MS = 60_000;
++export const KEEP_MS = 14 * 24 * 60 * 60 * 1000;
++const MAX_SPANS = 500;
++const STORAGE_KEY = "t3-patches:idle-time:v1";
++
++export type IdleSpan = readonly [start: number, end: number];
++export interface IdleState {
++  readonly lastMark: number | null;
++  readonly spans: readonly IdleSpan[];
++}
++
++const EMPTY: IdleState = { lastMark: null, spans: [] };
++
++function mergeSpans(spans: readonly IdleSpan[]): IdleSpan[] {
++  const sorted = spans.filter(([s, e]) => e > s).toSorted((a, b) => a[0] - b[0]);
++  const merged: [number, number][] = [];
++  for (const [start, end] of sorted) {
++    const last = merged.at(-1);
++    if (last !== undefined && start <= last[1]) last[1] = Math.max(last[1], end);
++    else merged.push([start, end]);
++  }
++  return merged;
++}
++
++/** The state after marking "awake" at `now`: a long gap since the last mark becomes idle. */
++export function recordAwake(state: IdleState, now: number): IdleState {
++  const spans =
++    state.lastMark !== null && now - state.lastMark > IDLE_GAP_MS
++      ? [...state.spans, [state.lastMark, now] as const]
++      : state.spans;
++  const kept = mergeSpans(spans.filter(([, end]) => end > now - KEEP_MS)).slice(-MAX_SPANS);
++  // A clock set backwards only restarts the marks, so it never invents idle time.
++  return { lastMark: now, spans: kept };
++}
++
++/** Idle milliseconds inside [from, to], counting a gap still open since `lastMark` as idle. */
++export function idleOverlapMs(state: IdleState, from: number, to: number): number {
++  if (!(to > from)) return 0;
++  const spans =
++    state.lastMark !== null && to - state.lastMark > IDLE_GAP_MS
++      ? [...state.spans, [state.lastMark, to] as const]
++      : state.spans;
++  let total = 0;
++  for (const [start, end] of mergeSpans(spans)) {
++    total += Math.max(0, Math.min(end, to) - Math.max(start, from));
++  }
++  return total;
++}
++
++function parseState(raw: string | null): IdleState {
++  if (raw === null) return EMPTY;
++  const value: unknown = JSON.parse(raw);
++  if (typeof value !== "object" || value === null) return EMPTY;
++  const { lastMark, spans } = value as { lastMark?: unknown; spans?: unknown };
++  return {
++    lastMark: typeof lastMark === "number" && Number.isFinite(lastMark) ? lastMark : null,
++    spans: Array.isArray(spans)
++      ? spans.filter(
++          (span): span is IdleSpan =>
++            Array.isArray(span) &&
++            span.length === 2 &&
++            span.every((part) => typeof part === "number" && Number.isFinite(part)),
++        )
++      : [],
++  };
++}
++
++let current: IdleState = EMPTY;
++
++function tick(): void {
++  try {
++    const next = recordAwake(parseState(window.localStorage.getItem(STORAGE_KEY)), Date.now());
++    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
++    current = next;
++  } catch {
++    current = EMPTY;
++  }
++}
++
++/** The idle record as this window last read it. */
++export function readIdleState(): IdleState {
++  return current;
++}
++
++if (typeof window !== "undefined") {
++  tick();
++  window.setInterval(tick, HEARTBEAT_MS);
++  // Waking from sleep shows the window again before the next heartbeat fires.
++  window.addEventListener("focus", tick);
++  window.document.addEventListener("visibilitychange", tick);
++}

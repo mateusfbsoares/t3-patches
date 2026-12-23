@@ -1,0 +1,15 @@
+{
+  "title": "Working Time Without Idle",
+  "ends": "An official nightly leaves sleep and closed-app time out of the sidebar's Working and Waiting durations. Then remove the patch and its catalog rows.",
+  "link": "https://github.com/mateusfbsoares/t3-patches/tree/main/patches/frontend/working-time-without-idle",
+  "watch": [
+    {
+      "label": "sidebar working and waiting duration",
+      "file": "apps/web/src/components/sidebar/SidebarThreadRow.tsx",
+      "from": "function WorkingDurationLabel(",
+      "to": "\n}\n",
+      "fingerprint": "923814f88ce33fea"
+    }
+  ],
+  "reviewed": "v0.1.18-nightly.20261223.6683"
+}

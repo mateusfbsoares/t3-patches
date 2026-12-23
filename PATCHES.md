@@ -53,6 +53,8 @@ All current changes target the desktop frontend. The updater reads only [patches
 | [Thread Snooze Hover](patches/frontend/thread-snooze-hover) | [0002](patches/frontend/thread-snooze-hover/0002-hover-snooze-time-in-sidebar-tab-preview.patch) | Also opens the snooze duration hover picker from the snooze time badge in the Sidebar Tabs hover preview. |
 | [Visible Thread Model](patches/frontend/visible-thread-model) | [0001](patches/frontend/visible-thread-model/0001-model-name-in-thread-cards.patch) | Shows each thread's formatted model name in muted text beside its provider icon in sidebar thread cards. |
 | [Visible Thread Model](patches/frontend/visible-thread-model) | [0002](patches/frontend/visible-thread-model/0002-provider-and-model-in-sidebar-tab-preview.patch) | Shows each thread's current or last-used provider icon and model name in the Sidebar Tabs hover previews. |
+| [Working Time Without Idle](patches/frontend/working-time-without-idle) | [0001](patches/frontend/working-time-without-idle/0001-subtract-sleep-and-closed-app-from-local-durations.patch) | Leaves time the computer slept or the app was closed out of local Working and Waiting times, and shows it as idle beside them in the thread rows. |
+| [Working Time Without Idle](patches/frontend/working-time-without-idle) | [0002](patches/frontend/working-time-without-idle/0002-spell-out-idle-time-in-thread-snippet-hovers.patch) | Spells out the idle time in the Thread Snippet and Sidebar Tabs hovers. Requires both. |
 
 ## Maintaining a feature
 
