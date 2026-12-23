@@ -227,6 +227,8 @@ git diff --exit-code HEAD -- pnpm-lock.yaml || fail "Unexpected lockfile change.
   || fail "Dependency installation failed for $tag."
 cd apps/web
 export VITE_PATCH_BUILD="$revision-$patch_hash"
+# Settings → About shows this. Without it the build falls back to the source's package version.
+export APP_VERSION="$version"
 semantic=running
 status building
 "$ROOT/bin/validate-frontend" "$STATE" "$context" semantic || {
