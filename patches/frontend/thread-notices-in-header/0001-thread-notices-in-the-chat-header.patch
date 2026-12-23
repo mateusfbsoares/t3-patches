@@ -97,12 +97,12 @@ index bf630b6b2f..0e3e7a1ddd 100644
    );
 diff --git a/apps/web/src/components/chat/HeaderThreadNotices.tsx b/apps/web/src/components/chat/HeaderThreadNotices.tsx
 new file mode 100644
-index 0000000000..0e607772ee
+index 0000000000..ee8992d986
 --- /dev/null
 +++ b/apps/web/src/components/chat/HeaderThreadNotices.tsx
-@@ -0,0 +1,108 @@
+@@ -0,0 +1,109 @@
 +import { useGT } from "gt-react";
-+import { XIcon } from "lucide-react";
++import { ChevronDownIcon, XIcon } from "lucide-react";
 +import { useEffect, useState } from "react";
 +
 +import { Button } from "~/components/ui/button";
@@ -132,7 +132,7 @@ index 0000000000..0e607772ee
 +    <div
 +      data-header-thread-notice={notice.tone}
 +      className={cn(
-+        "flex h-6 min-w-0 items-center gap-1 rounded-full border pr-0.5 pl-2 text-xs",
++        "flex h-6 min-w-0 items-center gap-1 rounded-full border pr-1 pl-2 text-xs",
 +        toneClass[notice.tone],
 +      )}
 +    >
@@ -146,15 +146,14 @@ index 0000000000..0e607772ee
 +        <span className="shrink-0 font-medium text-foreground">{notice.title}</span>
 +        <span className="min-w-0 truncate text-muted-foreground">{notice.description}</span>
 +      </button>
-+      <Button
-+        size="icon-micro"
-+        variant="ghost-muted"
-+        className="shrink-0"
++      <button
++        type="button"
++        className="flex size-4.5 shrink-0 items-center justify-center rounded-full text-muted-foreground/70 transition-colors hover:bg-foreground/8 hover:text-foreground"
 +        aria-label={gt`Dismiss`}
 +        onClick={() => headerThreadNotices.close(notice.id)}
 +      >
-+        <XIcon />
-+      </Button>
++        <XIcon className="size-3" />
++      </button>
 +    </div>
 +  );
 +}
@@ -178,15 +177,17 @@ index 0000000000..0e607772ee
 +    >
 +      <NoticeRow notice={newest} />
 +      {older.length > 0 ? (
-+        <Button
-+          size="xs-pill"
-+          variant="ghost-muted"
-+          className="shrink-0"
++        <button
++          type="button"
++          className="flex h-6 shrink-0 items-center gap-0.5 rounded-full border border-border/60 pr-1.5 pl-2 text-muted-foreground text-xs transition-colors hover:bg-foreground/6 hover:text-foreground"
 +          aria-expanded={expanded}
 +          onClick={() => setExpanded((value) => !value)}
 +        >
-+          +{older.length}
-+        </Button>
++          {gt`${older.length} more`}
++          <ChevronDownIcon
++            className={cn("size-3 transition-transform", expanded && "rotate-180")}
++          />
++        </button>
 +      ) : null}
 +      {expanded && older.length > 0 ? (
 +        <div className="absolute top-full right-0 z-50 mt-1 flex w-max max-w-[28rem] flex-col gap-1 rounded-lg border bg-popover p-1.5 shadow-lg">
@@ -211,7 +212,7 @@ index 0000000000..0e607772ee
 +}
 diff --git a/apps/web/src/components/chat/headerThreadNotices.browser.test.tsx b/apps/web/src/components/chat/headerThreadNotices.browser.test.tsx
 new file mode 100644
-index 0000000000..98b6f2ce05
+index 0000000000..01117c7240
 --- /dev/null
 +++ b/apps/web/src/components/chat/headerThreadNotices.browser.test.tsx
 @@ -0,0 +1,81 @@
@@ -275,7 +276,7 @@ index 0000000000..98b6f2ce05
 +  await expect
 +    .element(page.getByRole("button", { name: "Thread completed: GNOME volume and shortcuts" }))
 +    .toBeVisible();
-+  await page.getByRole("button", { name: "+1" }).click();
++  await page.getByRole("button", { name: "1 more" }).click();
 +  await expect
 +    .element(page.getByRole("button", { name: "Thread completed: Older thread" }))
 +    .toBeVisible();
@@ -283,7 +284,7 @@ index 0000000000..98b6f2ce05
 +  await page.getByRole("button", { name: "Thread completed: GNOME volume and shortcuts" }).click();
 +  expect(open).toHaveBeenCalledOnce();
 +  expect(onRemove).toHaveBeenCalledOnce();
-+  expect(page.getByRole("button", { name: "+1" }).query()).toBeNull();
++  expect(page.getByRole("button", { name: "1 more" }).query()).toBeNull();
 +
 +  await page.getByRole("button", { name: "Dismiss" }).click();
 +  expect(screen.container.querySelector("[data-slot=header-thread-notices]")).toBeNull();

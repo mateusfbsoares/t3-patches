@@ -4,7 +4,7 @@
 
 - Click the pill to open that thread. The **×** dismisses it.
 - Notices stay until you open, dismiss or visit their thread, so you don't miss one that finished while you were away.
-- With more than one, the newest shows and a **+N** button lists the others, with **Dismiss all**.
+- With more than one, the newest shows and a **N more** button lists the others, with **Dismiss all**.
 - Where no chat header is on screen (Settings, for example), notices fall back to the official toasts.
 - Sounds and system notifications are unchanged.
 
