@@ -90,7 +90,10 @@ def valid(record):
 class Handler(BaseHTTPRequestHandler):
     def origin_ok(self):
         origin = self.headers.get("Origin")
-        return origin is None or ORIGIN.match(origin) is not None
+        if origin is None or ORIGIN.match(origin):
+            return True
+        log(f"refused a write from origin {origin[:80]!r}")
+        return False
 
     def reply(self, status):
         self.send_response(status)
