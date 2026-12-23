@@ -1,0 +1,13 @@
+diff --git a/apps/web/src/components/ComposerPromptEditorTiptap.tsx b/apps/web/src/components/ComposerPromptEditorTiptap.tsx
+index a773b89..4ec7aa2 100644
+--- a/apps/web/src/components/ComposerPromptEditorTiptap.tsx
++++ b/apps/web/src/components/ComposerPromptEditorTiptap.tsx
+@@ -1554,6 +1554,8 @@ function ComposerPromptEditorTiptapInner(
+     ),
+     "data-testid": "composer-editor",
+     "data-composer-rich-text": richText ? "true" : "false",
++    // No spelling underlines while writing prompts.
++    spellcheck: "false",
+     role: "textbox",
+     "aria-multiline": "true",
+     ...(ariaLabel ? { "aria-label": ariaLabel } : {}),
