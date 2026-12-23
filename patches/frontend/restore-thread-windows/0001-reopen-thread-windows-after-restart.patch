@@ -385,10 +385,10 @@ index 7f6501533d..7a062d3c98 100644
  
  /**
 diff --git a/apps/web/src/threadPopoutStore.ts b/apps/web/src/threadPopoutStore.ts
-index 314944d705..cdf6d66c47 100644
+index 314944d705..eb780cd509 100644
 --- a/apps/web/src/threadPopoutStore.ts
 +++ b/apps/web/src/threadPopoutStore.ts
-@@ -252,6 +252,45 @@ function stylesLoaded(child: Document): Promise<unknown> {
+@@ -252,6 +252,52 @@ function stylesLoaded(child: Document): Promise<unknown> {
    );
  }
  
@@ -428,13 +428,20 @@ index 314944d705..cdf6d66c47 100644
 +      await resizeAndWait(child, size.width - extraWidth, size.height - extraHeight);
 +    }
 +  }
++  // The desktop gives focus to each window that appears, some time after this asks for it. The app
++  // should open with the main window in front.
++  const focused = new Promise((resolve) => {
++    child.addEventListener("focus", resolve, { once: true });
++    window.setTimeout(resolve, 1_000);
++  });
++  void focused.then(() => window.desktopBridge?.revealWindow());
 +  await window.desktopBridge?.revealThreadPopout(name);
 +}
 +
  const opening = new Set<string>();
  // One entry for each open that is still waiting. `closeAllThreadPopouts` calls them.
  const cancelPendingOpens = new Set<() => void>();
-@@ -266,6 +305,8 @@ export async function openThreadPopout(
+@@ -266,6 +312,8 @@ export async function openThreadPopout(
    // The caller imports the chat. The EPUB preview page bundles this store too, and an import()
    // here makes Rolldown move the main page's modules into extra eagerly loaded chunks.
    loadChat: () => Promise<typeof import("./components/threadPopoutChat")>,
@@ -443,7 +450,7 @@ index 314944d705..cdf6d66c47 100644
  ): Promise<boolean> {
    if (revealThreadPopout(threadRef)) return true;
    const key = scopedThreadKey(threadRef);
-@@ -286,7 +327,7 @@ export async function openThreadPopout(
+@@ -286,7 +334,7 @@ export async function openThreadPopout(
      const name = `t3-thread-popout:${openedPopouts}`;
      await window.desktopBridge?.allowThreadPopout(name);
      if (cancelled) return true;
@@ -452,7 +459,7 @@ index 314944d705..cdf6d66c47 100644
      if (child === null) return false;
      makeNodesWithThisDocument(child.document);
      trackPenPresses(child.document);
-@@ -301,6 +342,7 @@ export async function openThreadPopout(
+@@ -301,6 +349,7 @@ export async function openThreadPopout(
      const closed = new Promise<"closed">((resolve) => {
        child.addEventListener("pagehide", () => resolve("closed"), { once: true });
      });
