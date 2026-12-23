@@ -1,3 +1,16 @@
+diff --git a/apps/web/src/components/Sidebar.browser.test.tsx b/apps/web/src/components/Sidebar.browser.test.tsx
+index b5aca2d778..919f7209a7 100644
+--- a/apps/web/src/components/Sidebar.browser.test.tsx
++++ b/apps/web/src/components/Sidebar.browser.test.tsx
+@@ -1242,7 +1242,7 @@ describe("sidebar thread card layout", () => {
+         middle: ["title", "environment:compact"],
+         bottom: ["terminals", "pullRequest", "issues", "spacer", "agents"],
+       },
+-      heights: [64, 104, 82, 64, 64],
++      heights: [64, 124, 82, 64, 64],
+       reserved: [64, 64, 82, 64, 64],
+     },
+     {
 diff --git a/apps/web/src/components/sidebar/SidebarThreadRow.tsx b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
 index 4e3d12dcd3..29780ee819 100644
 --- a/apps/web/src/components/sidebar/SidebarThreadRow.tsx
