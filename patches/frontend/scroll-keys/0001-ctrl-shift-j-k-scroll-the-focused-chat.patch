@@ -1,0 +1,354 @@
+diff --git a/apps/web/src/components/ChatView.tsx b/apps/web/src/components/ChatView.tsx
+index a82141aa73..2c49f63c73 100644
+--- a/apps/web/src/components/ChatView.tsx
++++ b/apps/web/src/components/ChatView.tsx
+@@ -2576,6 +2576,7 @@ export default function ChatView(props: ChatViewProps) {
+     onComposerPageScrollKeyDownStable,
+     onComposerPageScrollKeyUpStable,
+     onComposerPageScrollReleaseStable,
++    startStepScroll,
+     scrollToEnd,
+     onTimelineAnchorReadyStable,
+     onTimelineAnchorSizeChangedStable,
+@@ -3372,6 +3373,9 @@ export default function ChatView(props: ChatViewProps) {
+         !event.isComposing &&
+         event.keyCode !== 229 &&
+         turnNavigationRef.current?.step("next") === true,
++      // A held key repeats keydown; the first press already glides until the key is let go.
++      "thread.scrollDown": ({ event }) => event.repeat || startStepScroll("down", view),
++      "thread.scrollUp": ({ event }) => event.repeat || startStepScroll("up", view),
+       "chat.find": () => {
+         if (!isServerThread || serverConfig?.threadFind !== true || activeThreadKey === null)
+           return false;
+diff --git a/apps/web/src/components/chat/pageScrollController.test.ts b/apps/web/src/components/chat/pageScrollController.test.ts
+index 9a07f6efbc..5db2984835 100644
+--- a/apps/web/src/components/chat/pageScrollController.test.ts
++++ b/apps/web/src/components/chat/pageScrollController.test.ts
+@@ -1,6 +1,6 @@
+ import { describe, expect, test } from "vite-plus/test";
+ 
+-import { getTimelinePageScrollKey } from "./pageScrollController";
++import { createPageScrollController, getTimelinePageScrollKey } from "./pageScrollController";
+ 
+ describe("page scroll helpers", () => {
+   const composerPageScrollEvent = (
+@@ -65,3 +65,33 @@ describe("page scroll helpers", () => {
+     ).toBe("PageDown");
+   });
+ });
++
++describe("step scroll", () => {
++  test("moves a share of a page per press", () => {
++    const container = {
++      clientHeight: 536,
++      scrollHeight: 5000,
++      scrollTop: 1000,
++      getBoundingClientRect: () => ({ height: 536 }),
++    };
++    const controller = createPageScrollController({
++      getContainer: () => container,
++      getScrollPaddingBottomPx: () => 0,
++      distanceFactor: 0.25,
++      env: {
++        now: () => 0,
++        requestAnimationFrame: () => 0,
++        cancelAnimationFrame: () => {},
++        setTimeout: () => 0,
++        clearTimeout: () => {},
++        prefersReducedMotion: () => true,
++      },
++    });
++    // A page is the height minus the 36px alignment offset: 500px, so a quarter is 125px.
++    controller.handleKeyDown("PageDown");
++    expect(container.scrollTop).toBe(1125);
++    controller.releaseActiveKey();
++    controller.handleKeyDown("PageUp");
++    expect(container.scrollTop).toBe(1000);
++  });
++});
+diff --git a/apps/web/src/components/chat/pageScrollController.ts b/apps/web/src/components/chat/pageScrollController.ts
+index aba78990d5..a95ffb656b 100644
+--- a/apps/web/src/components/chat/pageScrollController.ts
++++ b/apps/web/src/components/chat/pageScrollController.ts
+@@ -191,11 +191,14 @@ export function createPageScrollController({
+   getScrollPaddingBottomPx,
+   onScrollStart,
+   env = getPageScrollEnv(),
++  distanceFactor = 1,
+ }: {
+   getContainer: () => PageScrollContainer | null;
+   getScrollPaddingBottomPx: () => number;
+   onScrollStart?: (key: PageScrollKey) => void;
+   env?: PageScrollEnv;
++  /** Share of a page that one press moves, also scaling the held speed. */
++  distanceFactor?: number;
+ }) {
+   const state = {
+     activeKey: null as PageScrollKey | null,
+@@ -211,7 +214,7 @@ export function createPageScrollController({
+     getPageScrollDistancePx({
+       containerHeightPx: container.getBoundingClientRect().height,
+       scrollPaddingBottomPx: getScrollPaddingBottomPx(),
+-    });
++    }) * distanceFactor;
+ 
+   const cancelDiscreteAnimation = () => {
+     state.animation?.abort();
+diff --git a/apps/web/src/components/chat/scrollKeys.browser.test.tsx b/apps/web/src/components/chat/scrollKeys.browser.test.tsx
+new file mode 100644
+index 0000000000..b052c5a2b2
+--- /dev/null
++++ b/apps/web/src/components/chat/scrollKeys.browser.test.tsx
+@@ -0,0 +1,115 @@
++import { ThreadId } from "@t3tools/contracts";
++import { compileResolvedKeybindingsConfig, DEFAULT_KEYBINDINGS } from "@t3tools/shared/keybindings";
++import { useState } from "react";
++import { page, userEvent } from "vite-plus/test/browser";
++import { expect, it } from "vite-plus/test";
++
++import { render } from "../../../test/render";
++import { useChatShortcuts, type ChatShortcutCommands } from "./useChatShortcuts";
++
++const keybindings = compileResolvedKeybindingsConfig(
++  DEFAULT_KEYBINDINGS.filter(
++    (rule) =>
++      rule.command === "thread.scrollDown" ||
++      rule.command === "thread.scrollUp" ||
++      rule.command === "preview.toggle" ||
++      rule.command === "pullRequest.copyNumber",
++  ),
++);
++
++function Harness(props: {
++  readonly main: ChatShortcutCommands;
++  readonly side: ChatShortcutCommands;
++  readonly modelPickerOpen: () => boolean;
++}) {
++  const [mainComposer, setMainComposer] = useState<HTMLDivElement | null>(null);
++  const [sideComposer, setSideComposer] = useState<HTMLDivElement | null>(null);
++  const getShortcutContext = () => ({
++    terminalFocus: false,
++    terminalOpen: false,
++    previewFocus: false,
++    previewOpen: false,
++    rightPanelOpen: true,
++    editableFocus: true,
++    composerFocus: true,
++    composerEmpty: true,
++    draftThreadRoute: false,
++    turnRunning: false,
++    modelPickerOpen: props.modelPickerOpen(),
++    usagePageOpen: false,
++    isDesktop: true,
++    isWeb: false,
++    isMac: false,
++  });
++  const shared = {
++    enabled: true,
++    keybindings,
++    scriptKeybindings: [],
++    getShortcutContext,
++    threadFindActive: false,
++    threadFindKey: null,
++    composerRef: { current: null },
++    branchToolbarRef: { current: null },
++    closeThreadFind: () => {},
++    fallback: () => undefined,
++  };
++  useChatShortcuts({
++    ...shared,
++    embedded: false,
++    composerElement: mainComposer,
++    commands: props.main,
++  });
++  useChatShortcuts({
++    ...shared,
++    embedded: true,
++    composerElement: sideComposer,
++    commands: props.side,
++  });
++
++  return (
++    <div>
++      <div ref={setMainComposer}>
++        <textarea aria-label="Main composer" />
++      </div>
++      <div data-side-chat-pane={ThreadId.make("side-1")}>
++        <div ref={setSideComposer}>
++          <textarea aria-label="Side composer" />
++        </div>
++      </div>
++    </div>
++  );
++}
++
++const recorder = (ran: string[], chat: string): ChatShortcutCommands => ({
++  "thread.scrollDown": () => void ran.push(`${chat} down`),
++  "thread.scrollUp": () => void ran.push(`${chat} up`),
++  "preview.toggle": () => void ran.push(`${chat} preview`),
++  "pullRequest.copyNumber": () => void ran.push(`${chat} copy PR`),
++});
++
++it("scrolls the chat that has focus, unless the model picker is open", async () => {
++  const ran: string[] = [];
++  let modelPickerOpen = false;
++  await render(
++    <Harness
++      main={recorder(ran, "main")}
++      side={recorder(ran, "side")}
++      modelPickerOpen={() => modelPickerOpen}
++    />,
++  );
++
++  await page.getByRole("textbox", { name: "Main composer" }).click();
++  await userEvent.keyboard("{Control>}{Shift>}j{/Shift}{/Control}");
++  await userEvent.keyboard("{Control>}{Shift>}k{/Shift}{/Control}");
++  await page.getByRole("textbox", { name: "Side composer" }).click();
++  await userEvent.keyboard("{Control>}{Shift>}j{/Shift}{/Control}");
++  await userEvent.keyboard("{Control>}{Shift>}k{/Shift}{/Control}");
++  expect(ran).toEqual(["main down", "main up", "side down", "side up"]);
++
++  // Model Picker Motions moves through the model list with these keys.
++  modelPickerOpen = true;
++  ran.length = 0;
++  await page.getByRole("textbox", { name: "Main composer" }).click();
++  await userEvent.keyboard("{Control>}{Shift>}j{/Shift}{/Control}");
++  expect(ran).not.toContain("main down");
++});
+diff --git a/apps/web/src/components/chat/useChatShortcuts.ts b/apps/web/src/components/chat/useChatShortcuts.ts
+index 09bb3b3e8c..339688deb9 100644
+--- a/apps/web/src/components/chat/useChatShortcuts.ts
++++ b/apps/web/src/components/chat/useChatShortcuts.ts
+@@ -53,6 +53,8 @@ const SIDE_CHAT_OWN_COMMANDS: ReadonlySet<KeybindingCommand> = new Set([
+   "thread.editQueuedMessage",
+   "thread.previousTurn",
+   "thread.nextTurn",
++  "thread.scrollDown",
++  "thread.scrollUp",
+ ]);
+ // The narrow right panel renders as a sheet-popup, so it must not block closing itself.
+ const OPEN_LAYER = `:is(${TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR}):not([data-slot="sheet-popup"])`;
+diff --git a/apps/web/src/components/chat/useTimelineFollow.ts b/apps/web/src/components/chat/useTimelineFollow.ts
+index 1ca58b6561..1ebf8da700 100644
+--- a/apps/web/src/components/chat/useTimelineFollow.ts
++++ b/apps/web/src/components/chat/useTimelineFollow.ts
+@@ -46,6 +46,9 @@ import type { deriveThreadActivityRun } from "@t3tools/client-runtime/state/thre
+ import type { EnvironmentThreadStatus } from "@t3tools/client-runtime/state/threads";
+ import type { TimelineEntry } from "../../session-logic";
+ 
++/** One Thread: Scroll Down/Up press moves this share of a page. */
++const STEP_SCROLL_PAGE_FRACTION = 0.2;
++
+ interface TimelineAnchor {
+   readonly threadKey: string | null;
+   readonly messageId: MessageId | null;
+@@ -427,6 +430,40 @@ export function useTimelineFollow(input: TimelineFollowInput) {
+     return true;
+   };
+   const onComposerPageScrollKeyDownStable = useStableCallback(onComposerPageScrollKeyDown);
++  // Thread: Scroll Down/Up move a fraction of a page per press and glide while held.
++  const stepScrollControllerRef = useRef<ReturnType<typeof createPageScrollController> | null>(
++    null,
++  );
++  const releaseStepScrollRef = useRef<(() => void) | null>(null);
++  const startStepScroll = (direction: "up" | "down", view: Window) => {
++    const controller = stepScrollControllerRef.current;
++    if (!controller) return false;
++    cancelBoundaryScroll();
++    releaseStepScrollRef.current?.();
++    controller.handleKeyDown(direction === "up" ? "PageUp" : "PageDown");
++    // The command only hears keydown, so letting go of the key or a modifier ends the glide.
++    const onKeyUp = (event: KeyboardEvent) => {
++      if (
++        event.code === "KeyJ" ||
++        event.code === "KeyK" ||
++        event.key === "Control" ||
++        event.key === "Shift" ||
++        event.key === "Meta"
++      )
++        release();
++    };
++    const release = () => {
++      controller.releaseActiveKey();
++      view.removeEventListener("keyup", onKeyUp, true);
++      view.removeEventListener("blur", release);
++      if (releaseStepScrollRef.current === release) releaseStepScrollRef.current = null;
++    };
++    view.addEventListener("keyup", onKeyUp, true);
++    view.addEventListener("blur", release);
++    releaseStepScrollRef.current = release;
++    return true;
++  };
++  const startStepScrollStable = useStableCallback(startStepScroll);
+   // The list does not follow footer layout, so the resting composer cannot scroll it. Growth
+   // above the composer (a new notice) would cover the last rows instead.
+   const followedInsetRef = useRef(composerTimelineInset);
+@@ -460,9 +497,20 @@ export function useTimelineFollow(input: TimelineFollowInput) {
+       onScrollStart: handlePageScrollStart,
+     });
+     pageScrollControllerRef.current = controller;
++    const stepController = createPageScrollController({
++      getContainer: () => viewport.scrollNode,
++      getScrollPaddingBottomPx: followStore.readComposerOverlayHeight,
++      onScrollStart: handlePageScrollStart,
++      distanceFactor: STEP_SCROLL_PAGE_FRACTION,
++    });
++    stepScrollControllerRef.current = stepController;
+     return () => {
+       unsubscribe();
+       controller.dispose();
++      releaseStepScrollRef.current?.();
++      stepController.dispose();
++      if (stepScrollControllerRef.current === stepController)
++        stepScrollControllerRef.current = null;
+       cancelBoundaryScroll();
+       if (pageScrollControllerRef.current === controller) pageScrollControllerRef.current = null;
+       if (viewportRef.current === viewport) viewportRef.current = null;
+@@ -635,6 +683,7 @@ export function useTimelineFollow(input: TimelineFollowInput) {
+     onComposerPageScrollKeyDownStable,
+     onComposerPageScrollKeyUpStable,
+     onComposerPageScrollReleaseStable,
++    startStepScroll: startStepScrollStable,
+     scrollToEnd: scrollToEndStable,
+     onTimelineAnchorReadyStable,
+     onTimelineAnchorSizeChangedStable,
+diff --git a/apps/web/src/components/settings/KeybindingsSettings.logic.ts b/apps/web/src/components/settings/KeybindingsSettings.logic.ts
+index 937d91b14d..b431f47aba 100644
+--- a/apps/web/src/components/settings/KeybindingsSettings.logic.ts
++++ b/apps/web/src/components/settings/KeybindingsSettings.logic.ts
+@@ -628,6 +628,8 @@ const COMMAND_LABELS: Partial<Record<KeybindingCommand, string>> = {
+   "thread.next": msg("Thread: Next"),
+   "thread.previousTurn": msg("Thread: Previous Turn"),
+   "thread.nextTurn": msg("Thread: Next Turn"),
++  "thread.scrollDown": msg("Thread: Scroll Down"),
++  "thread.scrollUp": msg("Thread: Scroll Up"),
+   "thread.toggleRead": msg("Thread: Toggle Read/Unread"),
+   "thread.settle": msg("Thread: Settle"),
+   "thread.pin": msg("Thread: Pin"),
+diff --git a/packages/contracts/src/keybindings.ts b/packages/contracts/src/keybindings.ts
+index 1b5636653f..688adbd417 100644
+--- a/packages/contracts/src/keybindings.ts
++++ b/packages/contracts/src/keybindings.ts
+@@ -42,6 +42,8 @@ const THREAD_KEYBINDING_COMMANDS = [
+   "thread.next",
+   "thread.previousTurn",
+   "thread.nextTurn",
++  "thread.scrollDown",
++  "thread.scrollUp",
+   "thread.recent.next",
+   "thread.recent.previous",
+   "thread.copyReference",
+diff --git a/packages/shared/src/keybindings.ts b/packages/shared/src/keybindings.ts
+index 093c9ea23a..f423a18cff 100644
+--- a/packages/shared/src/keybindings.ts
++++ b/packages/shared/src/keybindings.ts
+@@ -169,6 +169,9 @@ export const DEFAULT_KEYBINDINGS: ReadonlyArray<KeybindingRule> = [
+   { key: "mod+shift+s", command: "thread.settle", when: "!terminalFocus" },
+   { key: "mod+shift+p", command: "thread.pin", when: "!terminalFocus" },
+   { key: "mod+z", command: "thread.undo", when: "!terminalFocus && !editableFocus" },
++  // Listed after preview.toggle and pullRequest.copyNumber, so these win Mod+Shift+J/K.
++  { key: "mod+shift+j", command: "thread.scrollDown", when: "!terminalFocus && !modelPickerOpen" },
++  { key: "mod+shift+k", command: "thread.scrollUp", when: "!terminalFocus && !modelPickerOpen" },
+   ...THREAD_JUMP_KEYBINDING_COMMANDS.map((command, index) => ({
+     key: `mod+${index + 1}`,
+     command,
