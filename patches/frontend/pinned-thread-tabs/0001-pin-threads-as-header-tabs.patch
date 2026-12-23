@@ -1,5 +1,5 @@
 diff --git a/apps/web/src/components/Sidebar.browser.test.tsx b/apps/web/src/components/Sidebar.browser.test.tsx
-index a71e333c75..db3f81cb5c 100644
+index a71e333c..db3f81cb 100644
 --- a/apps/web/src/components/Sidebar.browser.test.tsx
 +++ b/apps/web/src/components/Sidebar.browser.test.tsx
 @@ -1,3 +1,4 @@
@@ -25,7 +25,7 @@ index a71e333c75..db3f81cb5c 100644
      const search = screen.getByRole("combobox", { name: "Search threads" });
      await userEvent.fill(search, "Threa");
 diff --git a/apps/web/src/components/Sidebar.search.browser.test.tsx b/apps/web/src/components/Sidebar.search.browser.test.tsx
-index 3bf7155a25..c7730ff67f 100644
+index 3bf7155a..c7730ff6 100644
 --- a/apps/web/src/components/Sidebar.search.browser.test.tsx
 +++ b/apps/web/src/components/Sidebar.search.browser.test.tsx
 @@ -48,6 +48,8 @@ async function openSearchApp(history: ReadonlyArray<string> = []) {
@@ -56,7 +56,7 @@ index 3bf7155a25..c7730ff67f 100644
    await expect.element(search).toHaveFocus();
    await expect.element(search).toHaveValue("");
 diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
-index 24c04174be..221188505c 100644
+index 56d1f1f8..c866097b 100644
 --- a/apps/web/src/components/Sidebar.tsx
 +++ b/apps/web/src/components/Sidebar.tsx
 @@ -207,6 +207,7 @@ import {
@@ -67,7 +67,7 @@ index 24c04174be..221188505c 100644
  import { popOutThread } from "../threadPopoutActions";
  import {
    applySidebarThreadDrop,
-@@ -277,7 +278,7 @@ import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrom
+@@ -278,7 +279,7 @@ import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrom
  import { isSidebarUtilityPage } from "./sidebar/mainAppLocation";
  import { onNavigationBlocked } from "../lib/navigationBlockers";
  import { restoreFocusOnThreadReenter } from "../lib/terminalFocus";
@@ -76,16 +76,16 @@ index 24c04174be..221188505c 100644
  import { SidebarProjectScopeMenu } from "./sidebar/SidebarProjectScopeMenu";
  import {
    composerDraftHasUserContent,
-@@ -1147,6 +1148,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
-   const threadSearchInputRef = useRef<HTMLInputElement>(null);
+@@ -1149,6 +1150,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
    const clearSearchHistoryRef = useRef<HTMLButtonElement>(null);
+   const projectScopeTriggerRef = useRef<HTMLButtonElement>(null);
    const [searchFocused, setSearchFocused] = useState(false);
 +  // The search row stays hidden until the search button opens it.
 +  const [searchRevealed, setSearchRevealed] = useState(false);
    const [threadSearchQuery, setThreadSearchQuery] = useState("");
    const recentSearches = useSearchQueryHistoryStore((state) => state.queries);
    const [searchHighlight] = useState(createSearchHighlight);
-@@ -3423,6 +3426,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -3425,6 +3428,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                    : {}),
                  branch: thread.branch ?? null,
                  isPinned,
@@ -93,7 +93,7 @@ index 24c04174be..221188505c 100644
                  isSettled,
                  isSnoozed,
                  canSnoozeNow: canSnooze(thread, { now: new Date().toISOString() }),
-@@ -3506,6 +3510,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -3508,6 +3512,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
            case "unpin":
              attemptUnpin(threadRef);
              return;
@@ -106,7 +106,7 @@ index 24c04174be..221188505c 100644
            case "turn-into-project": {
              const result = await turnThreadIntoProject(threadRef);
              if (result._tag === "Success") {
-@@ -3768,7 +3778,41 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -3770,7 +3780,42 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
    const newThreadInProjectShortcutLabel = shortcutLabelForCommand(keybindings, "chat.newLocal");
    return (
      <SidebarFolderDrop>
@@ -118,6 +118,7 @@ index 24c04174be..221188505c 100644
 +            hasProjects={projects.length > 0 || excludedIds.length > 0}
 +            projectScope={
 +              <SidebarProjectScopeMenu
++                triggerRef={projectScopeTriggerRef}
 +                environments={environments}
 +                excludedEnvironmentIds={excludedEnvironmentIds}
 +                onChangeEnvironmentFilter={changeEnvironmentFilter}
@@ -149,7 +150,7 @@ index 24c04174be..221188505c 100644
        <SidebarContent
          ref={sidebarContentRef}
          className={cn(
-@@ -3793,34 +3837,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -3795,35 +3840,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                  return;
                }
                setSearchFocused(false);
@@ -161,6 +162,7 @@ index 24c04174be..221188505c 100644
 -              hasProjects={projects.length > 0 || excludedIds.length > 0}
 -              projectScope={
 -                <SidebarProjectScopeMenu
+-                  triggerRef={projectScopeTriggerRef}
 -                  environments={environments}
 -                  excludedEnvironmentIds={excludedEnvironmentIds}
 -                  onChangeEnvironmentFilter={changeEnvironmentFilter}
@@ -188,7 +190,7 @@ index 24c04174be..221188505c 100644
                onSearchQueryChange={changeThreadSearch}
 diff --git a/apps/web/src/components/sidebar/PinnedThreadTabs.browser.test.tsx b/apps/web/src/components/sidebar/PinnedThreadTabs.browser.test.tsx
 new file mode 100644
-index 0000000000..0d88fb3c77
+index 00000000..0d88fb3c
 --- /dev/null
 +++ b/apps/web/src/components/sidebar/PinnedThreadTabs.browser.test.tsx
 @@ -0,0 +1,64 @@
@@ -258,7 +260,7 @@ index 0000000000..0d88fb3c77
 +});
 diff --git a/apps/web/src/components/sidebar/PinnedThreadTabs.tsx b/apps/web/src/components/sidebar/PinnedThreadTabs.tsx
 new file mode 100644
-index 0000000000..31d5792cf9
+index 00000000..31d5792c
 --- /dev/null
 +++ b/apps/web/src/components/sidebar/PinnedThreadTabs.tsx
 @@ -0,0 +1,251 @@
@@ -514,7 +516,7 @@ index 0000000000..31d5792cf9
 +  );
 +}
 diff --git a/apps/web/src/components/sidebar/SidebarChrome.tsx b/apps/web/src/components/sidebar/SidebarChrome.tsx
-index a98b2330dc..553e27a41f 100644
+index a98b2330..553e27a4 100644
 --- a/apps/web/src/components/sidebar/SidebarChrome.tsx
 +++ b/apps/web/src/components/sidebar/SidebarChrome.tsx
 @@ -3,6 +3,7 @@ import type { ReactNode } from "react";
@@ -608,7 +610,7 @@ index a98b2330dc..553e27a41f 100644
    );
  });
 diff --git a/apps/web/src/components/sidebar/SidebarThreadHeader.tsx b/apps/web/src/components/sidebar/SidebarThreadHeader.tsx
-index 71e24284b1..995e41f1c7 100644
+index 71e24284..995e41f1 100644
 --- a/apps/web/src/components/sidebar/SidebarThreadHeader.tsx
 +++ b/apps/web/src/components/sidebar/SidebarThreadHeader.tsx
 @@ -20,7 +20,7 @@ import {
@@ -803,7 +805,7 @@ index 71e24284b1..995e41f1c7 100644
        aria-label={gt`Search threads`}
        role="combobox"
 diff --git a/apps/web/src/components/threadActionMenu.logic.ts b/apps/web/src/components/threadActionMenu.logic.ts
-index 67aee61eab..56f7a4b56e 100644
+index 67aee61e..56f7a4b5 100644
 --- a/apps/web/src/components/threadActionMenu.logic.ts
 +++ b/apps/web/src/components/threadActionMenu.logic.ts
 @@ -12,6 +12,8 @@ export type ThreadActionMenuId =
@@ -867,7 +869,7 @@ index 67aee61eab..56f7a4b56e 100644
        ? [
            state.isSettled
 diff --git a/apps/web/src/hooks/useThreadActionMenu.ts b/apps/web/src/hooks/useThreadActionMenu.ts
-index 967430213f..a0193af4c7 100644
+index 96743021..a0193af4 100644
 --- a/apps/web/src/hooks/useThreadActionMenu.ts
 +++ b/apps/web/src/hooks/useThreadActionMenu.ts
 @@ -38,6 +38,7 @@ import { stackedThreadToast, toastManager } from "../components/ui/toast";
@@ -901,7 +903,7 @@ index 967430213f..a0193af4c7 100644
            await reportFailure(m(msg("Failed to update auto-settle")), () =>
 diff --git a/apps/web/src/pinnedThreadTabsStore.test.ts b/apps/web/src/pinnedThreadTabsStore.test.ts
 new file mode 100644
-index 0000000000..e70e71eef8
+index 00000000..e70e71ee
 --- /dev/null
 +++ b/apps/web/src/pinnedThreadTabsStore.test.ts
 @@ -0,0 +1,67 @@
@@ -974,7 +976,7 @@ index 0000000000..e70e71eef8
 +});
 diff --git a/apps/web/src/pinnedThreadTabsStore.ts b/apps/web/src/pinnedThreadTabsStore.ts
 new file mode 100644
-index 0000000000..22b80207c4
+index 00000000..22b80207
 --- /dev/null
 +++ b/apps/web/src/pinnedThreadTabsStore.ts
 @@ -0,0 +1,97 @@

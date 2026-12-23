@@ -1,6 +1,6 @@
 diff --git a/apps/web/src/components/Sidebar.tabs.browser.test.tsx b/apps/web/src/components/Sidebar.tabs.browser.test.tsx
 new file mode 100644
-index 0000000000..814f79b802
+index 00000000..814f79b8
 --- /dev/null
 +++ b/apps/web/src/components/Sidebar.tabs.browser.test.tsx
 @@ -0,0 +1,170 @@
@@ -175,7 +175,7 @@ index 0000000000..814f79b802
 +  }
 +});
 diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
-index 1c64669f9f..7c3f92803c 100644
+index e2ba847f..cc98601f 100644
 --- a/apps/web/src/components/Sidebar.tsx
 +++ b/apps/web/src/components/Sidebar.tsx
 @@ -17,7 +17,6 @@ import { requestCustomSnooze } from "./customSnoozeDialogStore";
@@ -202,7 +202,7 @@ index 1c64669f9f..7c3f92803c 100644
    pinnedThreadsByGroup,
    threadGroupPinTargets,
  } from "@t3tools/client-runtime/state/thread-groups";
-@@ -279,6 +280,7 @@ import {
+@@ -280,6 +281,7 @@ import {
    SidebarThreadGroup,
    useSidebarOutlines,
  } from "./sidebar/SidebarThreadGroup";
@@ -210,7 +210,7 @@ index 1c64669f9f..7c3f92803c 100644
  import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
  import { isSidebarUtilityPage } from "./sidebar/mainAppLocation";
  import { onNavigationBlocked } from "../lib/navigationBlockers";
-@@ -315,11 +317,7 @@ import {
+@@ -316,11 +318,7 @@ import {
    SidebarProjectFolderHeader,
    sidebarFolderRowId,
  } from "./sidebar/SidebarProjectFolderHeader";
@@ -223,7 +223,7 @@ index 1c64669f9f..7c3f92803c 100644
  
  declare module "@tanstack/react-router" {
    interface HistoryState {
-@@ -426,9 +424,7 @@ const EMPTY_DRAFT_IDS: readonly DraftId[] = [];
+@@ -427,9 +425,7 @@ const EMPTY_DRAFT_IDS: readonly DraftId[] = [];
  
  const REVEAL_ROW_CLASS_NAME =
    "flex h-9 w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 text-left text-sm text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground aria-disabled:cursor-default";
@@ -234,7 +234,7 @@ index 1c64669f9f..7c3f92803c 100644
  
  const inboxReturns = createInboxReturnTracker();
  const sortSettled = createMemoizedSettledThreadSorter<EnvironmentThreadShell>();
-@@ -577,21 +573,13 @@ function useSidebarThreads(input: {
+@@ -578,21 +574,13 @@ function useSidebarThreads(input: {
    );
    // Minute-quantized clocks would delay second-precise snooze wakes by up to a minute.
    const snoozeWakeClock = useSnoozeWakeClock(threads);
@@ -262,7 +262,7 @@ index 1c64669f9f..7c3f92803c 100644
    // Shared with the old per-project sidebar, so folders keep their open state.
    const projectExpandedById = useUiStateStore((store) => store.projectExpandedById);
    const setProjectExpanded = useUiStateStore((store) => store.setProjectExpanded);
-@@ -620,8 +608,10 @@ function useSidebarThreads(input: {
+@@ -621,8 +609,10 @@ function useSidebarThreads(input: {
      clockKey: `${snoozeWakeClock}:${inboxReturnsVersion}`,
    });
  
@@ -275,7 +275,7 @@ index 1c64669f9f..7c3f92803c 100644
    // Older settled threads load in pages; the shelf lists them only as far as they are loaded.
    const olderSettledShelf = useOlderSettledShelf({
      scopes: resolveOlderSettledScopes({
-@@ -635,11 +625,12 @@ function useSidebarThreads(input: {
+@@ -636,11 +626,12 @@ function useSidebarThreads(input: {
      workingThreads,
      snoozedThreads,
      settledThreads,
@@ -292,7 +292,7 @@ index 1c64669f9f..7c3f92803c 100644
      settledLimit: settledVisibleCount,
      isListedSettled: olderSettledShelf.isListed,
      unloadedSettledCount: olderSettledShelf.unloadedCount(partition.visibleThreads),
-@@ -683,19 +674,23 @@ function useSidebarThreads(input: {
+@@ -684,19 +675,23 @@ function useSidebarThreads(input: {
            };
          });
    const orderedThreads = [
@@ -321,7 +321,7 @@ index 1c64669f9f..7c3f92803c 100644
      [snoozedThreads, "snoozed"],
      [settledThreads, "settled"],
    ] as const) {
-@@ -711,7 +706,7 @@ function useSidebarThreads(input: {
+@@ -712,7 +707,7 @@ function useSidebarThreads(input: {
          : [
              ...pinnedThreads,
              ...activeThreads,
@@ -330,7 +330,7 @@ index 1c64669f9f..7c3f92803c 100644
              ...snoozedThreads,
              ...settledThreads,
            ],
-@@ -726,11 +721,9 @@ function useSidebarThreads(input: {
+@@ -727,11 +722,9 @@ function useSidebarThreads(input: {
          count: current.count + THREAD_LIST_SETTLED_PAGE_COUNT,
        })),
      settledShelfExpanded,
@@ -345,7 +345,7 @@ index 1c64669f9f..7c3f92803c 100644
      projectFolders,
      toggleProjectFolder: (group: SidebarProjectSnapshot) => {
        const keys = sidebarFolderExpansionKeys(group);
-@@ -828,7 +821,17 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
+@@ -829,7 +822,17 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
      serverConfigs,
      connectedEnvironmentIds: input.connectedEnvironmentIds,
    });
@@ -363,7 +363,7 @@ index 1c64669f9f..7c3f92803c 100644
      pinnedThreads:
        optimisticDrop?.section !== "pinned" || optimisticDrop.order === null
          ? partition.pinnedThreads
-@@ -1487,11 +1490,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -1489,11 +1492,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
      hiddenSettledCount,
      showMoreSettled,
      settledShelfExpanded,
@@ -377,7 +377,7 @@ index 1c64669f9f..7c3f92803c 100644
      projectFolders,
      toggleProjectFolder,
      toggleProjectFolderShowAll,
-@@ -1525,14 +1525,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -1527,14 +1527,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
        scopedProjectGroups.length > 0 || (group.pinned && !group.archived),
    });
  
@@ -397,7 +397,7 @@ index 1c64669f9f..7c3f92803c 100644
          ["settled", settledShelfExpanded ? renderedSettledThreads : []],
        ],
        routeKey: routeRowThreadKey,
-@@ -1683,7 +1684,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -1685,7 +1686,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
    );
    // Draft rows sit above the threads, so jumps and traversal reach them first.
    // Search hides them, so they drop out while it is open.
@@ -406,7 +406,7 @@ index 1c64669f9f..7c3f92803c 100644
    const draftIdByRowKey = new Map<string, DraftId>(listedDraftIds.map((id) => [`draft:${id}`, id]));
    const orderedRowKeys = [...draftIdByRowKey.keys(), ...orderedThreadKeys];
    const routeDraftRowKey = `draft:${routeDraftIdForRows}`;
-@@ -2127,6 +2128,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -2129,6 +2130,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
    // Folder rows drag out to the composer or onto another project's folder. Folders own their
    // order, so nothing sorts in the list.
    const isContextDrag =
@@ -414,7 +414,7 @@ index 1c64669f9f..7c3f92803c 100644
      projectFolders !== null ||
      dragState?.contextDrag === true ||
      dragState?.activeSection === "working";
-@@ -2530,11 +2532,18 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -2532,11 +2534,18 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
    // Subscribe to draft content only when an otherwise empty sidebar could toggle its empty state.
    const canShowEmptyState =
      showThreadList &&
@@ -436,7 +436,7 @@ index 1c64669f9f..7c3f92803c 100644
    const showEmptyState = useComposerDraftStore(
      (store) =>
        canShowEmptyState &&
-@@ -2592,25 +2601,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -2594,25 +2603,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
      ) {
        return [];
      }
@@ -468,7 +468,7 @@ index 1c64669f9f..7c3f92803c 100644
      return items;
    })();
    // Preserve the list while streamed updates leave order unchanged to retain row memoization.
-@@ -2660,17 +2659,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -2662,17 +2661,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
    const listMotionAnimate = dragState === null && sidebarListItems.length + draftIds.length > 0;
    // Cache on both fields so layout-key changes trigger the effect even when animate is unchanged.
    const listMotionPass = { layoutKey: listMotionLayoutKey, animate: listMotionAnimate };
@@ -488,10 +488,10 @@ index 1c64669f9f..7c3f92803c 100644
      const shelvesUnchanged = previousShelfLayoutKeyRef.current === shelfLayoutKey;
      previousShelfLayoutKeyRef.current = shelfLayoutKey;
      listMotionRef.current?.update(listMotionPass.animate && shelvesUnchanged);
-@@ -3897,6 +3891,35 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
-               searchHighlight={searchHighlight}
-               onClearSearch={clearThreadSearch}
-             />
+@@ -3928,6 +3922,35 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+                 </SharedTooltipTrigger>
+               </div>
+             ) : null}
 +            {/* Search covers every tab. */}
 +            {isSearchingThreads ? null : (
 +              <SidebarThreadTabs
@@ -524,7 +524,7 @@ index 1c64669f9f..7c3f92803c 100644
            </SidebarGroup>
          }
        >
-@@ -3981,7 +4004,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -4012,7 +4035,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
            {/* A scope can hide every active thread; say so even when its project still has settled ones. */}
            {showEmptyState ? (
              <div className="flex flex-col items-center gap-2 px-2 py-6 text-center text-xs text-muted-foreground/60">
@@ -535,7 +535,7 @@ index 1c64669f9f..7c3f92803c 100644
                  <>
                    <span>
                      <T>No projects yet</T>
-@@ -4032,6 +4057,18 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -4063,6 +4088,18 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                )}
              </div>
            ) : null}
@@ -554,7 +554,7 @@ index 1c64669f9f..7c3f92803c 100644
            {showThreadList ? (
              <DndContext
                sensors={dndSensors}
-@@ -4129,13 +4166,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -4160,13 +4197,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                            }
                            layout={rowLayout}
                            section={section}
@@ -569,7 +569,7 @@ index 1c64669f9f..7c3f92803c 100644
                            variantAction={
                              section === "snoozed"
                                ? "unsnooze"
-@@ -4210,23 +4241,26 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -4241,23 +4272,26 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                      };
                      const from =
                        isContextDrag || draggedOutline ? null : (dragState?.activeSection ?? null);
@@ -613,7 +613,7 @@ index 1c64669f9f..7c3f92803c 100644
                      for (const item of sidebarListItems) {
                        if (item.kind === "group") {
                          const outline = groupOutlines.get(item.key);
-@@ -4416,73 +4450,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -4447,73 +4481,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                              />,
                            );
                            break;
@@ -687,7 +687,7 @@ index 1c64669f9f..7c3f92803c 100644
                        }
                      }
                      return items;
-@@ -4492,7 +4459,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -4523,7 +4490,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                        <button
                          type="button"
                          data-sidebar-row="settled:more"
@@ -696,7 +696,7 @@ index 1c64669f9f..7c3f92803c 100644
                          onClick={() => {
                            if (olderSettledShelf.loading) return;
 diff --git a/apps/web/src/components/sidebar/SidebarThreadGroup.tsx b/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
-index 2d8e253434..cbc125ecc2 100644
+index 2d8e2534..cbc125ec 100644
 --- a/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
 +++ b/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
 @@ -383,9 +383,6 @@ export function SidebarThreadGroup(props: {
@@ -711,7 +711,7 @@ index 2d8e253434..cbc125ecc2 100644
          className={cn(
 diff --git a/apps/web/src/components/sidebar/SidebarThreadTabs.tsx b/apps/web/src/components/sidebar/SidebarThreadTabs.tsx
 new file mode 100644
-index 0000000000..51a1bd7a5b
+index 00000000..51a1bd7a
 --- /dev/null
 +++ b/apps/web/src/components/sidebar/SidebarThreadTabs.tsx
 @@ -0,0 +1,210 @@
