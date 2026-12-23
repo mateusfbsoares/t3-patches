@@ -45,6 +45,7 @@ Unofficial patches for the T3 Code desktop app. This project is independent of T
 | [Thread Placeholders](patches/frontend/thread-placeholders) | Hide threads titled only `pin` or `📌` and exclude them from sidebar counts while keeping their group headings. |
 | [Thread Snippet](patches/frontend/thread-snippet) | Replace each thread title with a live generated title and show its description below, or fall back to T3 Code's title and the latest message without the [service that writes them](services/thread-summaries). Hovers also say how long a thread has been working, snoozed or settled. |
 | [Thread Snooze Hover](patches/frontend/thread-snooze-hover) | Hover a snoozed thread's remaining time in the sidebar or tab hover preview to open a right-side picker and change its snooze duration in one click. |
+| [Usage Limit Failover](patches/frontend/usage-limit-failover) | When a thread stops at a usage limit, it continues on your Default Model if that one still has limit left, except in threads you locked. Requires Response Usage. |
 | [Visible Thread Model](patches/frontend/visible-thread-model) | Show each thread's provider icon and model name in sidebar thread cards and in the Sidebar Tabs hover previews (current or last used). |
 | [Working Time Without Idle](patches/frontend/working-time-without-idle) | Working and Waiting times in the sidebar count only time the computer was awake, with sleep and closed-app time shown beside them as idle. |
 

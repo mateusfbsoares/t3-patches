@@ -1,0 +1,328 @@
+diff --git a/apps/web/src/components/LimitFailoverCoordinator.tsx b/apps/web/src/components/LimitFailoverCoordinator.tsx
+new file mode 100644
+index 0000000000..2d2d9848bc
+--- /dev/null
++++ b/apps/web/src/components/LimitFailoverCoordinator.tsx
+@@ -0,0 +1,135 @@
++import { scopeThreadRef } from "@t3tools/client-runtime/environment";
++import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
++import { PROVIDER_DISPLAY_NAMES } from "@t3tools/contracts";
++import { useGT } from "gt-react";
++import { useEffect, useEffectEvent } from "react";
++
++import { newMessageId } from "~/lib/utils";
++import { appAtomRegistry } from "../rpc/atomRegistry";
++import { useQuietThreadShells } from "../state/entities";
++import { serverEnvironment } from "../state/server";
++import { threadEnvironment } from "../state/threads";
++import { useOrchestrationCommand } from "../state/use-orchestration-command";
++import { limitFailoverSelection, rememberHandled } from "./chat/limitFailover.logic";
++import { readProviderLocks } from "./chat/providerLocks";
++import { stackedThreadToast, toastManager } from "./ui/toast";
++
++const STORAGE_KEY = "t3code:limit-failover:v1";
++const WINDOW_LOCK = "t3code:limit-failover";
++const RECHECK_MS = 60_000;
++
++function readHandled(): string[] {
++  try {
++    const parsed: unknown = JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? "[]");
++    return Array.isArray(parsed) ? parsed.filter((id) => typeof id === "string") : [];
++  } catch {
++    return [];
++  }
++}
++
++function markHandled(runId: string) {
++  try {
++    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(rememberHandled(readHandled(), runId)));
++  } catch {
++    // Storage is blocked: the run id stays in memory below for this session.
++  }
++}
++
++const handledThisSession = new Set<string>();
++
++/**
++ * When a thread's run stops at a usage limit and the Default Model is another model with limit
++ * left, continues that run on the Default Model, unless the thread is locked to its provider.
++ */
++export function LimitFailoverCoordinator() {
++  const gt = useGT();
++  const threads = useQuietThreadShells();
++  const startTurn = useOrchestrationCommand(threadEnvironment.startTurn, { reportFailure: false });
++
++  const continueThread = async (thread: EnvironmentThreadShell) => {
++    const run = thread.latestRun;
++    if (run === null) return;
++    const handled = new Set([...readHandled(), ...handledThisSession]);
++    const selection = limitFailoverSelection({
++      thread,
++      locked: readProviderLocks()[thread.id] !== undefined,
++      settings: appAtomRegistry.get(serverEnvironment.settingsValueAtom(thread.environmentId)),
++      providers:
++        appAtomRegistry.get(serverEnvironment.providersValueAtom(thread.environmentId)) ?? [],
++      handled,
++      now: Date.now(),
++    });
++    if (selection === null) return;
++    // Every window runs this; only the first to claim a run continues it.
++    handledThisSession.add(run.runId);
++    markHandled(run.runId);
++    const result = await startTurn({
++      environmentId: thread.environmentId,
++      input: {
++        threadId: thread.id,
++        manualContinuationOfRunId: run.runId,
++        modelSelection: selection,
++        message: { messageId: newMessageId(), role: "user", text: "", attachments: [] },
++        runtimeMode: thread.runtimeMode,
++        interactionMode: thread.interactionMode,
++        dispatchMode: "start",
++      },
++    });
++    const providers =
++      appAtomRegistry.get(serverEnvironment.providersValueAtom(thread.environmentId)) ?? [];
++    const target = providers.find((entry) => entry.instanceId === selection.instanceId);
++    const name = target?.models.find((model) => model.slug === selection.model)?.name;
++    const model = name ?? selection.model;
++    const stoppedOn = providers.find(
++      (entry) => entry.instanceId === thread.modelSelection.instanceId,
++    );
++    const provider =
++      (stoppedOn && PROVIDER_DISPLAY_NAMES[stoppedOn.driver]) ?? thread.modelSelection.instanceId;
++    toastManager.add(
++      stackedThreadToast({
++        type: result._tag === "Success" ? "success" : "warning",
++        title:
++          result._tag === "Success"
++            ? gt`Continued on ${{ model }}`
++            : gt`Could not continue on ${{ model }}`,
++        description: gt`${{ title: thread.title }} stopped at the ${{ provider }} usage limit.`,
++        data: {
++          threadRef: scopeThreadRef(thread.environmentId, thread.id),
++          hideCopyButton: true,
++          placement: "chat-header",
++        },
++      }),
++    );
++  };
++
++  const check = useEffectEvent((shells: ReadonlyArray<EnvironmentThreadShell>) => {
++    const stopped = shells.filter(
++      (thread) =>
++        thread.runtime?.status === "failed" &&
++        thread.runtime.lastErrorClass === "usage_limit" &&
++        thread.latestRun !== null &&
++        !handledThisSession.has(thread.latestRun.runId),
++    );
++    if (stopped.length === 0) return;
++    const run = async () => {
++      for (const thread of stopped) await continueThread(thread);
++    };
++    if (!("locks" in navigator)) {
++      void run();
++      return;
++    }
++    void navigator.locks.request(WINDOW_LOCK, { ifAvailable: true }, async (lock) => {
++      if (lock !== null) await run();
++    });
++  });
++  const recheck = useEffectEvent(() => check(threads));
++  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a run stopping at a limit starts a continuation on the server
++  useEffect(() => check(threads), [threads]);
++  // Settings and limits can arrive after the stop, so look again now and then.
++  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a timer re-reads limits outside React
++  useEffect(() => {
++    const timer = setInterval(() => recheck(), RECHECK_MS);
++    return () => clearInterval(timer);
++  }, []);
++  return null;
++}
+diff --git a/apps/web/src/components/chat/limitFailover.logic.test.ts b/apps/web/src/components/chat/limitFailover.logic.test.ts
+new file mode 100644
+index 0000000000..b54db1249b
+--- /dev/null
++++ b/apps/web/src/components/chat/limitFailover.logic.test.ts
+@@ -0,0 +1,91 @@
++import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
++import {
++  ProviderInstanceId,
++  RunId,
++  type ServerProvider,
++  type ServerSettings,
++} from "@t3tools/contracts";
++import { describe, expect, it } from "vite-plus/test";
++
++import { limitFailoverSelection, rememberHandled } from "./limitFailover.logic";
++
++const now = Date.parse("2026-12-23T23:40:00.000Z");
++const codex = ProviderInstanceId.make("codex");
++const claude = ProviderInstanceId.make("claudeAgent");
++const defaultSelection = { instanceId: claude, model: "claude-opus-5-5" };
++
++const stopped = (fields: Partial<EnvironmentThreadShell> = {}) =>
++  ({
++    runtime: { status: "failed", lastErrorClass: "usage_limit" },
++    latestRun: { runId: RunId.make("run-1"), status: "failed" },
++    modelSelection: { instanceId: codex, model: "gpt-6.2-sol" },
++    archivedAt: null,
++    settledOverride: null,
++    projectId: null,
++    ...fields,
++  }) as EnvironmentThreadShell;
++
++const provider = (usedPercent: number) =>
++  ({
++    instanceId: claude,
++    driver: "claudeAgent",
++    enabled: true,
++    installed: true,
++    status: "ready",
++    availability: "available",
++    auth: { status: "authenticated" },
++    models: [],
++    usageLimits: {
++      windows: [{ id: "five_hour", usedPercent, resetsAt: "2026-12-24T02:40:00.000Z" }],
++    },
++  }) as unknown as ServerProvider;
++
++const pick = (overrides: Partial<Parameters<typeof limitFailoverSelection>[0]> = {}) =>
++  limitFailoverSelection({
++    thread: stopped(),
++    locked: false,
++    settings: {
++      defaultModelSelection: defaultSelection,
++      providerInstances: {},
++    } as unknown as ServerSettings,
++    providers: [provider(83)],
++    handled: new Set(),
++    now,
++    ...overrides,
++  });
++
++describe("limitFailoverSelection", () => {
++  it("continues a usage-limit stop on a default that has limit left", () => {
++    expect(pick()).toEqual(defaultSelection);
++  });
++
++  it("leaves locked, handled, settled and other failures alone", () => {
++    expect(pick({ locked: true })).toBeNull();
++    expect(pick({ handled: new Set(["run-1"]) })).toBeNull();
++    expect(pick({ thread: stopped({ settledOverride: "settled" }) })).toBeNull();
++    expect(
++      pick({
++        thread: stopped({
++          runtime: { status: "failed", lastErrorClass: "provider_error" },
++        } as Partial<EnvironmentThreadShell>),
++      }),
++    ).toBeNull();
++  });
++
++  it("does nothing when the default is the stopped model or is out of limit too", () => {
++    expect(pick({ thread: stopped({ modelSelection: defaultSelection }) })).toBeNull();
++    expect(pick({ providers: [provider(100)] })).toBeNull();
++  });
++});
++
++describe("rememberHandled", () => {
++  it("keeps the newest runs once, newest last", () => {
++    expect(rememberHandled(["a", "b"], "a")).toEqual(["b", "a"]);
++    expect(
++      rememberHandled(
++        Array.from({ length: 200 }, (_, i) => `${i}`),
++        "new",
++      ),
++    ).toHaveLength(200);
++  });
++});
+diff --git a/apps/web/src/components/chat/limitFailover.logic.ts b/apps/web/src/components/chat/limitFailover.logic.ts
+new file mode 100644
+index 0000000000..7aa5781772
+--- /dev/null
++++ b/apps/web/src/components/chat/limitFailover.logic.ts
+@@ -0,0 +1,64 @@
++import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
++import {
++  isProviderAvailable,
++  resolveProjectProviderInstanceEnabled,
++  type ModelSelection,
++  type ServerProvider,
++  type ServerSettings,
++} from "@t3tools/contracts";
++import { exhaustedUsageWindow } from "@t3tools/shared/usageLimits";
++
++/** Usage-limit stops already continued elsewhere, newest last, so a reload never repeats one. */
++const HANDLED_LIMIT = 200;
++
++/**
++ * The default model to continue a thread on after its run stopped at a usage limit, or null.
++ * Locked threads, settled or archived threads, and defaults that are the same model, unavailable
++ * or also out of limit are left alone.
++ */
++export function limitFailoverSelection(input: {
++  readonly thread: Pick<
++    EnvironmentThreadShell,
++    "runtime" | "latestRun" | "modelSelection" | "archivedAt" | "settledOverride" | "projectId"
++  >;
++  readonly locked: boolean;
++  readonly settings: ServerSettings | null | undefined;
++  readonly providers: ReadonlyArray<ServerProvider>;
++  readonly handled: ReadonlySet<string>;
++  readonly now: number;
++}): ModelSelection | null {
++  const { thread, settings, providers, now } = input;
++  const run = thread.latestRun;
++  if (
++    input.locked ||
++    run === null ||
++    input.handled.has(run.runId) ||
++    run.status !== "failed" ||
++    thread.runtime?.status !== "failed" ||
++    thread.runtime.lastErrorClass !== "usage_limit" ||
++    thread.archivedAt !== null ||
++    thread.settledOverride === "settled"
++  )
++    return null;
++  const target = settings?.defaultModelSelection ?? null;
++  if (target === null) return null;
++  const current = thread.modelSelection;
++  if (current.instanceId === target.instanceId && current.model === target.model) return null;
++  const provider = providers.find((entry) => entry.instanceId === target.instanceId);
++  if (
++    provider === undefined ||
++    !provider.enabled ||
++    !provider.installed ||
++    provider.auth.status === "unauthenticated" ||
++    !isProviderAvailable(provider) ||
++    exhaustedUsageWindow(provider, now, target.model) !== undefined ||
++    (settings &&
++      !resolveProjectProviderInstanceEnabled(settings, thread.projectId, provider.instanceId))
++  )
++    return null;
++  return target;
++}
++
++export function rememberHandled(handled: ReadonlyArray<string>, runId: string): string[] {
++  return [...handled.filter((id) => id !== runId), runId].slice(-HANDLED_LIMIT);
++}
+diff --git a/apps/web/src/routes/__root.tsx b/apps/web/src/routes/__root.tsx
+index 0b85f70085..2c12d895b0 100644
+--- a/apps/web/src/routes/__root.tsx
++++ b/apps/web/src/routes/__root.tsx
+@@ -37,6 +37,7 @@ import { SshPasswordPromptDialog } from "../components/desktop/SshPasswordPrompt
+ import { SnapShotCoordinator } from "../components/desktop/SnapShotCoordinator";
+ import { DesktopAppActivationCoordinator } from "../components/desktop/DesktopAppActivationCoordinator";
+ import { DesktopWebLinkCoordinator } from "../components/desktop/DesktopWebLinkCoordinator";
++import { LimitFailoverCoordinator } from "../components/LimitFailoverCoordinator";
+ import { RunUsageCoordinator } from "../components/RunUsageCoordinator";
+ import { RunningThreadKeepAlive } from "../components/desktop/RunningThreadKeepAlive";
+ import { ReopenClosedViewShortcut } from "../components/ReopenClosedViewShortcut";
+@@ -211,6 +212,7 @@ function RootRouteBranch() {
+       ) : null}
+       {isElectron ? <RunningThreadKeepAlive /> : null}
+       <RunUsageCoordinator />
++      <LimitFailoverCoordinator />
+       <RelayClientInstallDialog />
+       <ConnectOnboardingDialog />
+       <SshPasswordPromptDialog />
