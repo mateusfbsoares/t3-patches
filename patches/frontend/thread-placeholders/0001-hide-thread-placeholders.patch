@@ -1,5 +1,5 @@
 diff --git a/apps/web/src/components/CommandPalette.logic.ts b/apps/web/src/components/CommandPalette.logic.ts
-index 4a11974..57eff7a 100644
+index 4a11974d..57eff7ac 100644
 --- a/apps/web/src/components/CommandPalette.logic.ts
 +++ b/apps/web/src/components/CommandPalette.logic.ts
 @@ -1,3 +1,4 @@
@@ -17,7 +17,7 @@ index 4a11974..57eff7a 100644
    return visibleThreads.map((thread) => {
      const project = input.projectByKey.get(`${thread.environmentId}:${thread.projectId}`);
 diff --git a/apps/web/src/components/CommandPalette.tsx b/apps/web/src/components/CommandPalette.tsx
-index b6b8b61..35db5e1 100644
+index b6b8b617..35db5e10 100644
 --- a/apps/web/src/components/CommandPalette.tsx
 +++ b/apps/web/src/components/CommandPalette.tsx
 @@ -1,3 +1,4 @@
@@ -47,10 +47,10 @@ index b6b8b61..35db5e1 100644
          existing.id,
          clientSettings.sidebarThreadSortOrder,
 diff --git a/apps/web/src/components/Sidebar.browser.test.tsx b/apps/web/src/components/Sidebar.browser.test.tsx
-index 919f720..8864967 100644
+index a696de9c..fe0c104a 100644
 --- a/apps/web/src/components/Sidebar.browser.test.tsx
 +++ b/apps/web/src/components/Sidebar.browser.test.tsx
-@@ -1649,6 +1649,47 @@ describe("sidebar thread group collapse", () => {
+@@ -1644,6 +1644,47 @@ describe("sidebar thread group collapse", () => {
  });
  
  describe("sidebar thread group rows", () => {
@@ -99,7 +99,7 @@ index 919f720..8864967 100644
    it("hides the project icon on a grouped row when the layout hides it", async () => {
      const previousSettings = getClientSettings();
 diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
-index 0930d00..51788c4 100644
+index b439ee11..6a533282 100644
 --- a/apps/web/src/components/Sidebar.tsx
 +++ b/apps/web/src/components/Sidebar.tsx
 @@ -1,3 +1,4 @@
@@ -209,33 +209,18 @@ index 0930d00..51788c4 100644
                    },
                    working: { count: workingThreads.length, threads: workingThreads },
                    snoozed: { count: snoozedThreads.length, threads: snoozedThreads },
-@@ -4354,13 +4371,16 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
-                         const outline = groupOutlines.get(item.key);
-                         if (!outline) continue;
-                         const pinTargets = groupPinTargets(outline);
-+                        const visibleMembers = outline.members.filter(isVisibleThread);
-                         items.push(
-                           <SidebarThreadGroup
-                             key={outline.id}
-                             outline={outline}
-                             tint={groupTintEnabled ? groupIconColor(outline.group.icon) : undefined}
-                             canEdit={canOperateThreads(outline.members)}
--                            canSettle={canOperateThreads(outline.members, true)}
-+                            canSettle={
-+                              visibleMembers.length > 0 && canOperateThreads(visibleMembers, true)
-+                            }
-                             canPin={
-                               pinTargets.length > 0 &&
-                               pinTargets.every((member) =>
-@@ -4375,20 +4395,20 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -4365,20 +4382,24 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                optimisticDrop === null
                              }
                              timestampFormat={timestampFormat}
 -                            onSnooze={(choice) => void snoozeThreads(outline.members, choice)}
-+                            onSnooze={(choice) => void snoozeThreads(visibleMembers, choice)}
++                            onSnooze={(choice) =>
++                              void snoozeThreads(outline.members.filter(isVisibleThread), choice)
++                            }
                              onWake={() => {
 -                              if (!checkThreadOperations(outline.members, true, messages)) return;
 -                              for (const member of outline.members)
++                              const visibleMembers = outline.members.filter(isVisibleThread);
 +                              if (!checkThreadOperations(visibleMembers, true, messages)) return;
 +                              for (const member of visibleMembers)
                                  attemptUnsnooze(scopeThreadRef(member.environmentId, member.id));
@@ -243,6 +228,7 @@ index 0930d00..51788c4 100644
                              onToggle={() => toggleGroup(outline.section, outline.group.id)}
                              onSettle={() => {
 -                              if (!checkThreadOperations(outline.members, true, messages)) return;
++                              const visibleMembers = outline.members.filter(isVisibleThread);
 +                              if (!checkThreadOperations(visibleMembers, true, messages)) return;
                                if (outline.section === "settled") {
 -                                for (const member of outline.members)
@@ -255,7 +241,7 @@ index 0930d00..51788c4 100644
                              }}
                              newThreadDestinations={() =>
 diff --git a/apps/web/src/components/ThreadLinkPicker.tsx b/apps/web/src/components/ThreadLinkPicker.tsx
-index f44670f..c4afe26 100644
+index f44670f9..c4afe26d 100644
 --- a/apps/web/src/components/ThreadLinkPicker.tsx
 +++ b/apps/web/src/components/ThreadLinkPicker.tsx
 @@ -1,3 +1,4 @@
@@ -273,7 +259,7 @@ index f44670f..c4afe26 100644
        .filter((thread) => thread.environmentId === environmentId)
        .toSorted((left, right) => right.updatedAt.localeCompare(left.updatedAt));
 diff --git a/apps/web/src/components/chat/useComposerMenuItems.ts b/apps/web/src/components/chat/useComposerMenuItems.ts
-index 844ab7e..fc16e20 100644
+index 844ab7e7..fc16e208 100644
 --- a/apps/web/src/components/chat/useComposerMenuItems.ts
 +++ b/apps/web/src/components/chat/useComposerMenuItems.ts
 @@ -36,6 +36,7 @@ import {
@@ -294,7 +280,7 @@ index 844ab7e..fc16e20 100644
              linkedEnvironments,
              excludeThreadId: activeThreadId,
 diff --git a/apps/web/src/components/recentThreads/RecentThreadSwitcher.tsx b/apps/web/src/components/recentThreads/RecentThreadSwitcher.tsx
-index 9052d20..fd281f1 100644
+index 9052d20c..fd281f17 100644
 --- a/apps/web/src/components/recentThreads/RecentThreadSwitcher.tsx
 +++ b/apps/web/src/components/recentThreads/RecentThreadSwitcher.tsx
 @@ -1,3 +1,4 @@
@@ -312,7 +298,7 @@ index 9052d20..fd281f1 100644
      return new Set(
        active
 diff --git a/apps/web/src/components/settings/ArchivedThreadsPanel.tsx b/apps/web/src/components/settings/ArchivedThreadsPanel.tsx
-index 3f7b505..0f4faa3 100644
+index 3f7b5051..0f4faa3c 100644
 --- a/apps/web/src/components/settings/ArchivedThreadsPanel.tsx
 +++ b/apps/web/src/components/settings/ArchivedThreadsPanel.tsx
 @@ -1,3 +1,4 @@
@@ -329,7 +315,7 @@ index 3f7b505..0f4faa3 100644
          if (!project) return [];
          return [
 diff --git a/apps/web/src/components/sidebar/SidebarThreadGroup.tsx b/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
-index cbc125e..1e6da95 100644
+index cbc125ec..88e89b22 100644
 --- a/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
 +++ b/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
 @@ -1,3 +1,4 @@
@@ -337,15 +323,17 @@ index cbc125e..1e6da95 100644
  import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
  import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
  import {
-@@ -265,6 +266,7 @@ export function SidebarThreadGroup(props: {
+@@ -265,6 +266,9 @@ export function SidebarThreadGroup(props: {
  }) {
    const gt = useGT();
    const { group, active, collapsed, members, id, section } = props.outline;
 +  const visibleMembers = members.filter(isVisibleThread);
++  // A group holding only placeholders has nothing to settle or snooze.
++  const canSettle = props.canSettle && visibleMembers.length > 0;
    const settled = section === "settled";
    const snoozed = section === "snoozed";
    const m = useMessages();
-@@ -282,7 +284,7 @@ export function SidebarThreadGroup(props: {
+@@ -282,7 +286,7 @@ export function SidebarThreadGroup(props: {
    const snoozeGateNow = new Date(snoozeGateNowMs).toISOString();
    let snoozeGateEdgeAt: number | null = null;
    if (menuOpen && !snoozed) {
@@ -354,7 +342,7 @@ index cbc125e..1e6da95 100644
        const messageAt = Date.parse(member.latestUserMessageAt ?? "");
        if (Number.isNaN(messageAt)) continue;
        if (!hasQueuedTurnStart(member, { now: member.latestUserMessageAt ?? "" })) continue;
-@@ -314,12 +316,12 @@ export function SidebarThreadGroup(props: {
+@@ -314,12 +318,12 @@ export function SidebarThreadGroup(props: {
      collapsed ? state.threadLastVisitedAtById : null,
    );
    const headingStatus = localLastVisitedAtById
@@ -369,7 +357,7 @@ index cbc125e..1e6da95 100644
    const pullRequestLabel = `${pullRequestCount}${props.outline.partial ? "+" : ""}`;
    const { listeners, node, setNodeRef, transform, transition, isDragging } = useSortable({
      id,
-@@ -445,7 +447,7 @@ export function SidebarThreadGroup(props: {
+@@ -445,7 +449,7 @@ export function SidebarThreadGroup(props: {
              </>
            ) : (
              <>
@@ -378,18 +366,33 @@ index cbc125e..1e6da95 100644
                {props.outline.partial ? "+" : null}
              </>
            )}
-@@ -543,7 +545,7 @@ export function SidebarThreadGroup(props: {
+@@ -530,12 +534,12 @@ export function SidebarThreadGroup(props: {
+               {section === "pinned" ? <T>Unpin group</T> : <T>Pin group</T>}
+             </MenuItem>
+           ) : null}
+-          <MenuItem disabled={!props.canSettle} onClick={props.onSettle}>
++          <MenuItem disabled={!canSettle} onClick={props.onSettle}>
+             {settled ? <Undo2Icon /> : <CircleCheckIcon />}
+             {settled ? <T>Reopen group</T> : <T>Settle group</T>}
+           </MenuItem>
+           {snoozed ? (
+-            <MenuItem disabled={!props.canSettle} onClick={props.onWake}>
++            <MenuItem disabled={!canSettle} onClick={props.onWake}>
+               <AlarmClockOffIcon />
+               <T>Wake group</T>
+             </MenuItem>
+@@ -543,7 +547,7 @@ export function SidebarThreadGroup(props: {
              <MenuSub>
                <MenuSubTrigger
                  disabled={
 -                  !props.canSettle || !members.every((t) => canSnooze(t, { now: snoozeGateNow }))
-+                  !props.canSettle || !visibleMembers.every((t) => canSnooze(t, { now: snoozeGateNow }))
++                  !canSettle || !visibleMembers.every((t) => canSnooze(t, { now: snoozeGateNow }))
                  }
                >
                  <ClockIcon />
 diff --git a/apps/web/src/lib/threadPlaceholders.ts b/apps/web/src/lib/threadPlaceholders.ts
 new file mode 100644
-index 0000000..567258d
+index 00000000..567258d2
 --- /dev/null
 +++ b/apps/web/src/lib/threadPlaceholders.ts
 @@ -0,0 +1,5 @@
