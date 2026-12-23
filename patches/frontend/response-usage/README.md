@@ -3,19 +3,19 @@
 Shows what each plan has left right now under the newest response, in a new chat, and in the sidebar above the thread list. Click a provider there to move every active thread to it.
 
 ```text
-  Codex        100%                88% 4d 2h     2🎟 (9d 4h)
-> Claude       64% (-12%) 3h 12m   95% 5d 6h     🎟 (2d 16h)
-  Antigravity  98% 41m             100% 6d 1h
+  Codex        100%                  88% 4d 2h ↘     2🎟 (9d 4h)
+> Claude       64% (-12%) 3h 12m ↗   95% 5d 6h ◔     🎟 (2d 16h)
+  Antigravity  98% 41m ↘             100% 6d 1h ↘
 ```
 
-Each provider has its logo and color. The arrow and bold text mark the one that answered. The first column is the session limit and the second the weekly limit: how much is left, then the time until it resets by itself. What this turn took off follows in red parentheses when it is 10% or more. Smaller amounts are only in the hover. `–` marks a session limit with nothing to show. Older responses show only what their own turn used, and nothing if that was under 10%. On the newest response, the ticket means an unused limit reset, with the time until it expires in parentheses. With several, their number comes first and the time is for the earliest. Hover the rows for exact token counts, cache reads and writes, reasoning tokens and subagent work.
+Each provider has its logo and color. The arrow and bold text mark the one that answered. The first column is the session limit and the second the weekly limit: how much is left, then the time until it resets by itself. After the time comes the Usage page's pace icon: rising means ahead of pace (spending faster than the window elapses), the gauge means on pace, and falling means under pace (headroom left). Hover it for the wording. It is the same calculation as the Usage page, within 5 points of even, and it is missing when the provider does not say how long the window is. What this turn took off follows in red parentheses when it is 10% or more. Smaller amounts are only in the hover. `–` marks a session limit with nothing to show. Older responses show only what their own turn used, and nothing if that was under 10%. On the newest response, the ticket means an unused limit reset, with the time until it expires in parentheses. With several, their number comes first and the time is for the earliest. Hover the rows for exact token counts, cache reads and writes, reasoning tokens and subagent work.
 
 A new chat shows the same rows between the headline and the message box, before anything is sent. There the arrow and bold text mark the provider selected in the model picker, with its reasoning level beside the logo, and follow the picker as you change it:
 
 ```text
-  Codex        71% 3h 20m    82% 4d 8h
-> Claude High  64% 3h 34m    86% 3d 11h    🎟 (2d 14h)
-  Antigravity  100% 4h 58m   97% 6d 16h
+  Codex        71% 3h 20m ◔    82% 4d 8h ↘
+> Claude High  64% 3h 34m ↗    86% 3d 11h ↘    🎟 (2d 14h)
+  Antigravity  100% 4h 58m ↘   97% 6d 16h ↘
 ```
 
 A model without reasoning levels shows none, and a very short window hides the rows.

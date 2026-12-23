@@ -23,7 +23,7 @@ Unofficial patches for the T3 Code desktop app. This project is independent of T
 | [Quote File Previews](patches/frontend/quote-file-previews) | Quote selected text from rendered sidebar previews, including page numbers for PDFs. |
 | [Read Aloud Language Voices](patches/frontend/read-aloud-language-voices) | Replies are read with the Kokoro voice for their language: pf_dora for Portuguese, af_heart for English. |
 | [Read From Here Shortcut](patches/frontend/read-from-here-shortcut) | Press Ctrl+Shift+R to read a reply aloud from the selection, or from the word closest to the mouse. Esc stops, and F5 reloads the app instead. |
-| [Response Usage](patches/frontend/response-usage) | Show what Codex, Claude and Antigravity have left right now and when it resets, also before starting a chat, and which responses used a lot. Click a provider to move every active thread to it, except the ones you locked. |
+| [Response Usage](patches/frontend/response-usage) | Show what Codex, Claude and Antigravity have left right now, when it resets and whether you are on pace, also before starting a chat, and which responses used a lot. Click a provider to move every active thread to it, except the ones you locked. |
 | [Restore Thread Windows](patches/frontend/restore-thread-windows) | Threads you had open in their own windows open again, maximized or at the same size, when the app restarts. |
 | [Scroll Keys](patches/frontend/scroll-keys) | Scroll the focused chat, main or side, with Alt+Shift+J and Alt+Shift+K instead of the touchpad or mouse wheel. |
 | [Selection Actions in Header](patches/frontend/selection-actions-in-header) | Selecting text no longer opens a toolbar over it. Cite, Ask in side chat and Read from here appear beside the thread title. |
