@@ -1,5 +1,5 @@
 diff --git a/apps/web/src/components/chat/RunUsageGrid.tsx b/apps/web/src/components/chat/RunUsageGrid.tsx
-index d91439cdb0..2871753c6c 100644
+index d91439cdb0..80f570a758 100644
 --- a/apps/web/src/components/chat/RunUsageGrid.tsx
 +++ b/apps/web/src/components/chat/RunUsageGrid.tsx
 @@ -1,17 +1,22 @@
@@ -43,7 +43,7 @@ index d91439cdb0..2871753c6c 100644
    const gt = useGT();
    if (left === null) return <span className="text-destructive">{change}</span>;
    return (
-@@ -246,10 +253,43 @@ function Limit({ change, left, resetsIn, stale }: LimitCell) {
+@@ -246,10 +253,50 @@ function Limit({ change, left, resetsIn, stale }: LimitCell) {
            {resetsIn}
          </span>
        )}
@@ -56,6 +56,13 @@ index d91439cdb0..2871753c6c 100644
 +  ahead: TrendingUpIcon,
 +  on: GaugeIcon,
 +  under: TrendingDownIcon,
++};
++
++/** Pastel tones: red when spending runs ahead, green on pace, yellow with headroom left. */
++const PACE_COLOR: Record<LimitPace, string> = {
++  ahead: "text-red-400 dark:text-red-300",
++  on: "text-emerald-500 dark:text-emerald-300",
++  under: "text-yellow-500 dark:text-yellow-200",
 +};
 +
 +/** The Usage page's pace icons and wording, sized to the rows. */
@@ -74,7 +81,7 @@ index d91439cdb0..2871753c6c 100644
 +          role="img"
 +          aria-label={label}
 +          data-run-usage-pace={pace}
-+          className="ml-1 inline-flex align-[-2px] text-muted-foreground"
++          className={cn("ml-1 inline-flex align-[-2px]", PACE_COLOR[pace])}
 +        />
 +      }
 +      label={label}
