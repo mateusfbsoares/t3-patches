@@ -4,7 +4,7 @@ A dictation no longer disappears when T3 Code closes, reloads, crashes or loses 
 
 **Settings → Voice → Continue unfinished dictations automatically** switches between the two ways, and is on by default:
 
-- **On:** within 10 minutes of the interruption, T3 Code opens the thread or draft you were dictating into, transcribes what was saved and turns the microphone back on. Nothing is sent.
+- **On:** within 10 minutes of the interruption, T3 Code opens the thread or draft you were dictating into, transcribes what was saved and turns the microphone back on. Nothing is sent. If you then send (for example with Ctrl+Enter) without saying anything more, it shows **No speech heard** and still sends the recovered draft immediately.
 - **Off:** it always asks first.
 
 When it asks, a small tab above the composer, like the one for stashed prompts, says which thread the dictation is from, how long it is and when you recorded it. Nothing is transcribed until you choose:
