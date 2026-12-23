@@ -1,14 +1,15 @@
 diff --git a/apps/web/src/components/chat/ModelPickerContent.tsx b/apps/web/src/components/chat/ModelPickerContent.tsx
-index 47709ea80a..90327435fc 100644
+index 47709ea80a..3b2466dd24 100644
 --- a/apps/web/src/components/chat/ModelPickerContent.tsx
 +++ b/apps/web/src/components/chat/ModelPickerContent.tsx
-@@ -333,6 +333,15 @@ function ModelPickerList({
+@@ -333,6 +333,16 @@ function ModelPickerList({
    );
  }
  
-+// Ctrl+J and Ctrl+K move through the model list, by key position so any layout works.
++// Ctrl+Shift+J and Ctrl+Shift+K move through the shown model list, by key position so any
++// layout works.
 +function modelPickerMotionKey(event: KeyboardEvent): "ArrowDown" | "ArrowUp" | null {
-+  if (!event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return null;
++  if (!event.ctrlKey || !event.shiftKey || event.metaKey || event.altKey) return null;
 +  if (event.isComposing || event.keyCode === 229) return null;
 +  if (event.code === "KeyJ") return "ArrowDown";
 +  if (event.code === "KeyK") return "ArrowUp";
@@ -18,7 +19,7 @@ index 47709ea80a..90327435fc 100644
  // Capture gives picker shortcuts priority over the composer.
  function WindowKeyDownListener({ onKeyDown }: { onKeyDown: (event: KeyboardEvent) => void }) {
    const view = useOwnerWindow();
-@@ -915,6 +924,25 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
+@@ -915,6 +925,25 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
    };
  
    const onWindowKeyDown = (event: globalThis.KeyboardEvent) => {
@@ -45,24 +46,24 @@ index 47709ea80a..90327435fc 100644
        event.defaultPrevented ||
        event.repeat ||
 diff --git a/apps/web/src/components/chat/ProviderModelPicker.composition.browser.test.tsx b/apps/web/src/components/chat/ProviderModelPicker.composition.browser.test.tsx
-index e85f738cf7..1b641a7949 100644
+index e85f738cf7..6b93d32317 100644
 --- a/apps/web/src/components/chat/ProviderModelPicker.composition.browser.test.tsx
 +++ b/apps/web/src/components/chat/ProviderModelPicker.composition.browser.test.tsx
 @@ -95,6 +95,22 @@ it("keeps composition keys out of model selection and dismissal", async () => {
    await expect.element(search).not.toBeInTheDocument();
  });
  
-+it("moves through the models with Ctrl+J and Ctrl+K", async () => {
++it("moves through the models with Ctrl+Shift+J and Ctrl+Shift+K", async () => {
 +  await using screen = await render(<Picker />);
 +  await page.getByRole("button", { name: "Choose model" }).click();
 +  const target = page.getByRole("option", { name: /Target model/ });
 +  await expect.element(target).toBeVisible();
 +
-+  await userEvent.keyboard("{Control>}j{/Control}");
++  await userEvent.keyboard("{Control>}{Shift>}J{/Shift}{/Control}");
 +  await expect.element(target).toHaveAttribute("data-highlighted");
-+  await userEvent.keyboard("{Control>}k{/Control}");
++  await userEvent.keyboard("{Control>}{Shift>}K{/Shift}{/Control}");
 +  await expect.element(target).not.toHaveAttribute("data-highlighted");
-+  await userEvent.keyboard("{Control>}j{/Control}{Enter}");
++  await userEvent.keyboard("{Control>}{Shift>}J{/Shift}{/Control}{Enter}");
 +  await expect
 +    .element(screen.getByRole("status", { name: "Selected model" }))
 +    .toHaveTextContent("target");
