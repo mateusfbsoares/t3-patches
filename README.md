@@ -8,7 +8,7 @@ Unofficial patches for the T3 Code desktop app. This project is independent of T
 | [Anchor Prompt on Reply](patches/frontend/anchor-prompt-on-reply) | Keep your latest prompt near the top while a response streams and after it finishes, without following the tail to the bottom. |
 | [Automatic Updates](patches/frontend/automatic-updates) | T3 Code updates install by themselves while you are away and no agent works, once your patches pass every check on the new version. A small icon in place of the update button says whether you are up to date. |
 | [Composer No Spellcheck](patches/frontend/composer-no-spellcheck) | Turns off the red spelling underlines in the composer. |
-| [Citation Hover Preview](patches/frontend/citation-hover-preview) | Hover a citation in the composer to highlight its passage, or see it in a card at the top or bottom of the chat when it is out of view. |
+| [Citation Hover Preview](patches/frontend/citation-hover-preview) | Hover a citation in the composer to highlight its passage, or see it and your comment in a card at the top or bottom of the chat when it is out of view. |
 | [Composer UI Context](patches/frontend/composer-ui-context) | Attach mouse hover trail and T3 Code UI events recorded from the first keystroke or dictation start until send, hidden behind a collapsible UI context chip in the timeline. |
 | [Dictation Cites Selection](patches/frontend/dictation-cites-selection) | Select text in a reply and press the dictation shortcut. Its citation comment opens and records what you say. |
 | [Dictation Recovery](patches/frontend/dictation-recovery) | Continue a dictation after closing, reloading or crashing mid-recording: the text comes back and recording resumes by itself, or only when you ask. |

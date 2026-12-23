@@ -37,10 +37,10 @@ index a4806042e4..0c2feba7fe 100644
            open={commentEditor.open && !voiceSetupOpen}
 diff --git a/apps/web/src/components/chat/AssistantCitationHoverPreview.browser.test.tsx b/apps/web/src/components/chat/AssistantCitationHoverPreview.browser.test.tsx
 new file mode 100644
-index 0000000000..634263c56d
+index 0000000000..642d935ef5
 --- /dev/null
 +++ b/apps/web/src/components/chat/AssistantCitationHoverPreview.browser.test.tsx
-@@ -0,0 +1,85 @@
+@@ -0,0 +1,92 @@
 +import { EnvironmentId, MessageId, ThreadId } from "@t3tools/contracts";
 +import { useState } from "react";
 +import { describe, expect, it } from "vite-plus/test";
@@ -59,6 +59,7 @@ index 0000000000..634263c56d
 +  end: 15,
 +  prefix: "the ",
 +  suffix: " here",
++  comment: "my note",
 +};
 +
 +function Timeline({ offset }: { offset: number }) {
@@ -114,7 +115,13 @@ index 0000000000..634263c56d
 +      );
 +      await expect.poll(highlighted).toBe(1);
 +      expect(preview()?.dataset.citationHoverPreview ?? null).toBe(direction);
-+      if (direction) expect(preview()?.textContent).toContain("cited words");
++      if (direction) {
++        expect(preview()?.querySelector("mark")?.textContent).toBe("cited words");
++        expect(preview()?.textContent).not.toContain("the cited");
++        expect(preview()?.querySelector("[data-citation-hover-comment]")?.textContent).toBe(
++          "my note",
++        );
++      }
 +      await screen.rerender(
 +        <>
 +          <Timeline offset={offset} />
@@ -128,10 +135,10 @@ index 0000000000..634263c56d
 +});
 diff --git a/apps/web/src/components/chat/AssistantCitationHoverPreview.tsx b/apps/web/src/components/chat/AssistantCitationHoverPreview.tsx
 new file mode 100644
-index 0000000000..e1d7eb38e5
+index 0000000000..cc050c08c2
 --- /dev/null
 +++ b/apps/web/src/components/chat/AssistantCitationHoverPreview.tsx
-@@ -0,0 +1,192 @@
+@@ -0,0 +1,194 @@
 +import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 +import type { AssistantCitation } from "@t3tools/contracts";
 +import { ArrowDownIcon, ArrowUpIcon } from "lucide-react";
@@ -290,7 +297,6 @@ index 0000000000..e1d7eb38e5
 +  }, [citation, trigger]);
 +  if (!trigger || !preview) return null;
 +  const Arrow = preview.direction === "above" ? ArrowUpIcon : ArrowDownIcon;
-+  const wholeResponse = citation.prefix === "" && citation.suffix === "";
 +  return createPortal(
 +    <div
 +      aria-hidden="true"
@@ -304,20 +310,23 @@ index 0000000000..e1d7eb38e5
 +          : { bottom: preview.bottom + 8 }),
 +      }}
 +    >
-+      <div className="mx-auto flex max-w-3xl items-start gap-2 rounded-xl border bg-popover px-3 py-2 text-sm text-muted-foreground shadow-lg">
++      <div className="mx-auto flex max-w-3xl items-start gap-2 rounded-xl border bg-popover px-3 py-2 text-sm shadow-lg">
 +        <Arrow className="mt-0.5 size-4 shrink-0 text-foreground/70" />
-+        <span className="line-clamp-3 min-w-0" dir={textDirection(citation.text)}>
-+          {wholeResponse ? (
-+            flat(citation.text)
-+          ) : (
-+            <>
-+              {citation.prefix ? `…${flat(citation.prefix)}` : null}
-+              <mark className="rounded-sm bg-primary/25 px-0.5 text-foreground">
-+                {flat(citation.text)}
-+              </mark>
-+              {citation.suffix ? `${flat(citation.suffix)}…` : null}
-+            </>
-+          )}
++        <span className="min-w-0">
++          <span className="line-clamp-3 text-foreground" dir={textDirection(citation.text)}>
++            <mark className="rounded-sm bg-primary/25 px-0.5 text-foreground">
++              {flat(citation.text)}
++            </mark>
++          </span>
++          {citation.comment ? (
++            <span
++              data-citation-hover-comment
++              className="mt-1.5 line-clamp-3 block whitespace-pre-wrap text-muted-foreground"
++              dir={textDirection(citation.comment)}
++            >
++              {citation.comment}
++            </span>
++          ) : null}
 +        </span>
 +      </div>
 +    </div>,
