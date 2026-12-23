@@ -1,5 +1,72 @@
+diff --git a/apps/web/src/components/Sidebar.browser.test.tsx b/apps/web/src/components/Sidebar.browser.test.tsx
+index 5cac3c4fbb..429546f2ef 100644
+--- a/apps/web/src/components/Sidebar.browser.test.tsx
++++ b/apps/web/src/components/Sidebar.browser.test.tsx
+@@ -1,3 +1,4 @@
++import type { ReactNode } from "react";
+ import appCss from "../index.css?inline";
+ import {
+   createMemoryHistory,
+@@ -95,7 +96,7 @@ vi.mock("../commandPaletteBus", () => ({
+   isCommandPaletteOpen: () => false,
+ }));
+ vi.mock("./sidebar/SidebarChrome", () => ({
+-  SidebarChromeHeader: () => null,
++  SidebarChromeHeader: ({ actions }: { actions?: ReactNode }) => actions ?? null,
+   SidebarChromeFooter: () => null,
+ }));
+ 
+diff --git a/apps/web/src/components/Sidebar.search.browser.test.tsx b/apps/web/src/components/Sidebar.search.browser.test.tsx
+index 07ad4b0799..1201c766d6 100644
+--- a/apps/web/src/components/Sidebar.search.browser.test.tsx
++++ b/apps/web/src/components/Sidebar.search.browser.test.tsx
+@@ -62,6 +62,8 @@ async function openSearchApp(history: ReadonlyArray<string> = []) {
+   await vi.waitFor(() => {
+     expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${second.id}`);
+   });
++  // The search field stays hidden until the header's search button opens it.
++  await screen.getByRole("button", { name: "Search threads" }).click();
+   return {
+     app: stack.move(),
+     router,
+@@ -92,8 +94,6 @@ it("reopens and clears recent searches", async () => {
+     "search-",
+   ]);
+   await using _app = app;
+-  await expect.element(recent).not.toBeInTheDocument();
+-  await search.click();
+   const saved = recent.getByRole("option", { name: "search-", exact: true });
+   await expect.element(saved).toBeVisible();
+   await userEvent.fill(search, "no matching thread");
+@@ -110,7 +110,7 @@ it("reopens and clears recent searches", async () => {
+   await expect.element(search).toHaveValue("search-");
+   await userEvent.keyboard("{Escape}{Escape}");
+   await expect.element(recent).not.toBeInTheDocument();
+-  await search.click();
++  await page.getByRole("button", { name: "Search threads" }).click();
+   await clearHistory.click();
+   await expect.element(search).toHaveFocus();
+   await expect.element(search).toHaveValue("");
+diff --git a/apps/web/src/components/Sidebar.tabs.browser.test.tsx b/apps/web/src/components/Sidebar.tabs.browser.test.tsx
+index 70198c2e25..b8d2cae3a9 100644
+--- a/apps/web/src/components/Sidebar.tabs.browser.test.tsx
++++ b/apps/web/src/components/Sidebar.tabs.browser.test.tsx
+@@ -1,3 +1,4 @@
++import type { ReactNode } from "react";
+ // oxlint-disable t3code/no-mock-soup-in-tests -- Drives the whole sidebar, like Sidebar.browser.test.tsx.
+ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
+ import { EnvironmentId, ProjectId, ProviderInstanceId, RunId, ThreadId } from "@t3tools/contracts";
+@@ -21,7 +22,7 @@ vi.mock("../state/entities", { spy: true });
+ vi.mock("../hooks/useHandleNewThread", { spy: true });
+ vi.mock("../hooks/useThreadRouteTarget", { spy: true });
+ vi.mock("./sidebar/SidebarChrome", () => ({
+-  SidebarChromeHeader: () => null,
++  SidebarChromeHeader: ({ actions }: { actions?: ReactNode }) => actions ?? null,
+   SidebarChromeFooter: () => null,
+ }));
+ 
 diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
-index c5136546dd..edc7c0155b 100644
+index c5136546dd..5c9afabe23 100644
 --- a/apps/web/src/components/Sidebar.tsx
 +++ b/apps/web/src/components/Sidebar.tsx
 @@ -209,6 +209,7 @@ import {
@@ -10,7 +77,25 @@ index c5136546dd..edc7c0155b 100644
  import { popOutThread } from "../threadPopoutActions";
  import {
    applySidebarThreadDrop,
-@@ -3433,6 +3434,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -281,7 +282,7 @@ import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrom
+ import { isSidebarUtilityPage } from "./sidebar/mainAppLocation";
+ import { onNavigationBlocked } from "../lib/navigationBlockers";
+ import { restoreFocusOnThreadReenter } from "../lib/terminalFocus";
+-import { SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
++import { SidebarThreadActions, SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
+ import { SidebarProjectScopeMenu } from "./sidebar/SidebarProjectScopeMenu";
+ import {
+   composerDraftHasUserContent,
+@@ -1153,6 +1154,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+   const threadSearchInputRef = useRef<HTMLInputElement>(null);
+   const clearSearchHistoryRef = useRef<HTMLButtonElement>(null);
+   const [searchFocused, setSearchFocused] = useState(false);
++  // The search row stays hidden until the search button opens it.
++  const [searchRevealed, setSearchRevealed] = useState(false);
+   const [threadSearchQuery, setThreadSearchQuery] = useState("");
+   const recentSearches = useSearchQueryHistoryStore((state) => state.queries);
+   const [searchHighlightKey, setSearchHighlightKey] = useState<string | null>(null);
+@@ -3433,6 +3436,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                    : {}),
                  branch: thread.branch ?? null,
                  isPinned,
@@ -18,7 +103,7 @@ index c5136546dd..edc7c0155b 100644
                  isSettled,
                  isSnoozed,
                  canSnoozeNow: canSnooze(thread, { now: new Date().toISOString() }),
-@@ -3516,6 +3518,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -3516,6 +3520,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
            case "unpin":
              attemptUnpin(threadRef);
              return;
@@ -31,27 +116,106 @@ index c5136546dd..edc7c0155b 100644
            case "turn-into-project": {
              const result = await turnThreadIntoProject(threadRef);
              if (result._tag === "Success") {
+@@ -3778,7 +3788,41 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+   const newThreadInProjectShortcutLabel = shortcutLabelForCommand(keybindings, "chat.newLocal");
+   return (
+     <SidebarFolderDrop>
+-      <SidebarChromeHeader isElectron={isElectron} />
++      <SidebarChromeHeader
++        isElectron={isElectron}
++        actions={
++          <SidebarThreadActions
++            hasProjects={projects.length > 0 || excludedIds.length > 0}
++            projectScope={
++              <SidebarProjectScopeMenu
++                environments={environments}
++                excludedEnvironmentIds={excludedEnvironmentIds}
++                onChangeEnvironmentFilter={changeEnvironmentFilter}
++                scopeGroups={scopeGroups}
++                scopedProjectGroups={scopedProjectGroups}
++                projectScopeKeys={projectScopeKeys}
++                showProjectEnvironments={showProjectEnvironments}
++                primaryEnvironmentId={primaryEnvironmentId}
++                environmentMachineById={environmentMachineById}
++                keybindings={keybindings}
++                onSetProjectScopeKeys={setProjectScopeKeys}
++                onToggleProjectScopeKey={toggleProjectScopeKey}
++                onOpenProjectSettings={openProjectSettings}
++                onOpenAddProject={openAddProjectCommandPalette}
++              />
++            }
++            onNewThread={handleNewThreadClick}
++            newThreadDisabled={projects.length === 0}
++            newThreadShortcutLabel={newThreadShortcutLabel}
++            newThreadInProjectShortcutLabel={newThreadInProjectShortcutLabel}
++            showNewThreadInProjectHint={!canReuseCurrentProject}
++            onOpenSearch={() => {
++              setSearchRevealed(true);
++              threadSearchInputRef.current?.focus();
++            }}
++          />
++        }
++      />
+       <SidebarContent
+         ref={sidebarContentRef}
+         className={cn(
+@@ -3803,34 +3847,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+                 return;
+               }
+               setSearchFocused(false);
++              if (!isSearchingThreads) setSearchRevealed(false);
+               if (showRecentSearches) setSearchHighlightKey(null);
+             }}
+           >
+             <SidebarThreadHeader
+-              hasProjects={projects.length > 0 || excludedIds.length > 0}
+-              projectScope={
+-                <SidebarProjectScopeMenu
+-                  environments={environments}
+-                  excludedEnvironmentIds={excludedEnvironmentIds}
+-                  onChangeEnvironmentFilter={changeEnvironmentFilter}
+-                  scopeGroups={scopeGroups}
+-                  scopedProjectGroups={scopedProjectGroups}
+-                  projectScopeKeys={projectScopeKeys}
+-                  showProjectEnvironments={showProjectEnvironments}
+-                  primaryEnvironmentId={primaryEnvironmentId}
+-                  environmentMachineById={environmentMachineById}
+-                  keybindings={keybindings}
+-                  onSetProjectScopeKeys={setProjectScopeKeys}
+-                  onToggleProjectScopeKey={toggleProjectScopeKey}
+-                  onOpenProjectSettings={openProjectSettings}
+-                  onOpenAddProject={openAddProjectCommandPalette}
+-                />
+-              }
+-              onNewThread={handleNewThreadClick}
+-              newThreadDisabled={projects.length === 0}
+-              newThreadShortcutLabel={newThreadShortcutLabel}
+-              newThreadInProjectShortcutLabel={newThreadInProjectShortcutLabel}
+-              showNewThreadInProjectHint={!canReuseCurrentProject}
++              searchOpen={searchRevealed || searchFocused || isSearchingThreads}
+               searchInputRef={threadSearchInputRef}
+               searchQuery={threadSearchQuery}
+               onSearchQueryChange={changeThreadSearch}
 diff --git a/apps/web/src/components/sidebar/PinnedThreadTabs.browser.test.tsx b/apps/web/src/components/sidebar/PinnedThreadTabs.browser.test.tsx
 new file mode 100644
-index 0000000000..30778fc78b
+index 0000000000..5defdfe530
 --- /dev/null
 +++ b/apps/web/src/components/sidebar/PinnedThreadTabs.browser.test.tsx
-@@ -0,0 +1,51 @@
+@@ -0,0 +1,64 @@
++import "~/index.css";
++
 +import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 +import { EnvironmentId, ThreadId } from "@t3tools/contracts";
-+import { beforeEach, expect, it, vi } from "vite-plus/test";
++import { expect, it, vi } from "vite-plus/test";
 +import { page } from "vite-plus/test/browser";
 +
 +import { pinThreadTab, usePinnedThreadTabsStore } from "~/pinnedThreadTabsStore";
 +import { render } from "../../../test/render";
 +import { PinnedThreadTabs } from "./PinnedThreadTabs";
 +
-+beforeEach(() => {
++function pinTabs(count: number) {
 +  localStorage.clear();
 +  usePinnedThreadTabsStore.setState({ tabs: [] });
-+});
-+
-+function pinTabs(count: number) {
 +  for (let index = 0; index < count; index += 1) {
 +    pinThreadTab(
 +      scopeThreadRef(EnvironmentId.make("environment"), ThreadId.make(`thread-${index}`)),
@@ -59,10 +223,24 @@ index 0000000000..30778fc78b
 +  }
 +}
 +
-+it("shows as many pinned tabs as fit in two rows and puts the rest in the overflow menu", async () => {
++it("stacks pinned tabs vertically in one full-width column while rows fit", async () => {
 +  pinTabs(4);
 +  await using _tabs = await render(
-+    <div className="flex" style={{ width: 140 }}>
++    <div style={{ display: "flex", width: 240, height: 72, overflow: "hidden" }}>
++      <PinnedThreadTabs onBackdrop={false} />
++    </div>,
++  );
++  const tabs = page.getByRole("button", { name: /^Open pinned tab/ });
++  await expect.element(tabs.nth(3)).toBeVisible();
++  const lefts = tabs.elements().map((element) => element.getBoundingClientRect().left);
++  expect(new Set(lefts).size).toBe(1);
++  expect(page.getByRole("button", { name: "More pinned tabs" }).elements()).toHaveLength(0);
++});
++
++it("shows as many pinned tabs as fit and puts the rest in the overflow menu", async () => {
++  pinTabs(4);
++  await using _tabs = await render(
++    <div style={{ display: "flex", width: 140, height: 34, overflow: "hidden" }}>
 +      <PinnedThreadTabs onBackdrop={false} />
 +    </div>,
 +  );
@@ -90,10 +268,10 @@ index 0000000000..30778fc78b
 +});
 diff --git a/apps/web/src/components/sidebar/PinnedThreadTabs.tsx b/apps/web/src/components/sidebar/PinnedThreadTabs.tsx
 new file mode 100644
-index 0000000000..8ff679c0ad
+index 0000000000..204e1653d2
 --- /dev/null
 +++ b/apps/web/src/components/sidebar/PinnedThreadTabs.tsx
-@@ -0,0 +1,244 @@
+@@ -0,0 +1,247 @@
 +import type { ScopedThreadRef } from "@t3tools/contracts";
 +import { useParams, useRouter } from "@tanstack/react-router";
 +import { useGT } from "gt-react";
@@ -112,21 +290,25 @@ index 0000000000..8ff679c0ad
 +const MIN_TAB_WIDTH = 96;
 +const MENU_BUTTON_WIDTH = 24;
 +const GAP = 2;
-+const MAX_ROWS = 2;
++const TAB_HEIGHT = 16;
 +
-+function layoutTabs(count: number, width: number): { readonly cols: number; readonly visible: number } {
-+  const maxCols = (room: number) =>
-+    Math.max(0, Math.floor((room + GAP) / (MIN_TAB_WIDTH + GAP)));
++/** Stacks tabs top to bottom first, so each keeps as much width (and title) as possible. */
++export function layoutTabs(
++  count: number,
++  width: number,
++  height: number,
++): { readonly cols: number; readonly rows: number; readonly visible: number } {
++  const rows = Math.max(1, Math.floor((height + GAP) / (TAB_HEIGHT + GAP)));
++  const maxCols = (room: number) => Math.max(0, Math.floor((room + GAP) / (MIN_TAB_WIDTH + GAP)));
 +  const allCols = maxCols(width);
-+  if (allCols === 0) return { cols: 0, visible: 0 };
-+  if (count <= 1) return { cols: 1, visible: count };
-+  const neededCols = Math.ceil(count / MAX_ROWS);
++  if (allCols === 0 || count === 0) return { cols: 0, rows, visible: 0 };
++  const neededCols = Math.ceil(count / rows);
 +  if (neededCols <= allCols) {
-+    return { cols: neededCols, visible: count };
++    return { cols: neededCols, rows: Math.min(rows, count), visible: count };
 +  }
 +  const colsWithMenu = maxCols(width - MENU_BUTTON_WIDTH - GAP);
-+  if (colsWithMenu === 0) return { cols: 0, visible: 0 };
-+  return { cols: colsWithMenu, visible: colsWithMenu * MAX_ROWS };
++  if (colsWithMenu === 0) return { cols: 0, rows, visible: 0 };
++  return { cols: colsWithMenu, rows, visible: colsWithMenu * rows };
 +}
 +
 +function useThreadTitle(threadRef: ScopedThreadRef): string {
@@ -148,12 +330,10 @@ index 0000000000..8ff679c0ad
 +function PinnedThreadTabButton({
 +  threadRef,
 +  active,
-+  stacked,
 +  onBackdrop,
 +}: {
 +  readonly threadRef: ScopedThreadRef;
 +  readonly active: boolean;
-+  readonly stacked: boolean;
 +  readonly onBackdrop: boolean;
 +}) {
 +  const title = useThreadTitle(threadRef);
@@ -169,7 +349,7 @@ index 0000000000..8ff679c0ad
 +    <div
 +      className={cn(
 +        "group/pinned-tab relative flex min-w-0 items-center [-webkit-app-region:no-drag]",
-+        stacked ? "h-[15px]" : "h-6 max-w-52",
++        "h-4",
 +      )}
 +      data-active={active ? "true" : undefined}
 +      data-pinned-thread-tab
@@ -181,7 +361,7 @@ index 0000000000..8ff679c0ad
 +            aria-current={active ? "page" : undefined}
 +            aria-label={gt`Open pinned tab: ${title}`}
 +            className={cn(
-+              "flex h-full w-full min-w-0 cursor-pointer items-center rounded-[4px] px-1.5 text-left text-[9.5px] leading-none transition-colors outline-none focus-visible:ring-1 focus-visible:ring-ring group-hover/pinned-tab:pr-4",
++              "flex h-full w-full min-w-0 cursor-pointer items-center rounded-sm px-1.5 text-left text-3xs leading-none transition-colors outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring group-hover/pinned-tab:pr-4",
 +              onBackdrop
 +                ? active
 +                  ? "bg-white/22 font-medium text-white hover:bg-white/28"
@@ -210,7 +390,7 @@ index 0000000000..8ff679c0ad
 +        type="button"
 +        aria-label={gt`Unpin tab: ${title}`}
 +        className={cn(
-+          "absolute right-0.5 flex size-3 cursor-pointer items-center justify-center rounded-[3px] opacity-0 transition-opacity focus-visible:opacity-100 group-hover/pinned-tab:opacity-100",
++          "absolute right-0.5 flex size-3 cursor-pointer items-center justify-center rounded-xs opacity-0 transition-opacity focus-visible:opacity-100 group-hover/pinned-tab:opacity-100",
 +          onBackdrop
 +            ? "text-white/75 hover:bg-white/25 hover:text-white"
 +            : "text-muted-foreground hover:bg-accent hover:text-foreground",
@@ -237,7 +417,7 @@ index 0000000000..8ff679c0ad
 +  const router = useRouter();
 +  return (
 +    <MenuItem
-+      className={cn(active && "bg-accent text-accent-foreground")}
++      aria-current={active ? "page" : undefined}
 +      onAuxClick={(event) => {
 +        if (event.button !== 1) return;
 +        event.preventDefault();
@@ -260,23 +440,22 @@ index 0000000000..8ff679c0ad
 +export function PinnedThreadTabs({ onBackdrop }: { readonly onBackdrop: boolean }) {
 +  const tabs = usePinnedThreadTabsStore((state) => state.tabs);
 +  const params = useParams({ strict: false });
-+  const [width, setWidth] = useState(0);
++  const [size, setSize] = useState({ width: 0, height: 0 });
 +  const gt = useGT();
 +  if (tabs.length === 0) return null;
-+  const { cols, visible } = layoutTabs(tabs.length, width);
++  const { cols, rows, visible } = layoutTabs(tabs.length, size.width, size.height);
 +  const rest = tabs.slice(visible);
-+  const stacked = visible >= 2;
 +  const menuLabel = visible === 0 ? gt`Pinned tabs` : gt`More pinned tabs`;
 +  const isActive = (threadRef: ScopedThreadRef) =>
 +    params.environmentId === threadRef.environmentId && params.threadId === threadRef.threadId;
 +  return (
 +    <div
-+      className="flex h-8 min-w-6 flex-1 basis-0 items-center gap-[2px]"
++      className="flex min-h-0 min-w-6 flex-1 basis-0 items-start gap-0.5 overflow-hidden"
 +      data-pinned-thread-tabs
 +      ref={(element) => {
 +        if (!element) return;
 +        return observeResize(element, ([entry]) => {
-+          if (entry) setWidth(entry.contentRect.width);
++          if (entry) setSize({ width: entry.contentRect.width, height: entry.contentRect.height });
 +        });
 +      }}
 +    >
@@ -285,15 +464,17 @@ index 0000000000..8ff679c0ad
 +      ))}
 +      {visible > 0 ? (
 +        <div
-+          className="grid min-w-0 flex-1 gap-[2px]"
-+          style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}
++          className="grid min-w-0 flex-1 grid-flow-col gap-0.5"
++          style={{
++            gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`,
++            gridTemplateRows: `repeat(${rows}, ${TAB_HEIGHT}px)`,
++          }}
 +        >
 +          {tabs.slice(0, visible).map(({ key, threadRef }) => (
 +            <PinnedThreadTabButton
 +              key={key}
 +              threadRef={threadRef}
 +              active={isActive(threadRef)}
-+              stacked={stacked}
 +              onBackdrop={onBackdrop}
 +            />
 +          ))}
@@ -309,7 +490,7 @@ index 0000000000..8ff679c0ad
 +                    type="button"
 +                    aria-label={menuLabel}
 +                    className={cn(
-+                      "flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center gap-0.5 rounded-[4px] text-[9.5px] leading-none transition-colors outline-none focus-visible:ring-1 focus-visible:ring-ring [-webkit-app-region:no-drag]",
++                      "flex h-4 w-6 shrink-0 cursor-pointer items-center justify-center gap-0.5 rounded-sm text-3xs leading-none transition-colors outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring [-webkit-app-region:no-drag]",
 +                      onBackdrop
 +                        ? "bg-white/6 text-white/80 hover:bg-white/15 hover:text-white"
 +                        : "bg-muted/50 text-muted-foreground hover:bg-accent/70 hover:text-foreground",
@@ -339,7 +520,7 @@ index 0000000000..8ff679c0ad
 +  );
 +}
 diff --git a/apps/web/src/components/sidebar/SidebarChrome.tsx b/apps/web/src/components/sidebar/SidebarChrome.tsx
-index a98b2330dc..17db2406dd 100644
+index a98b2330dc..553e27a41f 100644
 --- a/apps/web/src/components/sidebar/SidebarChrome.tsx
 +++ b/apps/web/src/components/sidebar/SidebarChrome.tsx
 @@ -3,6 +3,7 @@ import type { ReactNode } from "react";
@@ -350,14 +531,298 @@ index a98b2330dc..17db2406dd 100644
  
  import { useAtomValue } from "@effect/atom-react";
  import { useEnvironmentIdentificationMode } from "../../hooks/useSettings";
-@@ -89,6 +90,7 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
-             </div>
-           ) : null}
+@@ -49,8 +50,11 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+ 
+ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
+   isElectron,
++  actions,
+ }: {
+   isElectron: boolean;
++  /** Projects, search and new-thread buttons, shown below the brand. */
++  actions?: ReactNode;
+ }) {
+   const stageLabel = useEnvironmentStageLabel();
+   const environmentIdentificationMode = useEnvironmentIdentificationMode();
+@@ -64,31 +68,31 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
+       ? resolveEnvironmentIdentificationPillLabel(stageLabel)
+       : null;
+ 
++  const onBackdrop = backdropVariant !== null;
+   return (
+     <div
+       className={cn(
+-        "relative flex h-[var(--workspace-topbar-height)] shrink-0 flex-row items-center gap-2 pr-3",
++        // Two rows on the left (brand + history, then thread actions); pinned tabs fill the right of both.
++        "relative grid shrink-0 grid-cols-[auto_minmax(0,1fr)] grid-rows-[var(--workspace-topbar-height)_auto] gap-x-2 pr-3 pb-1",
+         isElectron && "drag-region",
+       )}
+     >
+       {backdropVariant ? <SidebarStageBackdrop variant={backdropVariant} /> : null}
+-      <div className="relative top-[calc(var(--workspace-controls-top)-env(safe-area-inset-top))] z-10 ml-[calc(var(--workspace-controls-left)-env(safe-area-inset-left))] flex shrink-0 items-center md:hidden">
+-        <SidebarTrigger
+-          variant={backdropVariant ? "media-navigation" : "ghost"}
+-          className="relative top-auto translate-y-0"
+-          aria-label={gt`Toggle main sidebar`}
+-        />
+-      </div>
+-      <div className="relative z-10 flex h-8 min-w-0 flex-1 flex-wrap content-start items-center gap-x-2 overflow-hidden py-0.5">
+-        <div className="flex shrink-0 items-center gap-1">
+-          <SidebarBrand onBackdrop={backdropVariant !== null} />
+-          {isElectron ? (
+-            <div className="hidden items-center md:flex">
+-              <HistoryNavigationButton direction="back" onBackdrop={backdropVariant !== null} />
+-              <HistoryNavigationButton direction="forward" onBackdrop={backdropVariant !== null} />
+-            </div>
+-          ) : null}
++      <div className="relative z-10 col-start-1 row-start-1 flex min-w-0 items-center gap-1">
++        <div className="relative top-[calc(var(--workspace-controls-top)-env(safe-area-inset-top))] ml-[calc(var(--workspace-controls-left)-env(safe-area-inset-left))] flex shrink-0 items-center md:hidden">
++          <SidebarTrigger
++            variant={onBackdrop ? "media-navigation" : "ghost"}
++            className="relative top-auto translate-y-0"
++            aria-label={gt`Toggle main sidebar`}
++          />
          </div>
-+        <PinnedThreadTabs onBackdrop={backdropVariant !== null} />
++        <SidebarBrand onBackdrop={onBackdrop} />
++        {isElectron ? (
++          <div className="hidden items-center md:flex">
++            <HistoryNavigationButton direction="back" onBackdrop={onBackdrop} />
++            <HistoryNavigationButton direction="forward" onBackdrop={onBackdrop} />
++          </div>
++        ) : null}
          {pillLabel ? (
            <div className="ml-1 flex h-7 items-center">
              <Badge data-environment-identification="pill" size="sm" variant="secondary">
+@@ -97,6 +101,20 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
+           </div>
+         ) : null}
+       </div>
++      {actions ? (
++        <div
++          className="relative z-10 col-start-1 row-start-2 flex h-7 items-center ml-[calc(var(--workspace-titlebar-content-left)-0.375rem)] [-webkit-app-region:no-drag]"
++          data-sidebar-thread-actions
++        >
++          {actions}
++        </div>
++      ) : null}
++      {/* Absolute so the tabs fill both rows without growing them. */}
++      <div className="relative z-10 col-start-2 row-span-2 row-start-1 min-w-0">
++        <div className="absolute inset-x-0 top-[calc((var(--workspace-topbar-height)-2rem)/2)] bottom-0 flex">
++          <PinnedThreadTabs onBackdrop={onBackdrop} />
++        </div>
++      </div>
+     </div>
+   );
+ });
+diff --git a/apps/web/src/components/sidebar/SidebarThreadHeader.tsx b/apps/web/src/components/sidebar/SidebarThreadHeader.tsx
+index 03c94b72ae..3f40e7298a 100644
+--- a/apps/web/src/components/sidebar/SidebarThreadHeader.tsx
++++ b/apps/web/src/components/sidebar/SidebarThreadHeader.tsx
+@@ -15,7 +15,7 @@ import { SidebarInput, SidebarMenuButton } from "../ui/sidebar";
+ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+ import { textDirection } from "~/textDirection";
+ 
+-export interface SidebarThreadHeaderProps {
++export interface SidebarThreadActionsProps {
+   hasProjects: boolean;
+   projectScope: ReactNode;
+   onNewThread: (event: ReactMouseEvent) => void;
+@@ -23,6 +23,58 @@ export interface SidebarThreadHeaderProps {
+   newThreadShortcutLabel: string | null | undefined;
+   newThreadInProjectShortcutLabel: string | null | undefined;
+   showNewThreadInProjectHint: boolean;
++  onOpenSearch: () => void;
++}
++
++/** Projects, search and new-thread buttons, shown in the sidebar chrome below the brand. */
++export function SidebarThreadActions({
++  hasProjects,
++  projectScope,
++  onNewThread,
++  newThreadDisabled,
++  newThreadShortcutLabel,
++  newThreadInProjectShortcutLabel,
++  showNewThreadInProjectHint,
++  onOpenSearch,
++}: SidebarThreadActionsProps) {
++  const gt = useGT();
++  const newThreadLabel = newThreadShortcutLabel
++    ? gt`New thread (${{ shortcut: newThreadShortcutLabel }})`
++    : gt`New thread`;
++  return (
++    <div className="flex shrink-0 items-center">
++      {hasProjects ? projectScope : null}
++      <SidebarHeaderIconButton label={gt`Search threads`} onClick={onOpenSearch}>
++        <SearchIcon />
++      </SidebarHeaderIconButton>
++      <SidebarHeaderIconButton
++        label={gt`New thread`}
++        tooltip={
++          showNewThreadInProjectHint ? (
++            <span className="flex flex-col gap-0.5">
++              <span>{newThreadLabel}</span>
++              <span className="text-muted-foreground">
++                {newThreadInProjectShortcutLabel
++                  ? gt`New thread in current project: Shift+click (${{ shortcut: newThreadInProjectShortcutLabel }})`
++                  : gt`New thread in current project: Shift+click`}
++              </span>
++            </span>
++          ) : (
++            newThreadLabel
++          )
++        }
++        disabled={newThreadDisabled}
++        onClick={onNewThread}
++      >
++        <SquarePenIcon />
++      </SidebarHeaderIconButton>
++    </div>
++  );
++}
++
++export interface SidebarThreadHeaderProps {
++  /** The search row only shows once opened, focused or holding a query. */
++  searchOpen: boolean;
+   searchInputRef: RefObject<HTMLInputElement | null>;
+   searchQuery: string;
+   onSearchQueryChange: (value: string) => void;
+@@ -35,13 +87,7 @@ export interface SidebarThreadHeaderProps {
+ }
+ 
+ export function SidebarThreadHeader({
+-  hasProjects,
+-  projectScope,
+-  onNewThread,
+-  newThreadDisabled,
+-  newThreadShortcutLabel,
+-  newThreadInProjectShortcutLabel,
+-  showNewThreadInProjectHint,
++  searchOpen,
+   searchInputRef,
+   searchQuery,
+   onSearchQueryChange,
+@@ -57,78 +103,54 @@ export function SidebarThreadHeader({
+   // Shrinking results can remove the active option; never leave aria-activedescendant pointing at it.
+   const activeResultExists =
+     activeSearchResultIndex >= 0 && activeSearchResultIndex < searchResultCount;
+-  const newThreadLabel = newThreadShortcutLabel
+-    ? gt`New thread (${{ shortcut: newThreadShortcutLabel }})`
+-    : gt`New thread`;
+ 
+   return (
+     <>
+-      <div className="isolate flex items-center gap-1">
+-        <div className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-sm font-medium text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-within:bg-sidebar-row-hover focus-within:text-sidebar-foreground focus-within:ring-1 focus-within:ring-inset focus-within:ring-ring/70">
+-          <SearchIcon className="size-4 shrink-0 text-(--sidebar-icon-color)" />
+-          <SidebarInput
+-            ref={searchInputRef}
+-            nativeInput
+-            type="search"
+-            dir={textDirection(searchQuery) ?? "auto"}
+-            value={searchQuery}
+-            onChange={(event) => onSearchQueryChange(event.currentTarget.value)}
+-            onFocus={onSearchFocus}
+-            onKeyDown={onSearchKeyDown}
+-            placeholder={gt({ context: "search field placeholder" })`Search`}
+-            aria-label={gt`Search threads`}
+-            role="combobox"
+-            aria-autocomplete="list"
+-            aria-expanded={resultsVisible}
+-            aria-controls={resultsVisible ? "sidebar-thread-search-results" : undefined}
+-            aria-activedescendant={
+-              activeResultExists
+-                ? `sidebar-thread-search-result-${activeSearchResultIndex}`
+-                : undefined
+-            }
+-            className="min-w-0 flex-1"
+-          />
+-          {isSearching ? (
+-            <Button
+-              type="button"
+-              size="icon-micro"
+-              variant="ghost-muted"
+-              className="shrink-0"
+-              aria-label={gt`Clear thread search`}
+-              onClick={() => {
+-                onClearSearch();
+-                searchInputRef.current?.focus();
+-              }}
+-            >
+-              <XIcon className="size-3" />
+-            </Button>
+-          ) : null}
+-        </div>
+-        <div className="flex shrink-0 items-center">
+-          {hasProjects ? projectScope : null}
+-          <SidebarHeaderIconButton
+-            label={gt`New thread`}
+-            tooltip={
+-              showNewThreadInProjectHint ? (
+-                <span className="flex flex-col gap-0.5">
+-                  <span>{newThreadLabel}</span>
+-                  <span className="text-muted-foreground">
+-                    {newThreadInProjectShortcutLabel
+-                      ? gt`New thread in current project: Shift+click (${{ shortcut: newThreadInProjectShortcutLabel }})`
+-                      : gt`New thread in current project: Shift+click`}
+-                  </span>
+-                </span>
+-              ) : (
+-                newThreadLabel
+-              )
+-            }
+-            disabled={newThreadDisabled}
+-            onClick={onNewThread}
+-          >
+-            <SquarePenIcon />
+-          </SidebarHeaderIconButton>
++      {searchOpen ? (
++        <div className="isolate flex items-center gap-1">
++          <div className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-sm font-medium text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-within:bg-sidebar-row-hover focus-within:text-sidebar-foreground focus-within:ring-1 focus-within:ring-inset focus-within:ring-ring/70">
++            <SearchIcon className="size-4 shrink-0 text-(--sidebar-icon-color)" />
++            <SidebarInput
++              ref={searchInputRef}
++              nativeInput
++              type="search"
++              dir={textDirection(searchQuery) ?? "auto"}
++              value={searchQuery}
++              onChange={(event) => onSearchQueryChange(event.currentTarget.value)}
++              onFocus={onSearchFocus}
++              onKeyDown={onSearchKeyDown}
++              autoFocus
++              placeholder={gt({ context: "search field placeholder" })`Search`}
++              aria-label={gt`Search threads`}
++              role="combobox"
++              aria-autocomplete="list"
++              aria-expanded={resultsVisible}
++              aria-controls={resultsVisible ? "sidebar-thread-search-results" : undefined}
++              aria-activedescendant={
++                activeResultExists
++                  ? `sidebar-thread-search-result-${activeSearchResultIndex}`
++                  : undefined
++              }
++              className="min-w-0 flex-1"
++            />
++            {isSearching ? (
++              <Button
++                type="button"
++                size="icon-micro"
++                variant="ghost-muted"
++                className="shrink-0"
++                aria-label={gt`Clear thread search`}
++                onClick={() => {
++                  onClearSearch();
++                  searchInputRef.current?.focus();
++                }}
++              >
++                <XIcon className="size-3" />
++              </Button>
++            ) : null}
++          </div>
+         </div>
+-      </div>
++      ) : null}
+       <SidebarUsage />
+     </>
+   );
 diff --git a/apps/web/src/components/threadActionMenu.logic.ts b/apps/web/src/components/threadActionMenu.logic.ts
 index 5061bddeaf..695cad61e5 100644
 --- a/apps/web/src/components/threadActionMenu.logic.ts
