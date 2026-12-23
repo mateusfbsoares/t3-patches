@@ -1,0 +1,1125 @@
+diff --git a/apps/web/src/components/UiContextTrackerCoordinator.tsx b/apps/web/src/components/UiContextTrackerCoordinator.tsx
+new file mode 100644
+index 0000000000..d968a7154b
+--- /dev/null
++++ b/apps/web/src/components/UiContextTrackerCoordinator.tsx
+@@ -0,0 +1,64 @@
++import { useLocation } from "@tanstack/react-router";
++import { useEffect } from "react";
++import { useComposerDraftStore } from "../composerDraftStore";
++import { attachGlobalUiContextListeners, uiContextTracker } from "../lib/uiContextTracker";
++import { subscribeGlobalVoiceInputSnapshot } from "../speech/voiceInputSession";
++
++function hasAnyNonEmptyDraftPrompt(
++  draftsByThreadId: Record<string, { readonly prompt?: string | undefined } | undefined>,
++): boolean {
++  for (const draft of Object.values(draftsByThreadId)) {
++    if (draft?.prompt && draft.prompt.trim().length > 0) return true;
++  }
++  return false;
++}
++
++/**
++ * Coordinates global T3 UI context recording from the first keystroke in a composer
++ * or the start of dictation until the prompt is sent or cleared.
++ */
++export function UiContextTrackerCoordinator() {
++  const pathname = useLocation({
++    select: (location) => `${location.pathname}${location.search}`,
++  });
++
++  useEffect(() => {
++    uiContextTracker.recordNavigation(pathname, document.title);
++  }, [pathname]);
++
++  useEffect(() => {
++    const detachDom = attachGlobalUiContextListeners(uiContextTracker, document);
++
++    const unsubscribeVoice = subscribeGlobalVoiceInputSnapshot((snapshot) => {
++      uiContextTracker.recordDictationPhase(snapshot.state.phase);
++    });
++
++    const unsubscribeDrafts = useComposerDraftStore.subscribe((next, previous) => {
++      for (const [key, nextDraft] of Object.entries(next.draftsByThreadId)) {
++        const nextPrompt = nextDraft?.prompt ?? "";
++        const prevPrompt = previous.draftsByThreadId[key]?.prompt ?? "";
++        if (prevPrompt.length === 0 && nextPrompt.length > 0 && !uiContextTracker.isActive()) {
++          uiContextTracker.start("typing");
++          return;
++        }
++      }
++
++      if (
++        uiContextTracker.isActive() &&
++        !uiContextTracker.isDictationActive() &&
++        !hasAnyNonEmptyDraftPrompt(next.draftsByThreadId) &&
++        hasAnyNonEmptyDraftPrompt(previous.draftsByThreadId)
++      ) {
++        uiContextTracker.reset();
++      }
++    });
++
++    return () => {
++      detachDom();
++      unsubscribeVoice();
++      unsubscribeDrafts();
++    };
++  }, []);
++
++  return null;
++}
+diff --git a/apps/web/src/components/chat/TimelineUserMessageRow.tsx b/apps/web/src/components/chat/TimelineUserMessageRow.tsx
+index 89fb3b34c1..1d5510477b 100644
+--- a/apps/web/src/components/chat/TimelineUserMessageRow.tsx
++++ b/apps/web/src/components/chat/TimelineUserMessageRow.tsx
+@@ -72,6 +72,7 @@ import { MessageCopyButton } from "./MessageCopyButton";
+ import { promptLinkFor } from "../promptLinks/copyPromptLink";
+ import { PierreEntryIcon } from "./PierreEntryIcon";
+ import { formatBytes } from "../../lib/formatBytes";
++import { stripUiContextFromPrompt } from "../../lib/uiContextTracker";
+ import {
+   asKnownContextRecord,
+   resolveUserMessageContext,
+@@ -700,7 +701,9 @@ function UserTimelineRow({
+   const hasLinkedSenderEnvironment = useEnvironmentLabel(linkedSenderEnvironmentId) !== null;
+   const canOpenSender =
+     senderRef !== null && (linkedSenderEnvironmentId === null || hasLinkedSenderEnvironment);
+-  const resolvedContext = resolveUserMessageContext({ ...row.message, text: userMessage.text });
++  const { text: userVisibleText, uiContext } = stripUiContextFromPrompt(userMessage.text);
++  const [uiContextExpanded, setUiContextExpanded] = useState(false);
++  const resolvedContext = resolveUserMessageContext({ ...row.message, text: userVisibleText });
+   const body = splitUserMessageFileQuotes(resolvedContext.text, resolvedContext.records);
+   const annotationImages = new Map(
+     resolvedContext.records.flatMap((candidate) => {
+@@ -1377,6 +1380,33 @@ function UserTimelineRow({
+         ) : null}
+       </div>
+       <UserMessageProjectedStatus row={row} />
++      {uiContext ? (
++        <div
++          className="mt-1 flex w-full max-w-[80%] min-w-0 flex-col items-end"
++          data-thread-find-ignore
++        >
++          <button
++            type="button"
++            onClick={() => setUiContextExpanded((open) => !open)}
++            className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-border/60 bg-background/70 px-2 py-0.5 text-[11px] text-muted-foreground transition-colors hover:border-border hover:text-foreground"
++            aria-expanded={uiContextExpanded}
++          >
++            <ChevronDownIcon
++              aria-hidden="true"
++              className={cn(
++                "size-3 transition-transform duration-150",
++                uiContextExpanded && "rotate-180",
++              )}
++            />
++            <span>{gt`UI context`}</span>
++          </button>
++          {uiContextExpanded ? (
++            <pre className="mt-1 max-h-56 w-full overflow-auto rounded-lg border border-border/60 bg-muted/40 px-2.5 py-2 text-left font-mono text-[11px] leading-relaxed whitespace-pre-wrap text-muted-foreground">
++              {uiContext}
++            </pre>
++          ) : null}
++        </div>
++      ) : null}
+       {note ? (
+         <div className="flex w-full max-w-[80%] min-w-0 flex-wrap-reverse items-center justify-end gap-x-2 pe-1">
+           {footerActions}
+diff --git a/apps/web/src/components/chat/composerPromptHistory.ts b/apps/web/src/components/chat/composerPromptHistory.ts
+index 0d89b2fd0f..6ed4fadcf8 100644
+--- a/apps/web/src/components/chat/composerPromptHistory.ts
++++ b/apps/web/src/components/chat/composerPromptHistory.ts
+@@ -21,7 +21,12 @@ import { collectComposerPromptInlineTokens } from "@t3tools/client-runtime/compo
+ import { PLAN_IMPLEMENTATION_PROMPT_PREFIX } from "../../proposedPlan";
+ 
+ const CLAUDE_ULTRATHINK_PREFIX = "Ultrathink:\n";
+-const LEGACY_CONTEXT_TAGS = ["terminal_context", "element_context", "preview_annotation"] as const;
++const LEGACY_CONTEXT_TAGS = [
++  "terminal_context",
++  "element_context",
++  "preview_annotation",
++  "t3_ui_context",
++] as const;
+ 
+ const isThreadContextRecord = Schema.is(ThreadContextRecord);
+ const isEnvironmentContextRecord = Schema.is(EnvironmentContextRecord);
+diff --git a/apps/web/src/components/chat/useComposerSend.ts b/apps/web/src/components/chat/useComposerSend.ts
+index adf5f962ec..e9191e47a2 100644
+--- a/apps/web/src/components/chat/useComposerSend.ts
++++ b/apps/web/src/components/chat/useComposerSend.ts
+@@ -81,6 +81,7 @@ import { newMessageId, newThreadId } from "~/lib/utils";
+ import { planAdvanceToNextThread } from "../../advanceToNextThread";
+ import { useNewThreadHandler } from "../../hooks/useHandleNewThread";
+ import { readPendingWorkspaceDefault } from "../../lib/draftWorkspaceDefaults";
++import { appendUiContextToPrompt, uiContextTracker } from "../../lib/uiContextTracker";
+ import { buildThreadRouteParams } from "../../threadRoutes";
+ import {
+   beginBackgroundDraftSubmissionByRef,
+@@ -1222,13 +1223,17 @@ export function useComposerSend(input: ComposerSendInput) {
+     );
+     const messageIdForSend = newMessageId();
+     const messageCreatedAt = new Date().toISOString();
+-    const outgoingMessageText = formatOutgoingPrompt({
+-      provider: ctxSelectedProvider,
+-      model: ctxSelectedModel,
+-      models: ctxSelectedProviderModels,
+-      effort: ctxSelectedPromptEffort,
+-      text: messageTextForSend || ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
+-    });
++    const uiContextBlock = uiContextTracker.peekFormattedContext();
++    const outgoingMessageText = appendUiContextToPrompt(
++      formatOutgoingPrompt({
++        provider: ctxSelectedProvider,
++        model: ctxSelectedModel,
++        models: ctxSelectedProviderModels,
++        effort: ctxSelectedPromptEffort,
++        text: messageTextForSend || ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
++      }),
++      uiContextBlock,
++    );
+     if (
+       isCurrentRouteThread() &&
+       composerRef.current?.validateProviderInput(outgoingMessageText) === false
+@@ -1252,12 +1257,16 @@ export function useComposerSend(input: ComposerSendInput) {
+         setThreadError(threadIdForSend, resolved.error);
+         return;
+       }
++      const resolvedWithUiContext = {
++        ...resolved,
++        text: appendUiContextToPrompt(resolved.text, uiContextBlock),
++      };
+       if (
+         isCurrentRouteThread() &&
+-        composerRef.current?.validateProviderInput(resolved.text) === false
++        composerRef.current?.validateProviderInput(resolvedWithUiContext.text) === false
+       )
+         return;
+-      multipleTargets.push(resolved);
++      multipleTargets.push(resolvedWithUiContext);
+     }
+ 
+     const draftBeforePreparation = useComposerDraftStore
+@@ -1596,6 +1605,7 @@ export function useComposerSend(input: ComposerSendInput) {
+     // Keep new-thread flows from reusing this draft while attachments and worktree setup settle.
+     if (sentDraftThreadRef) markPromotedDraftThreadByRef(sentDraftThreadRef);
+     clearComposerDraftContent(composerDraftTarget, { keepSavedUntil: turnAttachmentsPromise });
++    uiContextTracker.reset();
+     // The prompt ref and cursor belong to the thread on screen, which may no longer be this one.
+     if (currentRouteThreadKeyRef.current === routeThreadKey) {
+       promptRef.current = "";
+diff --git a/apps/web/src/lib/uiContextTracker.test.ts b/apps/web/src/lib/uiContextTracker.test.ts
+new file mode 100644
+index 0000000000..d6f8fd1071
+--- /dev/null
++++ b/apps/web/src/lib/uiContextTracker.test.ts
+@@ -0,0 +1,137 @@
++import { describe, expect, it } from "vitest";
++import {
++  UiContextSessionTracker,
++  appendUiContextToPrompt,
++  stripUiContextFromPrompt,
++} from "./uiContextTracker";
++
++function fakeElement(options: {
++  tagName?: string;
++  attrs?: Record<string, string>;
++  text?: string;
++  regionAttr?: [string, string];
++}): Element {
++  const attrs = new Map<string, string>(Object.entries(options.attrs ?? {}));
++  const regionAttr = options.regionAttr;
++  const el = {
++    isConnected: true,
++    tagName: (options.tagName ?? "button").toUpperCase(),
++    textContent: options.text ?? "",
++    getAttribute: (name: string) => attrs.get(name) ?? null,
++    hasAttribute: (name: string) => attrs.has(name),
++    matches: () => false,
++    querySelector: () => null,
++    closest: (selector: string) => {
++      if (regionAttr) {
++        const [k, v] = regionAttr;
++        if (selector.includes(`[${k}="${v}"]`) || selector.includes(`[${k}='${v}']`)) {
++          return el;
++        }
++      }
++      const tag = (options.tagName ?? "button").toLowerCase();
++      if (selector.split(",").some((part) => part.trim() === tag)) return el;
++      for (const key of attrs.keys()) {
++        if (selector.includes(`[${key}]`)) return el;
++      }
++      return null;
++    },
++  };
++  return el as unknown as Element;
++}
++
++describe("uiContextTracker", () => {
++  it("stays idle before typing or dictation begins", () => {
++    const tracker = new UiContextSessionTracker();
++    const btn = fakeElement({
++      tagName: "button",
++      attrs: { "aria-label": "Toggle details" },
++      regionAttr: ["data-slot", "chat-header"],
++    });
++
++    tracker.recordPointerTarget(btn, 1000);
++    tracker.recordClick(btn, 1500);
++    expect(tracker.isActive()).toBe(false);
++    expect(tracker.peekFormattedContext(2000)).toBeNull();
++  });
++
++  it("logs hover trail, clicks, overlays, and dictation window once started", () => {
++    const tracker = new UiContextSessionTracker();
++    const tab = fakeElement({
++      tagName: "button",
++      attrs: { role: "tab", "aria-selected": "true" },
++      text: "Snoozed 4",
++      regionAttr: ["data-slot", "sidebar"],
++    });
++    const thread = fakeElement({
++      tagName: "a",
++      attrs: { "data-thread-id": "thr_abc123" },
++      text: "Fix sidebar tabs",
++      regionAttr: ["data-slot", "sidebar"],
++    });
++
++    tracker.recordDictationPhase("recording", 10_000);
++    tracker.recordPointerTarget(tab, 10_400);
++    tracker.recordPointerTarget(thread, 12_200);
++    tracker.recordOverlay("hover-card", "opened", "Fix sidebar tabs — Snoozed 2h", 12_700);
++    tracker.recordClick(thread, 13_000);
++    tracker.recordDictationPhase("idle", 14_000);
++
++    const block = tracker.peekFormattedContext(15_000);
++    expect(block).not.toBeNull();
++    expect(block).toContain("<t3_ui_context>");
++    expect(block).toContain("started by dictation; dictation 0.0s-4.0s");
++    expect(block).toContain("Hovering now: [sidebar] Thread \"Fix sidebar tabs\" (thread:thr_abc123)");
++    expect(block).toContain("Hover trail:");
++    expect(block).toContain("Snoozed 4");
++    expect(block).toContain("hover-card opened: \"Fix sidebar tabs — Snoozed 2h\"");
++    expect(block).toContain("click [sidebar] Thread \"Fix sidebar tabs\" (thread:thr_abc123)");
++    expect(block).toContain("</t3_ui_context>");
++
++    tracker.reset();
++    expect(tracker.isActive()).toBe(false);
++    expect(tracker.peekFormattedContext(16_000)).toBeNull();
++  });
++
++  it("filters out brief pass-through hovers while keeping current hover at send", () => {
++    const tracker = new UiContextSessionTracker();
++    const fleeting = fakeElement({
++      tagName: "button",
++      text: "Fleeting",
++      regionAttr: ["data-slot", "sidebar"],
++    });
++    const finalTarget = fakeElement({
++      tagName: "button",
++      text: "Final target",
++      regionAttr: ["data-slot", "chat-header"],
++    });
++
++    tracker.start("typing", 1000);
++    tracker.recordPointerTarget(fleeting, 1100);
++    tracker.recordPointerTarget(finalTarget, 1150);
++
++    const block = tracker.peekFormattedContext(1180);
++    expect(block).not.toContain("Fleeting");
++    expect(block).toContain("Final target");
++  });
++
++  it("appends and strips <t3_ui_context> cleanly and skips slash commands", () => {
++    const block = "<t3_ui_context>\nWindow: 2.0s (started by typing)\n</t3_ui_context>";
++
++    expect(appendUiContextToPrompt("/compact", block)).toBe("/compact");
++    expect(appendUiContextToPrompt("   /clear", block)).toBe("   /clear");
++
++    const combined = appendUiContextToPrompt("Move this button here", block);
++    expect(combined).toBe(`Move this button here\n\n${block}`);
++    // Idempotent if called twice.
++    expect(appendUiContextToPrompt(combined, block)).toBe(combined);
++
++    const stripped = stripUiContextFromPrompt(combined);
++    expect(stripped.text).toBe("Move this button here");
++    expect(stripped.uiContext).toBe("Window: 2.0s (started by typing)");
++
++    expect(stripUiContextFromPrompt("Plain message")).toEqual({
++      text: "Plain message",
++      uiContext: null,
++    });
++  });
++});
+diff --git a/apps/web/src/lib/uiContextTracker.ts b/apps/web/src/lib/uiContextTracker.ts
+new file mode 100644
+index 0000000000..348896a733
+--- /dev/null
++++ b/apps/web/src/lib/uiContextTracker.ts
+@@ -0,0 +1,722 @@
++/**
++ * Tracks T3 Code UI context (mouse hover trail, clicks, overlays/popovers/hover-cards,
++ * route/panel changes, selection, and dictation intervals) from the first keystroke in the
++ * composer or the start of dictation until the prompt is sent or cleared.
++ *
++ * The recorded summary is appended to outgoing prompts in a `<t3_ui_context>` block so any
++ * provider receives it without needing screenshots, while the frontend strips it from the
++ * visible message bubble, copy text, prompt history, and thread title.
++ */
++
++export const T3_UI_CONTEXT_TAG = "t3_ui_context";
++
++const OPEN_TAG = `<${T3_UI_CONTEXT_TAG}>\n`;
++const CLOSE_TAG = `\n</${T3_UI_CONTEXT_TAG}>`;
++
++const MIN_HOVER_TRAIL_DWELL_MS = 120;
++const POINTER_THROTTLE_MS = 75;
++const MAX_HOVER_TRAIL_ITEMS = 28;
++const MAX_EVENT_ITEMS = 32;
++const MAX_FORMATTED_CHARS = 2_800;
++
++export type UiContextTrigger = "typing" | "dictation";
++
++export interface DescribedUiTarget {
++  readonly region: string;
++  readonly summary: string;
++  readonly key: string;
++}
++
++interface HoverTrailEntry {
++  readonly key: string;
++  readonly region: string;
++  readonly summary: string;
++  readonly firstOffsetMs: number;
++  dwellMs: number;
++  lastEnteredAt: number;
++}
++
++interface UiContextEventEntry {
++  readonly offsetMs: number;
++  readonly text: string;
++}
++
++interface ActiveHoverState {
++  readonly target: DescribedUiTarget;
++  readonly enteredAt: number;
++  readonly trailIndex: number;
++}
++
++function collapseWhitespace(value: string): string {
++  return value.replace(/\s+/g, " ").trim();
++}
++
++function truncateText(value: string, maxChars: number): string {
++  const normalized = collapseWhitespace(value);
++  if (normalized.length <= maxChars) return normalized;
++  return `${normalized.slice(0, Math.max(0, maxChars - 1)).trimEnd()}…`;
++}
++
++function formatSeconds(ms: number): string {
++  const clamped = Math.max(0, ms);
++  return `${(clamped / 1000).toFixed(1)}s`;
++}
++
++function readElementText(element: Element, maxChars = 90): string {
++  const tag = element.tagName.toUpperCase();
++  if (tag === "INPUT" || tag === "TEXTAREA") {
++    const label =
++      element.getAttribute("aria-label") ||
++      element.getAttribute("placeholder") ||
++      element.getAttribute("name") ||
++      "";
++    return truncateText(label, maxChars);
++  }
++  // Never leak the live composer draft body into hover summaries.
++  if (
++    element.getAttribute("contenteditable") === "true" ||
++    element.closest('[contenteditable="true"]')
++  ) {
++    return "";
++  }
++  const innerText = "innerText" in element && typeof element.innerText === "string"
++    ? element.innerText
++    : "";
++  const raw = innerText || (element.textContent ?? "");
++  return truncateText(raw, maxChars);
++}
++
++function extractThreadIdFromElement(element: Element): string | null {
++  const withData = element.closest("[data-thread-id]");
++  const direct = withData?.getAttribute("data-thread-id")?.trim();
++  if (direct) return direct;
++
++  const sideChat = element.closest("[data-side-chat-pane]");
++  const sideChatId = sideChat?.getAttribute("data-side-chat-pane")?.trim();
++  if (sideChatId) return sideChatId;
++
++  const anchor = element.closest("a[href]");
++  const href = anchor?.getAttribute("href") ?? "";
++  const match = href.match(/\/(?:threads\/[^/]+|_chat\/[^/]+)\/([A-Za-z0-9_-]{6,})/);
++  if (match?.[1]) return match[1];
++  return null;
++}
++
++function detectUiRegion(element: Element): string {
++  if (element.closest('[data-slot="tooltip-popup"], [role="tooltip"]')) return "tooltip";
++  if (element.closest('[data-slot="hover-card-popup"], [data-slot="hover-card-content"]')) {
++    return "hover-card";
++  }
++  if (element.closest('[data-slot="menu-popup"], [role="menu"], [role="listbox"]')) return "menu";
++  if (element.closest('[data-slot="popover-popup"], [data-slot="popover-content"]')) {
++    return "popover";
++  }
++  if (
++    element.closest(
++      '[data-slot="dialog-popup"], [data-slot="alert-dialog-popup"], [data-slot="command-dialog-popup"], [role="dialog"], [role="alertdialog"]',
++    )
++  ) {
++    return "dialog";
++  }
++  if (element.closest("[data-sonner-toast], [data-slot='toast']")) return "toast";
++  if (element.closest("[data-side-chat-pane]")) return "side-chat";
++  if (
++    element.closest(
++      '[data-slot="composer-shell"], [data-workspace-area="composer"], [data-composer-prompt-surface="true"]',
++    )
++  ) {
++    return "composer";
++  }
++  if (
++    element.closest(
++      '[data-workspace-area="panel"], [data-workspace-area="details"], [data-slot="right-panel"]',
++    )
++  ) {
++    return "right-panel";
++  }
++  if (element.closest('[data-slot="sidebar"], aside, nav[aria-label*="Sidebar" i]')) {
++    return "sidebar";
++  }
++  if (element.closest("header, [data-slot='chat-header']")) return "header";
++  if (element.closest("[data-message-id], [data-timeline-row], [role='log'], main")) {
++    return "timeline";
++  }
++  return "app";
++}
++
++function findSemanticTarget(element: Element): Element {
++  const interactive = element.closest(
++    [
++      "button",
++      "a[href]",
++      "[role='button']",
++      "[role='tab']",
++      "[role='menuitem']",
++      "[role='option']",
++      "[role='checkbox']",
++      "[role='switch']",
++      "[role='link']",
++      "[data-composer-shortcut]",
++      "[data-thread-id]",
++      "[data-composer-item-id]",
++      "[data-slot='sidebar-menu-button']",
++      "[data-slot='context-chip']",
++      "[data-message-id]",
++      "summary",
++      "input",
++      "textarea",
++      "select",
++    ].join(", "),
++  );
++  if (interactive) return interactive;
++
++  const landmark = element.closest(
++    [
++      "[data-slot='hover-card-popup']",
++      "[data-slot='popover-popup']",
++      "[data-slot='dialog-popup']",
++      "[data-slot='tooltip-popup']",
++      "[data-slot='composer-shell']",
++      "[data-workspace-area]",
++      "article",
++      "pre",
++      "table",
++      "h1",
++      "h2",
++      "h3",
++      "header",
++    ].join(", "),
++  );
++  return landmark ?? element;
++}
++
++function classifyElementKind(target: Element): string {
++  const role = target.getAttribute("role");
++  const tag = target.tagName.toLowerCase();
++  if (role === "tab") return "Tab";
++  if (role === "menuitem" || role === "option") return "MenuItem";
++  if (role === "switch" || role === "checkbox") return "Toggle";
++  if (target.hasAttribute("data-thread-id")) return "Thread";
++  if (target.hasAttribute("data-message-id")) return "Message";
++  if (tag === "button" || role === "button") return "Button";
++  if (tag === "a" || role === "link") return "Link";
++  if (tag === "input" || tag === "textarea" || tag === "select") return "Input";
++  if (tag === "pre") return "CodeBlock";
++  if (tag === "h1" || tag === "h2" || tag === "h3") return "Heading";
++  const slot = target.getAttribute("data-slot");
++  if (slot) return slot;
++  const area = target.getAttribute("data-workspace-area");
++  if (area) return area;
++  return tag;
++}
++
++export function describeUiElement(element: Element | null): DescribedUiTarget | null {
++  if (!element || !element.isConnected) return null;
++  const region = detectUiRegion(element);
++  const target = findSemanticTarget(element);
++  const kind = classifyElementKind(target);
++
++  const ariaLabel = target.getAttribute("aria-label")?.trim() ?? "";
++  const titleAttr = target.getAttribute("title")?.trim() ?? "";
++  const shortcut = target.getAttribute("data-composer-shortcut")?.trim() ?? "";
++  const state =
++    target.getAttribute("aria-selected") === "true"
++      ? "selected"
++      : target.getAttribute("aria-expanded") === "true"
++        ? "expanded"
++        : target.getAttribute("aria-checked") === "true" ||
++            target.getAttribute("data-state") === "checked"
++          ? "checked"
++          : target.getAttribute("data-active") === "true"
++            ? "active"
++            : "";
++
++  const label = truncateText(
++    ariaLabel || titleAttr || readElementText(target, 90) || shortcut,
++    90,
++  );
++  const threadId = extractThreadIdFromElement(target);
++
++  // Skip completely anonymous container hovers unless they are a named region.
++  if (!label && !threadId && (kind === "div" || kind === "span")) {
++    return null;
++  }
++
++  const parts: string[] = [`[${region}]`, kind];
++  if (label) parts.push(`"${label}"`);
++  const meta: string[] = [];
++  if (threadId && !label.includes(threadId)) meta.push(`thread:${threadId}`);
++  if (shortcut && !label.includes(shortcut)) meta.push(`cmd:${shortcut}`);
++  if (state) meta.push(state);
++  if (meta.length > 0) parts.push(`(${meta.join(", ")})`);
++
++  const summary = parts.join(" ");
++  const key = `${region}|${kind}|${label}|${threadId ?? ""}`;
++  return { region, summary, key };
++}
++
++function readCurrentViewSnapshot(doc: Document): string {
++  const parts: string[] = [];
++  const path =
++    typeof window !== "undefined" && window.location
++      ? `${window.location.pathname}${window.location.search}`
++      : "";
++  if (path) parts.push(`path=${path}`);
++
++  const headerBreadcrumb = doc.querySelector<HTMLElement>('[data-slot="workspace-breadcrumb-text"]');
++  const headerHeading =
++    headerBreadcrumb?.textContent?.trim() ||
++    doc.querySelector<HTMLElement>("header h1, header h2")?.textContent?.trim() ||
++    "";
++  if (headerHeading) {
++    parts.push(`thread="${truncateText(headerHeading, 70)}"`);
++  } else if (doc.title) {
++    parts.push(`title="${truncateText(doc.title, 70)}"`);
++  }
++
++  const activeRightTab = doc.querySelector<HTMLElement>(
++    '[data-workspace-area="panel"] [role="tab"][aria-selected="true"], [data-workspace-area="details"] [role="tab"][aria-selected="true"]',
++  );
++  const rightTabText = activeRightTab ? readElementText(activeRightTab, 40) : "";
++  if (rightTabText) parts.push(`rightPanel="${rightTabText}"`);
++
++  const openDialog = doc.querySelector<HTMLElement>(
++    ':is([data-slot="dialog-popup"], [data-slot="alert-dialog-popup"], [data-slot="command-dialog-popup"]):not([data-ending-style])',
++  );
++  if (openDialog) {
++    const dialogLabel =
++      openDialog.getAttribute("aria-label") ||
++      openDialog.querySelector("h1, h2, h3")?.textContent ||
++      "";
++    parts.push(`dialog="${truncateText(dialogLabel || "open", 50)}"`);
++  }
++
++  return parts.join(" | ");
++}
++
++function describeOverlayNode(node: Element): { kind: string; summary: string } | null {
++  const match = node.matches(
++    [
++      '[data-slot="hover-card-popup"]',
++      '[data-slot="hover-card-content"]',
++      '[data-slot="popover-popup"]',
++      '[data-slot="popover-content"]',
++      '[data-slot="tooltip-popup"]',
++      '[data-slot="menu-popup"]',
++      '[data-slot="dialog-popup"]',
++      '[data-slot="alert-dialog-popup"]',
++      '[data-slot="command-dialog-popup"]',
++      "[data-sonner-toast]",
++      '[role="dialog"]',
++      '[role="alertdialog"]',
++      '[role="tooltip"]',
++    ].join(", "),
++  )
++    ? node
++    : node.querySelector(
++        [
++          '[data-slot="hover-card-popup"]',
++          '[data-slot="popover-popup"]',
++          '[data-slot="tooltip-popup"]',
++          '[data-slot="menu-popup"]',
++          '[data-slot="dialog-popup"]',
++          '[data-slot="alert-dialog-popup"]',
++          '[data-slot="command-dialog-popup"]',
++          "[data-sonner-toast]",
++        ].join(", "),
++      );
++  if (!match) return null;
++
++  const slot = match.getAttribute("data-slot") ?? "";
++  const kind = slot.includes("hover-card")
++    ? "hover-card"
++    : slot.includes("tooltip") || match.getAttribute("role") === "tooltip"
++      ? "tooltip"
++      : slot.includes("popover")
++        ? "popover"
++        : slot.includes("menu")
++          ? "menu"
++          : match.hasAttribute("data-sonner-toast")
++            ? "toast"
++            : "dialog";
++  const label =
++    match.getAttribute("aria-label")?.trim() ||
++    readElementText(match, 110);
++  if (!label) return null;
++  return { kind, summary: truncateText(label, 110) };
++}
++
++export class UiContextSessionTracker {
++  private active = false;
++  private startedAt = 0;
++  private trigger: UiContextTrigger | null = null;
++  private dictationActive = false;
++  private dictationIntervals: Array<{ startMs: number; endMs: number | null }> = [];
++  private hoverTrail: HoverTrailEntry[] = [];
++  private activeHover: ActiveHoverState | null = null;
++  private events: UiContextEventEntry[] = [];
++  private lastRoute = "";
++  private lastSelection = "";
++  private lastOverlaySignature = "";
++
++  isActive(): boolean {
++    return this.active;
++  }
++
++  isDictationActive(): boolean {
++    return this.dictationActive;
++  }
++
++  start(trigger: UiContextTrigger, now = Date.now()): void {
++    if (this.active) return;
++    this.active = true;
++    this.startedAt = now;
++    this.trigger = trigger;
++    this.hoverTrail = [];
++    this.activeHover = null;
++    this.events = [];
++    this.dictationIntervals = [];
++    this.lastOverlaySignature = "";
++    this.lastSelection = "";
++    this.lastRoute =
++      typeof window !== "undefined" && window.location
++        ? `${window.location.pathname}${window.location.search}`
++        : "";
++  }
++
++  recordDictationPhase(phase: string, now = Date.now()): void {
++    const isRecording = phase === "starting" || phase === "recording";
++    if (isRecording) {
++      if (!this.active) {
++        this.start("dictation", now);
++      }
++      if (!this.dictationActive) {
++        this.dictationActive = true;
++        const offsetMs = Math.max(0, now - this.startedAt);
++        this.dictationIntervals.push({ startMs: offsetMs, endMs: null });
++        this.pushEvent("dictation started", now);
++      }
++      return;
++    }
++
++    if (this.dictationActive) {
++      this.dictationActive = false;
++      const offsetMs = Math.max(0, now - this.startedAt);
++      const last = this.dictationIntervals.at(-1);
++      if (last && last.endMs === null) last.endMs = offsetMs;
++      if (this.active) {
++        this.pushEvent(
++          phase === "transcribing" ? "dictation stopped (transcribing)" : "dictation ended",
++          now,
++        );
++      }
++    }
++  }
++
++  recordPointerTarget(element: Element | null, now = Date.now()): void {
++    if (!this.active) return;
++    const described = describeUiElement(element);
++    if (this.activeHover && described && this.activeHover.target.key === described.key) {
++      return;
++    }
++    this.flushActiveHover(now);
++    if (!described) return;
++
++    const offsetMs = Math.max(0, now - this.startedAt);
++    const existingIndex = this.hoverTrail.length - 1;
++    const previous = existingIndex >= 0 ? this.hoverTrail[existingIndex] : undefined;
++    if (previous && previous.key === described.key) {
++      previous.lastEnteredAt = now;
++      this.activeHover = { target: described, enteredAt: now, trailIndex: existingIndex };
++      return;
++    }
++
++    const entry: HoverTrailEntry = {
++      key: described.key,
++      region: described.region,
++      summary: described.summary,
++      firstOffsetMs: offsetMs,
++      dwellMs: 0,
++      lastEnteredAt: now,
++    };
++    this.hoverTrail.push(entry);
++    if (this.hoverTrail.length > MAX_HOVER_TRAIL_ITEMS * 2) {
++      this.hoverTrail = this.hoverTrail.slice(-MAX_HOVER_TRAIL_ITEMS);
++    }
++    this.activeHover = {
++      target: described,
++      enteredAt: now,
++      trailIndex: this.hoverTrail.length - 1,
++    };
++  }
++
++  recordClick(element: Element | null, now = Date.now()): void {
++    if (!this.active) return;
++    const described = describeUiElement(element);
++    if (!described) return;
++    this.pushEvent(`click ${described.summary}`, now);
++  }
++
++  recordSelection(text: string, now = Date.now()): void {
++    if (!this.active) return;
++    const normalized = truncateText(text, 100);
++    if (!normalized || normalized === this.lastSelection) return;
++    this.lastSelection = normalized;
++    this.pushEvent(`selected "${normalized}"`, now);
++  }
++
++  recordNavigation(path: string, title?: string, now = Date.now()): void {
++    if (!this.active) return;
++    if (!path || path === this.lastRoute) return;
++    this.lastRoute = path;
++    const suffix = title ? ` ("${truncateText(title, 60)}")` : "";
++    this.pushEvent(`navigated to ${path}${suffix}`, now);
++  }
++
++  recordOverlay(kind: string, action: "opened" | "closed", summary: string, now = Date.now()): void {
++    if (!this.active) return;
++    const clean = truncateText(summary, 110);
++    if (!clean) return;
++    const sig = `${kind}:${action}:${clean}`;
++    if (sig === this.lastOverlaySignature) return;
++    this.lastOverlaySignature = sig;
++    this.pushEvent(`${kind} ${action}: "${clean}"`, now);
++  }
++
++  reset(): void {
++    this.active = false;
++    this.startedAt = 0;
++    this.trigger = null;
++    this.dictationActive = false;
++    this.dictationIntervals = [];
++    this.hoverTrail = [];
++    this.activeHover = null;
++    this.events = [];
++    this.lastRoute = "";
++    this.lastSelection = "";
++    this.lastOverlaySignature = "";
++  }
++
++  peekFormattedContext(now = Date.now(), doc?: Document): string | null {
++    if (!this.active) return null;
++
++    // Snapshot current hover dwell without mutating the running session prematurely.
++    const durationMs = Math.max(0, now - this.startedAt);
++    const trail = this.hoverTrail
++      .map((entry, idx) => {
++        const extra =
++          this.activeHover && this.activeHover.trailIndex === idx
++            ? Math.max(0, now - this.activeHover.enteredAt)
++            : 0;
++        return { ...entry, dwellMs: entry.dwellMs + extra };
++      })
++      .filter((entry, idx, arr) => {
++        const isCurrent = this.activeHover !== null && idx === arr.length - 1;
++        return isCurrent || entry.dwellMs >= MIN_HOVER_TRAIL_DWELL_MS;
++      });
++
++    // Deduplicate adjacent entries that became adjacent after dropping micro-hovers.
++    const collapsedTrail: HoverTrailEntry[] = [];
++    for (const entry of trail) {
++      const prev = collapsedTrail.at(-1);
++      if (prev && prev.key === entry.key) {
++        prev.dwellMs += entry.dwellMs;
++      } else {
++        collapsedTrail.push({ ...entry });
++      }
++    }
++
++    const trimmedTrail = collapsedTrail.slice(-MAX_HOVER_TRAIL_ITEMS);
++    const trimmedEvents = this.events.slice(-MAX_EVENT_ITEMS);
++
++    const lines: string[] = [];
++    const triggerLabel = this.trigger ?? "typing";
++    const dictationNote =
++      this.dictationIntervals.length > 0
++        ? `; dictation ${this.dictationIntervals
++            .map((interval) => `${formatSeconds(interval.startMs)}-${formatSeconds(interval.endMs ?? durationMs)}`)
++            .join(", ")}`
++        : "";
++    lines.push(`Window: ${formatSeconds(durationMs)} (started by ${triggerLabel}${dictationNote})`);
++
++    const targetDoc = doc ?? (typeof document !== "undefined" ? document : undefined);
++    if (targetDoc) {
++      const view = readCurrentViewSnapshot(targetDoc);
++      if (view) lines.push(`View: ${view}`);
++    }
++
++    if (this.activeHover) {
++      lines.push(`Hovering now: ${this.activeHover.target.summary}`);
++    }
++
++    if (trimmedTrail.length > 0) {
++      lines.push("Hover trail:");
++      for (const entry of trimmedTrail) {
++        lines.push(
++          `- +${formatSeconds(entry.firstOffsetMs)} (${formatSeconds(entry.dwellMs)}) ${entry.summary}`,
++        );
++      }
++    }
++
++    if (trimmedEvents.length > 0) {
++      lines.push("UI events:");
++      for (const event of trimmedEvents) {
++        lines.push(`- +${formatSeconds(event.offsetMs)} ${event.text}`);
++      }
++    }
++
++    let body = lines.join("\n");
++    if (body.length > MAX_FORMATTED_CHARS) {
++      body = `${body.slice(0, MAX_FORMATTED_CHARS - 20).trimEnd()}\n…(truncated)`;
++    }
++    return `${OPEN_TAG}${body}${CLOSE_TAG}`;
++  }
++
++  private flushActiveHover(now: number): void {
++    if (!this.activeHover) return;
++    const entry = this.hoverTrail[this.activeHover.trailIndex];
++    if (entry) {
++      entry.dwellMs += Math.max(0, now - this.activeHover.enteredAt);
++    }
++    this.activeHover = null;
++  }
++
++  private pushEvent(text: string, now: number): void {
++    const offsetMs = Math.max(0, now - this.startedAt);
++    this.events.push({ offsetMs, text });
++    if (this.events.length > MAX_EVENT_ITEMS * 2) {
++      this.events = this.events.slice(-MAX_EVENT_ITEMS);
++    }
++  }
++}
++
++export const uiContextTracker = new UiContextSessionTracker();
++
++export function appendUiContextToPrompt(text: string, uiContextBlock: string | null): string {
++  if (!uiContextBlock) return text;
++  const trimmedStart = text.trimStart();
++  if (!trimmedStart || trimmedStart.startsWith("/")) return text;
++  if (text.includes(OPEN_TAG) && text.endsWith(CLOSE_TAG)) return text;
++  return `${text}\n\n${uiContextBlock}`;
++}
++
++export function stripUiContextFromPrompt(text: string): {
++  readonly text: string;
++  readonly uiContext: string | null;
++} {
++  const trimmedEnd = text.trimEnd();
++  if (!trimmedEnd.endsWith(CLOSE_TAG)) {
++    return { text, uiContext: null };
++  }
++  const closeIndex = trimmedEnd.length - CLOSE_TAG.length;
++  const openIndex = trimmedEnd.lastIndexOf(OPEN_TAG, closeIndex);
++  if (openIndex < 0) {
++    return { text, uiContext: null };
++  }
++  if (openIndex > 0 && trimmedEnd[openIndex - 1] !== "\n") {
++    return { text, uiContext: null };
++  }
++  const uiContext = trimmedEnd.slice(openIndex + OPEN_TAG.length, closeIndex).trim();
++  const visible = trimmedEnd.slice(0, openIndex).trimEnd();
++  return { text: visible, uiContext: uiContext.length > 0 ? uiContext : null };
++}
++
++function isComposerTypingKeydown(event: KeyboardEvent): boolean {
++  if (event.metaKey || event.ctrlKey || event.altKey) return false;
++  if (
++    event.key === "Shift" ||
++    event.key === "Control" ||
++    event.key === "Alt" ||
++    event.key === "Meta" ||
++    event.key === "Escape" ||
++    event.key === "Tab" ||
++    event.key === "CapsLock" ||
++    event.key.startsWith("Arrow") ||
++    event.key.startsWith("F")
++  ) {
++    return false;
++  }
++  const target = event.target instanceof Element ? event.target : null;
++  if (!target) return false;
++  return Boolean(
++    target.closest(
++      '[data-workspace-area="composer"] [contenteditable="true"], [data-composer-prompt-surface="true"] [contenteditable="true"]',
++    ),
++  );
++}
++
++/**
++ * Installs window/document listeners that feed `uiContextTracker`.
++ * Pointer/click/overlay tracking only records while a composing or dictation session is active.
++ */
++export function attachGlobalUiContextListeners(
++  tracker: UiContextSessionTracker = uiContextTracker,
++  doc: Document = document,
++): () => void {
++  let lastPointerSample = 0;
++
++  const onKeyDown = (event: KeyboardEvent) => {
++    if (!tracker.isActive() && isComposerTypingKeydown(event)) {
++      tracker.start("typing");
++    }
++  };
++
++  const onPointerMove = (event: PointerEvent) => {
++    if (!tracker.isActive()) return;
++    const now = Date.now();
++    if (now - lastPointerSample < POINTER_THROTTLE_MS) return;
++    lastPointerSample = now;
++    const target = event.target instanceof Element ? event.target : null;
++    tracker.recordPointerTarget(target, now);
++  };
++
++  const onClick = (event: MouseEvent) => {
++    if (!tracker.isActive()) return;
++    const target = event.target instanceof Element ? event.target : null;
++    tracker.recordClick(target);
++  };
++
++  const onSelectionChange = () => {
++    if (!tracker.isActive()) return;
++    const selection = doc.getSelection();
++    if (!selection || selection.isCollapsed) return;
++    const anchor =
++      selection.anchorNode instanceof Element
++        ? selection.anchorNode
++        : selection.anchorNode?.parentElement ?? null;
++    // Skip selections inside the composer editor itself.
++    if (anchor?.closest('[data-workspace-area="composer"]')) return;
++    tracker.recordSelection(selection.toString());
++  };
++
++  const mutationObserver =
++    typeof MutationObserver !== "undefined"
++      ? new MutationObserver((mutations) => {
++          if (!tracker.isActive()) return;
++          for (const mutation of mutations) {
++            for (const added of mutation.addedNodes) {
++              if (!(added instanceof Element)) continue;
++              const overlay = describeOverlayNode(added);
++              if (overlay) tracker.recordOverlay(overlay.kind, "opened", overlay.summary);
++            }
++          }
++        })
++      : null;
++
++  if (mutationObserver && doc.body) {
++    mutationObserver.observe(doc.body, { childList: true, subtree: true });
++  }
++
++  doc.addEventListener("keydown", onKeyDown, true);
++  doc.addEventListener("pointermove", onPointerMove, { capture: true, passive: true });
++  doc.addEventListener("click", onClick, true);
++  doc.addEventListener("selectionchange", onSelectionChange);
++
++  return () => {
++    doc.removeEventListener("keydown", onKeyDown, true);
++    doc.removeEventListener("pointermove", onPointerMove, true);
++    doc.removeEventListener("click", onClick, true);
++    doc.removeEventListener("selectionchange", onSelectionChange);
++    mutationObserver?.disconnect();
++  };
++}
+diff --git a/apps/web/src/routes/__root.tsx b/apps/web/src/routes/__root.tsx
+index d449b388dc..c4264306a2 100644
+--- a/apps/web/src/routes/__root.tsx
++++ b/apps/web/src/routes/__root.tsx
+@@ -44,6 +44,7 @@ import { DesktopHostRequestNotice } from "../components/cloud/HostRequests";
+ import { ConnectDeviceApprovalCoordinator } from "../components/ConnectDeviceApprovalCoordinator";
+ import { ChatGptWelcomeCoordinator } from "../components/settings/ChatGptWelcomeCoordinator";
+ import { ThemeEditorHost } from "../components/settings/ThemeEditorHost";
++import { UiContextTrackerCoordinator } from "../components/UiContextTrackerCoordinator";
+ import { useCopyToClipboard } from "../hooks/useCopyToClipboard";
+ import { Button } from "../components/ui/button";
+ import { StandalonePage, StandalonePageHeader } from "../components/ui/standalone-page";
+@@ -265,6 +266,7 @@ function RootRouteBranch() {
+       )}
+       {/* Above both shells and the router, so drafts survive navigation, including to /welcome. */}
+       <ThemeEditorHost />
++      <UiContextTrackerCoordinator />
+     </>
+   );
+ }
+diff --git a/apps/web/src/speech/voiceInputSession.ts b/apps/web/src/speech/voiceInputSession.ts
+index a7cb8924cc..e0ce012df4 100644
+--- a/apps/web/src/speech/voiceInputSession.ts
++++ b/apps/web/src/speech/voiceInputSession.ts
+@@ -438,6 +438,7 @@ export class VoiceInputSession {
+   private publish(snapshot: VoiceInputSessionSnapshot): void {
+     this.snapshot = snapshot;
+     for (const listener of this.listeners) listener();
++    for (const listener of globalVoiceSnapshotListeners) listener(snapshot);
+   }
+ 
+   private publishActivity(activity: VoiceInputSessionActivity): void {
+@@ -637,3 +638,12 @@ export function hasPresentedActiveVoiceInput(): boolean {
+   }
+   return false;
+ }
++
++const globalVoiceSnapshotListeners = new Set<(snapshot: VoiceInputSessionSnapshot) => void>();
++
++export function subscribeGlobalVoiceInputSnapshot(
++  listener: (snapshot: VoiceInputSessionSnapshot) => void,
++): () => void {
++  globalVoiceSnapshotListeners.add(listener);
++  return () => globalVoiceSnapshotListeners.delete(listener);
++}
