@@ -7,7 +7,7 @@ Leave a thread while typing in its side chat, come back, and the side chat still
 - A subagent tab gets focus back too. It has no message input, so its pane takes it.
 - If the side chat was closed meanwhile, or another tab is in front, the main chat gets focus.
 - Other panel tabs, such as files, diffs and the browser, still return to the main chat, as in the official app. Terminals already return to themselves there.
-- It lasts until the app reloads or restarts.
+- It survives reloads and restarts.
 
 Run `./install.sh side-chat-return` from the repository root, then [activate the frontend](../../../README.md#activate-once).
 
