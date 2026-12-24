@@ -1,0 +1,285 @@
+diff --git a/apps/web/src/components/chat/AssistantSelectionToolbar.tsx b/apps/web/src/components/chat/AssistantSelectionToolbar.tsx
+index 548dd7f0b2..8de19651c1 100644
+--- a/apps/web/src/components/chat/AssistantSelectionToolbar.tsx
++++ b/apps/web/src/components/chat/AssistantSelectionToolbar.tsx
+@@ -12,13 +12,7 @@ import {
+   SHIFT_CITE_EVENT,
+   type ShiftCiteDetail,
+ } from "~/lib/shiftCite";
+-import {
+-  HighlighterIcon,
+-  MessageSquarePlusIcon,
+-  MessagesSquareIcon,
+-  QuoteIcon,
+-  Volume2Icon,
+-} from "lucide-react";
++import { MessagesSquareIcon, QuoteIcon, Volume2Icon } from "lucide-react";
+ import {
+   type MouseEvent,
+   use,
+@@ -36,7 +30,6 @@ import {
+   captureAssistantTextSelection,
+   type AssistantCitationSourceAnchor,
+ } from "~/lib/assistantTextSelection";
+-import { THREAD_HIGHLIGHT_SELECTION_EVENT } from "~/lib/threadHighlights";
+ import { isEditableFocused } from "~/lib/editableFocus";
+ import { useClientSettings } from "~/hooks/useSettings";
+ import { distanceToRect, lastPointer, type Point, trackPointer } from "~/lib/lastPointer";
+@@ -513,14 +506,6 @@ export function AssistantSelectionToolbar({
+     view.getSelection()?.removeAllRanges();
+     dismiss();
+   };
+-  const highlightSelection = (openComment: boolean) => {
+-    viewport?.dispatchEvent(
+-      new CustomEvent(THREAD_HIGHLIGHT_SELECTION_EVENT, {
+-        detail: { openComment },
+-      }),
+-    );
+-    dismiss();
+-  };
+   if (!onCite && !onAskInSideChat && !readable) return null;
+   const slot = viewport && findSelectionActionsSlot(viewport);
+   return createPortal(
+@@ -584,26 +569,6 @@ export function AssistantSelectionToolbar({
+           {gt`Read from here`}
+         </Button>
+       ) : null}
+-      <Button
+-        type="button"
+-        size="sm"
+-        variant="ghost"
+-        title="Highlight (Ctrl+Alt+H)"
+-        onClick={() => highlightSelection(false)}
+-      >
+-        <HighlighterIcon aria-hidden="true" />
+-        Highlight
+-      </Button>
+-      <Button
+-        type="button"
+-        size="sm"
+-        variant="ghost"
+-        title="Highlight and comment (Ctrl+Alt+M)"
+-        onClick={() => highlightSelection(true)}
+-      >
+-        <MessageSquarePlusIcon aria-hidden="true" />
+-        Comment
+-      </Button>
+     </div>,
+     slot ?? portalContainer ?? document.body,
+   );
+diff --git a/apps/web/src/components/chat/ThreadHighlightsLayer.tsx b/apps/web/src/components/chat/ThreadHighlightsLayer.tsx
+index 4a00681321..4e5691146f 100644
+--- a/apps/web/src/components/chat/ThreadHighlightsLayer.tsx
++++ b/apps/web/src/components/chat/ThreadHighlightsLayer.tsx
+@@ -1,6 +1,4 @@
+ import {
+-  HighlighterIcon,
+-  MessageSquarePlusIcon,
+   MessageSquareTextIcon,
+   StickyNoteIcon,
+   Trash2Icon,
+@@ -32,7 +30,6 @@ import {
+   removeThreadAnnotation,
+   resolveHighlightRange,
+   subscribeThreadAnnotations,
+-  THREAD_HIGHLIGHT_SELECTION_EVENT,
+   type ThreadHighlightAnnotation,
+   type ThreadNoteAnnotation,
+   updateThreadAnnotationComment,
+@@ -108,13 +105,6 @@ function findClosestBlockRangeInMessage(
+   return range;
+ }
+ 
+-function isEditableTarget(target: EventTarget | null): boolean {
+-  if (!(target instanceof HTMLElement)) return false;
+-  if (target.isContentEditable) return true;
+-  const tag = target.tagName;
+-  return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+-}
+-
+ /** A thread note field, styled like the native citation comment box. */
+ function NoteEditor(props: {
+   id: string;
+@@ -198,10 +188,6 @@ export function ThreadHighlightsLayer({ viewport, threadRef }: ThreadHighlightsL
+   useEffect(() => setNotesOpen(false), [threadKey]);
+   const [draftNote, setDraftNote] = useState("");
+ 
+-  const [userSelectionRect, setUserSelectionRect] = useState<{
+-    top: number;
+-    left: number;
+-  } | null>(null);
+ 
+   const geometriesRef = useRef<HighlightGeometry[]>([]);
+   geometriesRef.current = geometries;
+@@ -440,7 +426,6 @@ export function ThreadHighlightsLayer({ viewport, threadRef }: ThreadHighlightsL
+ 
+       const created = addThreadHighlight(threadKey, anchor, "");
+       selection?.removeAllRanges();
+-      setUserSelectionRect(null);
+       if (openComment) {
+         setEditingHighlightId(created.id);
+         setEditingHighlightIsNew(true);
+@@ -451,53 +436,6 @@ export function ThreadHighlightsLayer({ viewport, threadRef }: ThreadHighlightsL
+     [viewport, threadKey],
+   );
+ 
+-  // Listen for selection toolbar custom events.
+-  useEffect(() => {
+-    if (!viewport) return;
+-    const onToolbarEvent = (event: Event) => {
+-      const detail = (event as CustomEvent<{ openComment?: boolean }>).detail;
+-      highlightCurrentSelection(Boolean(detail?.openComment));
+-    };
+-    viewport.addEventListener(THREAD_HIGHLIGHT_SELECTION_EVENT, onToolbarEvent);
+-    return () => {
+-      viewport.removeEventListener(THREAD_HIGHLIGHT_SELECTION_EVENT, onToolbarEvent);
+-    };
+-  }, [viewport, highlightCurrentSelection]);
+-
+-  // Keyboard shortcuts: Ctrl+Alt+H (highlight selection), Ctrl+Alt+M (comment on selection or add note).
+-  useEffect(() => {
+-    if (!viewport || !threadKey) return;
+-    const win = viewport.ownerDocument.defaultView;
+-    if (!win) return;
+-
+-    const onKeyDown = (event: KeyboardEvent) => {
+-      if (!event.ctrlKey || !event.altKey || event.metaKey || event.shiftKey) return;
+-      const key = event.key.toLowerCase();
+-      if (key === "h") {
+-        if (highlightCurrentSelection(false)) {
+-          event.preventDefault();
+-          event.stopPropagation();
+-        }
+-      } else if (key === "m") {
+-        if (highlightCurrentSelection(true)) {
+-          event.preventDefault();
+-          event.stopPropagation();
+-        } else if (!isEditableTarget(event.target)) {
+-          event.preventDefault();
+-          event.stopPropagation();
+-          setAddingNote(true);
+-          setEditingNoteId(null);
+-          setDraftNote("");
+-        }
+-      }
+-    };
+-
+-    win.addEventListener("keydown", onKeyDown, true);
+-    return () => {
+-      win.removeEventListener("keydown", onKeyDown, true);
+-    };
+-  }, [viewport, threadKey, highlightCurrentSelection]);
+-
+   // Shift+Alt hover-select & tap-select (like Shift select/cite, but for Highlight & Comment):
+   // - Hold Shift+Alt + move mouse over text in a message -> selects from anchor to pointer; release -> highlight & open comment box.
+   // - Tap Shift+Alt over a message block -> selects that block, highlights it, and opens the comment box.
+@@ -669,45 +607,6 @@ export function ThreadHighlightsLayer({ viewport, threadRef }: ThreadHighlightsL
+     };
+   }, [viewport]);
+ 
+-  // Show a compact Highlight / Comment pill when selecting text inside a user message
+-  // (assistant messages already have AssistantSelectionToolbar).
+-  useEffect(() => {
+-    if (!viewport || !threadKey) return;
+-    const doc = viewport.ownerDocument;
+-    const onSelectionChange = () => {
+-      const selection = doc.defaultView?.getSelection() ?? null;
+-      if (!selection || selection.isCollapsed || selection.rangeCount === 0) {
+-        setUserSelectionRect(null);
+-        return;
+-      }
+-      const range = selection.getRangeAt(0);
+-      if (!viewport.contains(range.commonAncestorContainer)) {
+-        setUserSelectionRect(null);
+-        return;
+-      }
+-      const msg = findMessageContainer(range.startContainer, viewport);
+-      if (!msg || msg.dataset.messageRole !== "user") {
+-        setUserSelectionRect(null);
+-        return;
+-      }
+-      if (!captureSelectionHighlightAnchor(viewport, selection)) {
+-        setUserSelectionRect(null);
+-        return;
+-      }
+-      const rect = range.getBoundingClientRect();
+-      const vpRect = viewport.getBoundingClientRect();
+-      setUserSelectionRect({
+-        top: Math.max(8, rect.top - vpRect.top - 36),
+-        left: Math.max(8, Math.min(vpRect.width - 170, rect.left - vpRect.left)),
+-      });
+-    };
+-
+-    doc.addEventListener("selectionchange", onSelectionChange);
+-    return () => {
+-      doc.removeEventListener("selectionchange", onSelectionChange);
+-    };
+-  }, [viewport, threadKey]);
+-
+   // Compute non-overlapping margin card vertical positions.
+   const marginCards = useMemo<MarginCardLayout[]>(() => {
+     if (marginLeft === null) return [];
+@@ -990,33 +889,6 @@ export function ThreadHighlightsLayer({ viewport, threadRef }: ThreadHighlightsL
+         </div>
+       ) : null}
+ 
+-      {/* Floating Highlight / Comment pill for user-message selections */}
+-      {userSelectionRect ? (
+-        <div
+-          data-thread-highlight-user-pill="true"
+-          className="pointer-events-auto absolute z-30 flex items-center gap-0.5 rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-md"
+-          style={{ top: userSelectionRect.top, left: userSelectionRect.left }}
+-          onPointerDown={(event) => event.preventDefault()}
+-        >
+-          <button
+-            type="button"
+-            className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs hover:bg-accent"
+-            onClick={() => highlightCurrentSelection(false)}
+-          >
+-            <HighlighterIcon className="size-3.5" />
+-            <span>Highlight</span>
+-          </button>
+-          <button
+-            type="button"
+-            className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs hover:bg-accent"
+-            onClick={() => highlightCurrentSelection(true)}
+-          >
+-            <MessageSquarePlusIcon className="size-3.5" />
+-            <span>Comment</span>
+-          </button>
+-        </div>
+-      ) : null}
+-
+       {/* Standalone thread notes: a tab in the gap beside the chat column, under the header */}
+       <div
+         data-thread-notes-container="true"
+@@ -1029,7 +901,7 @@ export function ThreadHighlightsLayer({ viewport, threadRef }: ThreadHighlightsL
+           type="button"
+           ref={noteTabRef}
+           data-thread-note-tab="true"
+-          title="Thread notes (Ctrl+Alt+M adds one)"
++          title="Thread notes"
+           aria-label="Thread notes"
+           aria-expanded={showNotes}
+           className={cn(
+@@ -1107,7 +979,6 @@ export function ThreadHighlightsLayer({ viewport, threadRef }: ThreadHighlightsL
+               <button
+                 type="button"
+                 data-thread-note-add="true"
+-                title="Add a thread note (Ctrl+Alt+M)"
+                 className="shrink-0 rounded-full border border-border bg-popover px-2.5 py-1 text-2xs text-muted-foreground shadow-lg hover:text-foreground"
+                 onClick={() => {
+                   setAddingNote(true);
+diff --git a/apps/web/src/lib/threadHighlights.ts b/apps/web/src/lib/threadHighlights.ts
+index 2f0e0a2ec6..9287228d2f 100644
+--- a/apps/web/src/lib/threadHighlights.ts
++++ b/apps/web/src/lib/threadHighlights.ts
+@@ -34,8 +34,6 @@ export interface SelectionHighlightAnchor {
+ }
+ 
+ export const THREAD_HIGHLIGHTS_STORAGE_KEY = "t3code:thread-highlights:v1";
+-export const THREAD_HIGHLIGHT_SELECTION_EVENT = "t3-thread-highlight-selection";
+-
+ const EMPTY_ANNOTATIONS: readonly ThreadAnnotation[] = [];
+ const CONTEXT_CHARS = 32;
+ 
