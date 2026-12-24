@@ -1,42 +1,16 @@
 diff --git a/apps/web/src/components/sidebar/SidebarThreadRow.tsx b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
-index 57958a97db..aa99a92148 100644
+index ca7ca0b376..cb7fc76fe3 100644
 --- a/apps/web/src/components/sidebar/SidebarThreadRow.tsx
 +++ b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
-@@ -3,6 +3,7 @@ import { useSharedThreadPullRequestBadge } from "~/state/pullRequests";
- import { useAtomMount, useAtomValue } from "@effect/atom-react";
- import { asLaunchingThread, isThreadRunWorking } from "@t3tools/client-runtime/state/thread-inbox";
- import { ThreadHoverCard, ThreadHoverCardTrigger } from "../ThreadHoverCard";
+@@ -177,6 +177,7 @@ import { visibleClock } from "~/lib/visibleClock";
+ import { useThreadHasUnsentDraft } from "../../composerDraftStore";
+ import { useThreadIntentPrefetch } from "./useThreadIntentPrefetch";
+ import { useThreadLines } from "./threadSummaryStore";
 +import { ThreadNotesCount } from "./ThreadNotesCount";
- import { SnoozeHoverPicker } from "./SnoozeHoverPicker";
- import { ThreadTerminalStatusButton } from "../ThreadStatusIndicators";
- import { discardComposerDraft } from "../../lib/discardComposerDraft";
-@@ -1095,12 +1096,12 @@ export function resolveSidebarThreadStatus(
-           icon: "connection" as const,
-           className: "text-muted-foreground",
-         }
--      : resolveThreadStatusPresentation(gt, {
-+      : (resolveThreadStatusPresentation(gt, {
-           status,
-           goal: thread.goal?.status === "active",
-           woke: isWoke,
-           unread: isUnread,
--        }) ?? resolveSideChatsStatusPresentation(gt, thread.workingSideChats?.length ?? 0);
-+        }) ?? resolveSideChatsStatusPresentation(gt, thread.workingSideChats?.length ?? 0));
-   return { status, topStatus, isWoke, isUnread };
- }
  
-@@ -1251,7 +1252,9 @@ type SidebarThreadRowProps = {
-   timestampFormat: TimestampFormat;
-   onThreadClick: (event: ReactMouseEvent, threadRef: ScopedThreadRef) => void;
-   onThreadActivate: (threadRef: ScopedThreadRef) => void;
--  onOpenSideChat?: ((threadRef: ScopedThreadRef, sideChatId: SidebarThreadSummary["id"]) => void) | undefined;
-+  onOpenSideChat?:
-+    | ((threadRef: ScopedThreadRef, sideChatId: SidebarThreadSummary["id"]) => void)
-+    | undefined;
-   onStartRename: (threadRef: ScopedThreadRef, title: string) => void;
-   onRenameTitleChange: (title: string) => void;
-   onCommitRename: (threadRef: ScopedThreadRef, title: string) => void;
-@@ -2071,6 +2074,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+ // The fields thread rows show. Provider status pushes refresh `checkedAt`,
+ // status and auth on every provider; leaving those out keeps each
+@@ -1968,6 +1969,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
              data-testid="sidebar-thread-model"
              className="pointer-events-none inline-flex min-w-0 max-w-full shrink items-center gap-1"
            >
