@@ -1,5 +1,214 @@
+diff --git a/apps/web/src/components/ChatMarkdown.tsx b/apps/web/src/components/ChatMarkdown.tsx
+index b89922de18..addf54d94c 100644
+--- a/apps/web/src/components/ChatMarkdown.tsx
++++ b/apps/web/src/components/ChatMarkdown.tsx
+@@ -1215,7 +1215,12 @@ function useChatMarkdownState(
+       return;
+     }
+     const openAt = (path: string) =>
+-      openFileLink(threadRef, resolvePanelFilePath(threadRef, path, cwd), fileLinkMeta.line);
++      openFileLink(
++        threadRef,
++        resolvePanelFilePath(threadRef, path, cwd),
++        fileLinkMeta.line,
++        fileLinkMeta.endLine === undefined ? undefined : { endLine: fileLinkMeta.endLine },
++      );
+     if (
+       fileLinkMeta.workspaceLookupPath === null ||
+       !cwd ||
+diff --git a/apps/web/src/components/chat/MessagesTimeline.browser.test.tsx b/apps/web/src/components/chat/MessagesTimeline.browser.test.tsx
+index a735e23d0c..aada6bf24f 100644
+--- a/apps/web/src/components/chat/MessagesTimeline.browser.test.tsx
++++ b/apps/web/src/components/chat/MessagesTimeline.browser.test.tsx
+@@ -62,6 +62,7 @@ import { TimelineRowCtx } from "./timelineRowContext";
+ import { collectThreadFindRanges } from "./threadFindHighlights";
+ import { __setClientSettingsForTests } from "../../hooks/useSettings";
+ import { rememberTimelinePosition } from "./timelineScrollAnchoring";
++import { useRightPanelStore } from "~/rightPanelStore";
+ import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
+ 
+ const environmentQuery = vi.hoisted(() => ({
+@@ -2423,6 +2424,40 @@ describe("MessagesTimeline attachments", () => {
+     );
+   });
+ 
++  it("opens a clicked file quote at its page with the text to find", async () => {
++    const quote = {
++      version: 1 as const,
++      kind: "review-comment" as const,
++      contextId: ComposerContextId.make("review-comment_quote"),
++      label: "docs/paper.pdf:Page 3",
++      sectionId: "file:docs/paper.pdf",
++      sectionTitle: "File comment",
++      filePath: "docs/paper.pdf",
++      startIndex: 2,
++      endIndex: 2,
++      rangeLabel: "Page 3",
++      text: "",
++      diff: "A quoted finding",
++      fenceLanguage: "text",
++    };
++    await using screen = await renderTimeline([
++      message(`What about this?\n\n${formatComposerContextReference(quote)}`, {
++        context: { version: 1, records: [quote] },
++      }),
++    ]);
++    await click(screen.button(/^Preview .*paper\.pdf/));
++    const surfaces = Object.values(useRightPanelStore.getState().byThreadKey).flatMap(
++      (panel) => panel?.surfaces ?? [],
++    );
++    expect(surfaces).toContainEqual(
++      expect.objectContaining({
++        kind: "file",
++        relativePath: "docs/paper.pdf",
++        revealDetail: { text: "A quoted finding", page: 3 },
++      }),
++    );
++  });
++
+   it("shows the quoted lines of a file comment on a .diff file", async () => {
+     const comment = {
+       version: 1 as const,
+diff --git a/apps/web/src/components/chat/RightPanelSurfaceContent.tsx b/apps/web/src/components/chat/RightPanelSurfaceContent.tsx
+index 74066977ef..c3fc3ac8a0 100644
+--- a/apps/web/src/components/chat/RightPanelSurfaceContent.tsx
++++ b/apps/web/src/components/chat/RightPanelSurfaceContent.tsx
+@@ -236,6 +236,7 @@ function FilePanel(
+       {...(attachment ? { attachment } : {})}
+       keptDocumentPaths={props.keptDocumentPaths}
+       revealLine={surface.kind === "file" ? (surface.revealLine ?? null) : null}
++      revealDetail={surface.kind === "file" ? surface.revealDetail : undefined}
+       revealRequestId={surface.kind === "file" ? surface.revealRequestId : 0}
+       onOpenFile={files.onOpenFile}
+       onAttachFile={files.onAttachFile}
+diff --git a/apps/web/src/components/chat/UserMessageContextChips.tsx b/apps/web/src/components/chat/UserMessageContextChips.tsx
+index 465d0c4071..b25af04bec 100644
+--- a/apps/web/src/components/chat/UserMessageContextChips.tsx
++++ b/apps/web/src/components/chat/UserMessageContextChips.tsx
+@@ -6,7 +6,8 @@ import { resolvePathLinkTarget } from "@t3tools/shared/fileLinks";
+ import { documentChipKindForFileName } from "~/pierre-icons";
+ import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
+ import { ReadOnlySourcePreview } from "../files/AttachmentFilePreview";
+-import { useRightPanelStore } from "~/rightPanelStore";
++import { type FileRevealDetail, useRightPanelStore } from "~/rightPanelStore";
++import { FileLinkOpenerContext } from "../files/fileLinkOpener";
+ import { readThreadShell } from "~/state/entities";
+ import {
+   COMPOSER_CONTEXT_KINDS,
+@@ -81,6 +82,27 @@ function preloadUserMessageReviewCommentCard(): void {
+   preloadChunk(loadUserMessageReviewCommentCard);
+ }
+ 
++/** Where a quote sits: its source lines, or its text (and PDF page) in the rendered file. */
++export function fileQuoteReveal(
++  record: Pick<
++    Extract<KnownComposerContextRecord, { kind: "review-comment" }>,
++    "rangeLabel" | "diff"
++  >,
++): { line: number | undefined; detail: FileRevealDetail | undefined } {
++  const lines = /^L(\d+)(?: to L(\d+))?/u.exec(record.rangeLabel);
++  if (lines) {
++    return {
++      line: Number(lines[1]),
++      detail: lines[2] ? { endLine: Number(lines[2]) } : undefined,
++    };
++  }
++  const page = /^Pages? (\d+)/u.exec(record.rangeLabel)?.[1];
++  return {
++    line: undefined,
++    detail: { text: record.diff, ...(page ? { page: Number(page) } : {}) },
++  };
++}
++
+ function FileQuoteCard(props: {
+   record: Extract<KnownComposerContextRecord, { kind: "review-comment" }>;
+   label: string;
+@@ -93,12 +115,21 @@ function FileQuoteCard(props: {
+   const language = getFiletypeFromFileName(props.record.filePath);
+   const { lines, code } = fileQuotePreview(props.record);
+   const plain = lines.map((line) => <span key={line.number}>{line.text}</span>);
++  const { threadRef } = use(TimelineRowCtx);
++  const openFileLink = use(FileLinkOpenerContext);
+ 
+   return (
+     <Popover>
+       <PopoverTrigger
+-        aria-label={gt`${{ label: props.title }}. Show details`}
++        openOnHover={threadRef !== null}
++        aria-label={gt`Preview ${{ name: props.title }}`}
+         data-markdown-copy={props.copyMarkdown}
++        onClick={(event) => {
++          if (!threadRef) return;
++          event.preventBaseUIHandler();
++          const { line, detail } = fileQuoteReveal(props.record);
++          openFileLink(threadRef, props.record.filePath, line, detail);
++        }}
+         onPointerEnter={preloadUserMessageReviewCommentCard}
+         onFocus={preloadUserMessageReviewCommentCard}
+         render={
+diff --git a/apps/web/src/components/files/BrowserDocumentFrame.tsx b/apps/web/src/components/files/BrowserDocumentFrame.tsx
+index 2c21fe9999..1c726ebe6d 100644
+--- a/apps/web/src/components/files/BrowserDocumentFrame.tsx
++++ b/apps/web/src/components/files/BrowserDocumentFrame.tsx
+@@ -43,7 +43,7 @@ import {
+ import { isElectron } from "~/env";
+ import { FileSurfaceLoading } from "./fileSurfaceChrome";
+ import { createPositionMemory, PreviewPositionKey } from "./previewPosition";
+-import type { PdfViewState } from "./PdfViewer";
++import type { PdfPageReveal, PdfViewState } from "./PdfViewer";
+ 
+ import { useOpenLink } from "~/browser/useOpenLink";
+ import { ExpandedImageDialog } from "~/components/chat/ExpandedImageDialog";
+@@ -96,6 +96,7 @@ function PdfDocument(props: {
+   threadRef: ScopedThreadRef | undefined;
+   reconnects: number;
+   actions?: ReactNode;
++  reveal?: PdfPageReveal | undefined;
+ }) {
+   const [view, setView] = useState<PdfViewState>({ page: 0, offset: 0, zoom: null, left: 0 });
+   return (
+@@ -110,6 +111,7 @@ function PdfDocument(props: {
+       threadRef={props.threadRef}
+       reconnects={props.reconnects}
+       actions={props.actions}
++      reveal={props.reveal}
+     />
+   );
+ }
+@@ -125,6 +127,7 @@ function PdfDocumentRevision(props: {
+   threadRef: ScopedThreadRef | undefined;
+   reconnects: number;
+   actions?: ReactNode;
++  reveal?: PdfPageReveal | undefined;
+ }) {
+   const [src] = useState(props.src);
+   const openLink = useOpenLink(props.threadRef);
+@@ -157,6 +160,7 @@ function PdfDocumentRevision(props: {
+           void openLink(url, { event }).catch((cause: unknown) => console.error(cause));
+         }}
+         actions={props.actions}
++        reveal={props.reveal}
+       />
+     </Suspense>
+   );
+@@ -183,6 +187,7 @@ export function BrowserDocumentFrame(props: {
+   readonly onComplete?: () => void;
+   /** Toolbar actions for the in-app PDF viewer; Chromium's own viewer brings its own. */
+   readonly pdfActions?: ReactNode;
++  readonly pdfReveal?: PdfPageReveal | undefined;
+ }) {
+   const key = props.documentKey ?? props.src;
+   return props.pdf ? (
+@@ -195,6 +200,7 @@ export function BrowserDocumentFrame(props: {
+       threadRef={props.threadRef}
+       reconnects={props.reconnects ?? 0}
+       actions={props.pdfActions}
++      reveal={props.pdfReveal}
+     />
+   ) : props.htmlRender ? (
+     <HtmlRenderDocument
 diff --git a/apps/web/src/components/files/ChunkedMarkdown.tsx b/apps/web/src/components/files/ChunkedMarkdown.tsx
-index 5803b15c0a..eda112a8c7 100644
+index 5803b15c0a..3add86380e 100644
 --- a/apps/web/src/components/files/ChunkedMarkdown.tsx
 +++ b/apps/web/src/components/files/ChunkedMarkdown.tsx
 @@ -3,7 +3,13 @@ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
@@ -17,72 +226,61 @@ index 5803b15c0a..eda112a8c7 100644
  
  import {
    decodeMarkdownFragmentId,
-@@ -26,6 +32,7 @@ import { FileMarkdownPreview, fileMarkdownBaseDir } from "./FileMarkdownPreview"
+@@ -26,6 +32,13 @@ import { FileMarkdownPreview, fileMarkdownBaseDir } from "./FileMarkdownPreview"
  import { RenderedMarkdownFind } from "./RenderedMarkdownFind";
  import { selectRenderedContentOnSelectAll } from "./fileSurfaceChrome";
  import { createPositionMemory, previewPositionKey } from "./previewPosition";
-+import { findRenderedLines, paintRenderedReveal, scrollRangeToThird } from "./renderedLineReveal";
++import {
++  compactText,
++  findQuotedText,
++  findRenderedLines,
++  holdRevealedRange,
++  paintRenderedReveal,
++} from "./renderedLineReveal";
  import { buildFileLinkParentSuffixByPath, fileLinkLabel } from "@t3tools/shared/fileLinks";
  import { maskMarkdownFrontmatter } from "@t3tools/shared/markdownFrontmatter";
  import { chatMarkdownImageSource } from "@t3tools/shared/markdownHast";
-@@ -438,6 +445,56 @@ function useSelectedRowIndices(container: HTMLElement | null) {
+@@ -438,6 +451,39 @@ function useSelectedRowIndices(container: HTMLElement | null) {
    return span ? Array.from({ length: span[1] - span[0] + 1 }, (_, i) => span[0] + i) : undefined;
  }
  
-+export interface RenderedReveal {
-+  readonly line: number;
-+  readonly endLine: number | null;
-+  readonly requestId: number;
++/** The piece a quote starts in, matching its rendered text, or at least its first line. */
++function quotedChunkIndex(
++  chunks: readonly MarkdownChunk[],
++  quote: string,
++  render: (markdown: string) => string,
++): number {
++  const full = compactText(quote);
++  const firstLine = compactText(quote.split("\n").find((line) => line.trim()) ?? "");
++  if (!full) return -1;
++  let text = "";
++  let firstLineRow = -1;
++  const starts: number[] = [];
++  for (const [index, chunk] of chunks.entries()) {
++    const from = Math.max(0, text.length - full.length);
++    starts.push(text.length);
++    text += compactText(
++      chunk.text.length > LARGE_MARKDOWN_CHUNK_MAX_CHARS ? chunk.text : render(chunk.text),
++    );
++    const found = text.indexOf(full, from);
++    if (found >= 0) return starts.findLastIndex((start) => start <= found);
++    if (firstLineRow < 0 && text.indexOf(firstLine, starts[index]) >= 0) firstLineRow = index;
++  }
++  return firstLineRow;
 +}
 +
-+const REVEAL_HOLD_FRAMES = 60;
-+
-+/**
-+ * Rows above the range settle their real heights, and the row itself can re-render, for a while
-+ * after mounting. Keep the lines a third of the way down and painted until the user takes over.
-+ */
-+function holdRevealedRange(
-+  first: Range,
-+  surface: HTMLElement,
-+  locate: () => Range | null,
-+  paint: (range: Range) => void,
-+) {
-+  let range: Range | null = first;
-+  let frames = REVEAL_HOLD_FRAMES;
-+  let scrolls = true;
-+  const view = surface.ownerDocument.defaultView ?? window;
-+  const stopScrolling = () => {
-+    scrolls = false;
-+  };
-+  const stop = () => {
-+    frames = 0;
-+    stopScrolling();
-+    surface.removeEventListener("wheel", stopScrolling);
-+    surface.removeEventListener("pointerdown", stop, true);
-+    view.removeEventListener("keydown", stopScrolling, true);
-+  };
-+  surface.addEventListener("wheel", stopScrolling, { passive: true });
-+  surface.addEventListener("pointerdown", stop, { passive: true, capture: true });
-+  view.addEventListener("keydown", stopScrolling, true);
-+  const hold = () => {
-+    if (frames-- <= 0 || !surface.isConnected) {
-+      stop();
-+      return;
-+    }
-+    if (!range || range.collapsed || !range.startContainer.isConnected) {
-+      range = locate();
-+      if (range) paint(range);
-+    }
-+    if (range && scrolls) scrollRangeToThird(range, surface);
-+    requestAnimationFrame(hold);
-+  };
-+  requestAnimationFrame(hold);
++export interface RenderedReveal {
++  readonly line: number | null;
++  readonly endLine: number | null;
++  /** Rendered text to find when the reference has no source line. */
++  readonly text: string | null;
++  readonly requestId: number;
 +}
 +
  /** Renders Markdown pieces in a virtualized list; task offsets are file offsets. */
  export function ChunkedMarkdown(props: {
    readonly chunks: readonly MarkdownChunk[];
-@@ -454,6 +511,10 @@ export function ChunkedMarkdown(props: {
+@@ -454,6 +500,10 @@ export function ChunkedMarkdown(props: {
    readonly onTaskListChange?:
      | ((input: { readonly markerOffset: number; readonly checked: boolean }) => void)
      | undefined;
@@ -93,7 +291,7 @@ index 5803b15c0a..eda112a8c7 100644
  }) {
    const { chunks, onTaskListChange } = props;
    const items: ChunkItem[] = [];
-@@ -480,6 +541,101 @@ export function ChunkedMarkdown(props: {
+@@ -480,6 +530,111 @@ export function ChunkedMarkdown(props: {
      configAtom,
      (config) => config?.environment.capabilities.windowsDrivePaths,
    );
@@ -105,21 +303,35 @@ index 5803b15c0a..eda112a8c7 100644
 +  const revealRequestId = props.reveal?.requestId ?? null;
 +  const revealLine = props.reveal?.line ?? null;
 +  const revealEndLine = props.reveal?.endLine ?? null;
++  const revealText = props.reveal?.text ?? null;
 +  const loading = props.loading === true;
 +  const { cwd, relativePath } = props;
 +  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- scrolls the virtualized list to the linked lines and paints them with a CSS highlight
 +  useEffect(() => {
-+    if (revealRequestId === null || revealLine === null || !container) return;
++    if (revealRequestId === null || !container) return;
++    if (revealLine === null && revealText === null) return;
 +    if (handledRevealId.current === revealRequestId) return;
-+    const reveal = { requestId: revealRequestId, line: revealLine, endLine: revealEndLine };
++    const reveal = { requestId: revealRequestId, line: revealLine ?? 1, endLine: revealEndLine };
++    const base: LinkBase = {
++      cwd,
++      dir: fileMarkdownBaseDir(cwd, relativePath),
++      homeDirectory,
++      windowsDrivePaths,
++    };
++    const render = (markdown: string) =>
++      renderedMarkdownText(maskMarkdownFrontmatter(markdown), math, base);
 +    let row = -1;
 +    let firstLine = 1;
-+    for (const [index, chunk] of chunks.entries()) {
-+      if (reveal.line < firstLine + chunk.lines) {
-+        row = index;
-+        break;
++    if (revealLine === null) {
++      row = quotedChunkIndex(chunks, revealText ?? "", render);
++    } else {
++      for (const [index, chunk] of chunks.entries()) {
++        if (revealLine < firstLine + chunk.lines) {
++          row = index;
++          break;
++        }
++        firstLine += chunk.lines;
 +      }
-+      firstLine += chunk.lines;
 +    }
 +    if (row < 0) {
 +      if (loading) return;
@@ -133,20 +345,15 @@ index 5803b15c0a..eda112a8c7 100644
 +      start: reveal.line - firstLine,
 +      end: Math.min((reveal.endLine ?? reveal.line) - firstLine, lines.length - 1),
 +    };
-+    const base: LinkBase = {
-+      cwd,
-+      dir: fileMarkdownBaseDir(cwd, relativePath),
-+      homeDirectory,
-+      windowsDrivePaths,
-+    };
-+    const render = (markdown: string) =>
-+      renderedMarkdownText(maskMarkdownFrontmatter(markdown), math, base);
 +    let cancelled = false;
 +    let frameId = 0;
 +    const rowElement = () => container.querySelector(`[data-markdown-find-row="${row}"]`);
 +    const locate = () => {
 +      const element = rowElement();
-+      return element ? findRenderedLines(element, target, render) : null;
++      if (!element) return null;
++      return revealLine === null
++        ? findQuotedText(container, revealText ?? "", { from: element, partial: true })
++        : findRenderedLines(element, target, render);
 +    };
 +    const paint = (range: Range) => {
 +      clearRevealPaint.current?.();
@@ -180,6 +387,7 @@ index 5803b15c0a..eda112a8c7 100644
 +    revealRequestId,
 +    revealLine,
 +    revealEndLine,
++    revealText,
 +    container,
 +    chunks,
 +    loading,
@@ -195,7 +403,7 @@ index 5803b15c0a..eda112a8c7 100644
    const positionKey = previewPositionKey(
      props.threadRef.environmentId,
      props.threadRef.threadId,
-@@ -645,6 +801,10 @@ export function ChunkedMarkdown(props: {
+@@ -645,6 +800,10 @@ export function ChunkedMarkdown(props: {
          return () => ownerDocument.removeEventListener("copy", copyWholeFile);
        }}
        className="flex min-h-0 flex-1 flex-col"
@@ -219,18 +427,221 @@ index 32f487b276..91a4b79e34 100644
  }) {
    return (
      <Suspense fallback={<FileSurfaceLoading />}>
+diff --git a/apps/web/src/components/files/FilePreviewDialog.tsx b/apps/web/src/components/files/FilePreviewDialog.tsx
+index edd32362a7..4173f37e4a 100644
+--- a/apps/web/src/components/files/FilePreviewDialog.tsx
++++ b/apps/web/src/components/files/FilePreviewDialog.tsx
+@@ -16,7 +16,11 @@ import { lazyPanel } from "../../lib/lazyPanel";
+ import { isElementOfAnyWindow, useOwnerWindow } from "../../lib/ownerWindow";
+ import { FILE_PREVIEW_DIALOG_ID } from "../../lib/previewFocus";
+ import { isMacPlatform } from "../../lib/utils";
+-import { rightPanelHostRef, useRightPanelStore } from "../../rightPanelStore";
++import {
++  type FileRevealDetail,
++  rightPanelHostRef,
++  useRightPanelStore,
++} from "../../rightPanelStore";
+ import { appAtomRegistry } from "../../rpc/atomRegistry";
+ import {
+   closeThreadOverlay,
+@@ -37,6 +41,7 @@ const FilePreviewPanel = lazyPanel(() => import("./FilePreviewPanel"));
+ const filePreviewDialogAtom = makeThreadOverlayAtom<{
+   readonly relativePath: string;
+   readonly line: number | undefined;
++  readonly detail?: FileRevealDetail | undefined;
+   readonly revealRequestId: number;
+ }>("file-preview-dialog");
+ let lastRevealRequestId = 0;
+@@ -93,6 +98,7 @@ export function openFileLinkFromChat(
+   threadRef: ScopedThreadRef,
+   relativePath: string,
+   line: number | undefined,
++  detail?: FileRevealDetail,
+ ): void {
+   const panels = useRightPanelStore.getState();
+   if (
+@@ -100,7 +106,7 @@ export function openFileLinkFromChat(
+     relativePath === "." ||
+     /[\\/]$/.test(relativePath)
+   ) {
+-    panels.openFile(threadRef, relativePath, line);
++    panels.openFile(threadRef, relativePath, line, undefined, detail);
+     return;
+   }
+   // A side chat's links open over the thread whose panel holds it.
+@@ -109,7 +115,7 @@ export function openFileLinkFromChat(
+   panels.markUserAction(hostRef);
+   appAtomRegistry.set(filePreviewDialogAtom, {
+     threadKey: scopedThreadKey(hostRef),
+-    value: { relativePath, line, revealRequestId: ++lastRevealRequestId },
++    value: { relativePath, line, detail, revealRequestId: ++lastRevealRequestId },
+   });
+ }
+ 
+@@ -123,14 +129,14 @@ function settleDialogFileReveal(
+     entry === null ||
+     entry.threadKey !== threadKey ||
+     entry.value.relativePath !== relativePath ||
+-    entry.value.line === undefined ||
++    (entry.value.line === undefined && entry.value.detail === undefined) ||
+     entry.value.revealRequestId !== revealRequestId
+   ) {
+     return;
+   }
+   appAtomRegistry.set(filePreviewDialogAtom, {
+     threadKey: entry.threadKey,
+-    value: { ...entry.value, line: undefined },
++    value: { ...entry.value, line: undefined, detail: undefined },
+   });
+ }
+ 
+@@ -175,10 +181,14 @@ export function FilePreviewDialogHost(props: {
+     setWasOpen(open);
+     if (open) setOpener(readOpener(doc));
+   }
+-  const openPanelFile = (relativePath: string, line?: number) => {
+-    useRightPanelStore.getState().openFile(threadRef, relativePath, line);
++  const openPanelFile = (relativePath: string, line?: number, detail?: FileRevealDetail) => {
++    useRightPanelStore.getState().openFile(threadRef, relativePath, line, undefined, detail);
+   };
+-  const openInPanel = (relativePath: string, line: number | undefined) => {
++  const openInPanel = (
++    relativePath: string,
++    line: number | undefined,
++    detail: FileRevealDetail | undefined,
++  ) => {
+     // The panel remembers its own Markdown view; keep the one being read.
+     if (line === undefined && isMarkdownPreviewFile(relativePath)) {
+       writeLocalStorageValue(
+@@ -188,7 +198,7 @@ export function FilePreviewDialogHost(props: {
+         Schema.Boolean,
+       );
+     }
+-    openPanelFile(relativePath, line);
++    openPanelFile(relativePath, line, detail);
+   };
+   return (
+     <Dialog
+@@ -222,7 +232,7 @@ export function FilePreviewDialogHost(props: {
+               <Button
+                 variant="ghost"
+                 size="xs"
+-                onClick={() => openInPanel(file.relativePath, file.line)}
++                onClick={() => openInPanel(file.relativePath, file.line, file.detail)}
+               >
+                 <PanelRightIcon />
+                 <T>Open in panel</T>
+@@ -243,6 +253,7 @@ export function FilePreviewDialogHost(props: {
+                   openInShortcutEnabled
+                   relativePath={file.relativePath}
+                   revealLine={file.line ?? null}
++                  revealDetail={file.detail}
+                   revealRequestId={file.revealRequestId}
+                   onSettleReveal={(relativePath, revealRequestId) =>
+                     settleDialogFileReveal(threadKey, relativePath, revealRequestId)
 diff --git a/apps/web/src/components/files/FilePreviewPanel.browser.test.tsx b/apps/web/src/components/files/FilePreviewPanel.browser.test.tsx
-index d1d91fa1ea..98613f72d2 100644
+index d1d91fa1ea..a68e18e0ad 100644
 --- a/apps/web/src/components/files/FilePreviewPanel.browser.test.tsx
 +++ b/apps/web/src/components/files/FilePreviewPanel.browser.test.tsx
-@@ -1148,6 +1148,50 @@ describe("rendered Markdown keyboard scrolling", () => {
+@@ -207,6 +207,7 @@ import { __resetClientSettingsPersistenceForTests } from "~/hooks/useSettings";
+ import { useComposerDraftStore } from "~/composerDraftStore";
+ import { buildFileReviewComment } from "~/reviewCommentContext";
+ import { shouldTypeToFocusComposer } from "~/components/chat/composerFocusRedirect";
++import type { FileRevealDetail } from "~/rightPanelStore";
+ import FilePreviewPanel from "./FilePreviewPanel";
+ 
+ const environmentId = EnvironmentId.make("markdown-preview-test");
+@@ -256,7 +257,7 @@ function markdownPreview(
+ function filePreview(
+   relativePath: string,
+   workspaceMutationId: string | null = null,
+-  reveal: { line: number; requestId: number } | null = null,
++  reveal: { line?: number; detail?: FileRevealDetail; requestId: number } | null = null,
+   thread = threadRef,
+ ) {
+   return (
+@@ -271,6 +272,7 @@ function filePreview(
+       availableEditors={[]}
+       openInShortcutEnabled={false}
+       revealLine={reveal?.line ?? null}
++      revealDetail={reveal?.detail}
+       revealRequestId={reveal?.requestId ?? 0}
+       onOpenFile={vi.fn()}
+       onNavigateFolder={vi.fn()}
+@@ -925,6 +927,65 @@ describe("open file in preview browser", () => {
+   });
+ });
+ 
++it("opens a PDF at the quoted page and tints the quote there", async () => {
++  using _settings = setup();
++  using _native = vi.spyOn(navigator, "pdfViewerEnabled", "get").mockReturnValue(false);
++  const style = document.createElement("style");
++  style.textContent = appCss;
++  document.head.append(style);
++  using _style = { [Symbol.dispose]: () => style.remove() };
++  const pages = Array.from({ length: 12 }, (_, index) => index);
++  const objects = [
++    "<< /Type /Catalog /Pages 2 0 R >>",
++    `<< /Type /Pages /Count ${pages.length} /Kids [${pages.map((index) => `${3 + index * 2} 0 R`).join(" ")}] >>`,
++    ...pages.flatMap((index) => {
++      const text = `BT /F1 24 Tf 30 400 Td (Shared finding) Tj 0 -40 Td (continues on ${index + 1}) Tj ET`;
++      return [
++        `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 ${3 + pages.length * 2} 0 R >> >> /Contents ${4 + index * 2} 0 R >>`,
++        `<< /Length ${text.length} >>\nstream\n${text}\nendstream`,
++      ];
++    }),
++    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
++  ];
++  const source = `%PDF-1.4\n${objects.map((object, index) => `${index + 1} 0 obj\n${object}\nendobj\n`).join("")}trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\n%%EOF`;
++  const url = URL.createObjectURL(new Blob([source], { type: "application/pdf" }));
++  using _url = { [Symbol.dispose]: () => URL.revokeObjectURL(url) };
++  state.assetUrl = { _tag: "Success", url, expiresAt: Number.MAX_SAFE_INTEGER };
++  const tinted = () =>
++    [...(CSS.highlights.get("t3-file-reference") ?? [])].map((range) => range as Range);
++  const preview = (reveal: Parameters<typeof filePreview>[2]) => (
++    <div style={{ height: 600, width: 500, display: "flex", flexDirection: "column" }}>
++      {filePreview("paper.pdf", null, reveal)}
++    </div>
++  );
++  // Every page starts the same, so only the page number tells the quotes apart.
++  await using screen = await render(
++    preview({ detail: { text: "Shared finding", page: 8 }, requestId: 1 }),
++  );
++  await vi.waitFor(
++    () => {
++      const [range] = tinted();
++      expect(range?.toString()).toBe("Shared finding");
++      expect(range!.startContainer.parentElement!.closest("[data-pdf-page]")).toHaveAttribute(
++        "data-pdf-page",
++        "8",
++      );
++    },
++    { timeout: 10_000 },
++  );
++  const region = screen.container.querySelector('[role="region"]')!;
++  await vi.waitFor(() => {
++    const box = region.getBoundingClientRect();
++    const { top, bottom } = tinted()[0]!.getBoundingClientRect();
++    expect(top).toBeGreaterThan(box.top);
++    expect(bottom).toBeLessThan(box.bottom);
++  });
++
++  // A link's line is a page here, and an open document moves to it.
++  await screen.rerender(preview({ line: 3, requestId: 2 }));
++  await expect.element(screen.getByText("3 / 12 pages")).toBeVisible();
++});
++
+ describe("workspace browser preview refresh", () => {
+   it.each([
+     {
+@@ -1148,6 +1209,58 @@ describe("rendered Markdown keyboard scrolling", () => {
      return list!;
    };
  
 +  it("shows a linked Markdown line in the rendered view, tinted, or the source when it is missing", async () => {
 +    using _settings = setup();
 +    using _style = withAppCss();
-+    const preview = (reveal: { line: number; requestId: number } | null) => {
++    const preview = (reveal: Parameters<typeof filePreview>[2]) => {
 +      state.file = {
 +        relativePath: "long.md",
 +        contents: longMarkdown,
@@ -257,17 +668,25 @@ index d1d91fa1ea..98613f72d2 100644
 +      (element) => element.textContent === "Paragraph 150.",
 +    )!;
 +    const box = paragraph.closest("[data-file-reference-highlights]")!.getBoundingClientRect();
-+    const top = paragraph.getBoundingClientRect().top;
-+    expect(top).toBeGreaterThan(box.top);
-+    expect(top).toBeLessThan(box.bottom);
++    await vi.waitFor(() => {
++      const { top } = paragraph.getBoundingClientRect();
++      expect(top).toBeGreaterThan(box.top);
++      expect(top).toBeLessThan(box.bottom);
++    });
 +    expect(document.querySelector("diffs-container")).toBeNull();
 +
 +    // A click in the text clears the tint.
 +    await userEvent.click(paragraph);
 +    expect(tinted()).toEqual([]);
 +
++    // A quote has only its rendered text, here across two blocks the list has not mounted.
++    await screen.rerender(preview({ detail: { text: "Section 90\nParagraph 90." }, requestId: 3 }));
++    await vi.waitFor(() =>
++      expect(tinted().map((text) => text.replace(/\s/g, ""))).toEqual(["Section90Paragraph90."]),
++    );
++
 +    // A line the rendered text cannot show opens the source instead.
-+    await screen.rerender(preview({ line: 5000, requestId: 2 }));
++    await screen.rerender(preview({ line: 5000, requestId: 4 }));
 +    await vi.waitFor(() => expect(document.querySelector("diffs-container")).not.toBeNull());
 +  });
 +
@@ -275,19 +694,46 @@ index d1d91fa1ea..98613f72d2 100644
      using _settings = setup();
      using _style = withAppCss();
 diff --git a/apps/web/src/components/files/FilePreviewPanel.tsx b/apps/web/src/components/files/FilePreviewPanel.tsx
-index 0981583c57..4ec5243379 100644
+index 0981583c57..afc6cdcea7 100644
 --- a/apps/web/src/components/files/FilePreviewPanel.tsx
 +++ b/apps/web/src/components/files/FilePreviewPanel.tsx
-@@ -124,7 +124,7 @@ import FileBrowserPanel from "./FileBrowserPanel";
+@@ -124,7 +124,10 @@ import FileBrowserPanel from "./FileBrowserPanel";
  import { FileExplorerPane } from "./FileExplorerPane";
  import { FileBreadcrumbs } from "./FileBreadcrumbs";
  import { breadcrumbPathOf, retainedBreadcrumbTrail, trailChildOf } from "./filePath";
 -import { ChunkedMarkdown } from "./ChunkedMarkdown";
 +import { ChunkedMarkdown, type RenderedReveal } from "./ChunkedMarkdown";
++import { followQuotedText, tableQuoteLine } from "./renderedLineReveal";
++import type { PdfPageReveal } from "./PdfViewer";
++import type { FileRevealDetail } from "~/rightPanelStore";
  import { createPositionMemory, PreviewPositionKey, previewPositionKey } from "./previewPosition";
  import { splitMarkdown } from "@t3tools/shared/markdownChunks";
  import {
-@@ -1526,6 +1526,8 @@ function RenderedMarkdownSurface({
+@@ -214,6 +217,7 @@ interface FilePreviewPanelProps {
+   availableEditors: ReadonlyArray<EditorId>;
+   openInShortcutEnabled: boolean;
+   revealLine: number | null;
++  revealDetail?: FileRevealDetail | undefined;
+   revealRequestId: number;
+   onSettleReveal?: ((relativePath: string, revealRequestId: number) => void) | undefined;
+   onOpenFile: (relativePath: string, tabMode?: FileTabMode) => void;
+@@ -360,6 +364,7 @@ export function WorkspaceBrowserPreview(props: {
+   readonly title: string;
+   readonly workspaceMutationId: string | null;
+   readonly refreshRevision?: number;
++  readonly pdfReveal?: PdfPageReveal | undefined;
+ }) {
+   const messages = useMessages();
+   const isLocalFile = useAtomValue(clientHostEnvironmentAtom(props.environmentId));
+@@ -476,6 +481,7 @@ export function WorkspaceBrowserPreview(props: {
+       pdf={pdf}
+       isLocalFile={isLocalFile}
+       threadRef={props.threadRef}
++      pdfReveal={props.pdfReveal}
+       pdfActions={
+         <WorkspacePdfSaveAction
+           environmentId={props.environmentId}
+@@ -1526,6 +1532,8 @@ function RenderedMarkdownSurface({
    workspaceMutationId,
    readOnly,
    onPendingChange,
@@ -296,7 +742,7 @@ index 0981583c57..4ec5243379 100644
  }: Omit<
    EditableFileSurfaceProps,
    | "resolvedTheme"
-@@ -1539,6 +1541,8 @@ function RenderedMarkdownSurface({
+@@ -1539,6 +1547,8 @@ function RenderedMarkdownSurface({
    threadRef: ScopedThreadRef;
    readOnly: boolean;
    workspaceMutationId: string | null;
@@ -305,7 +751,7 @@ index 0981583c57..4ec5243379 100644
  }) {
    const saveTarget = { environmentId, cwd, relativePath };
    useFileSaveSession(saveTarget, onPendingChange);
-@@ -1562,6 +1566,8 @@ function RenderedMarkdownSurface({
+@@ -1562,6 +1572,8 @@ function RenderedMarkdownSurface({
        threadRef={threadRef}
        workspaceMutationId={workspaceMutationId}
        onTaskListChange={onTaskListChange}
@@ -314,7 +760,15 @@ index 0981583c57..4ec5243379 100644
      />
    );
  }
-@@ -1768,11 +1774,41 @@ function FilePreviewPanelContent({
+@@ -1620,6 +1632,7 @@ function FilePreviewPanelContent({
+   availableEditors,
+   openInShortcutEnabled,
+   revealLine,
++  revealDetail,
+   revealRequestId,
+   onSettleReveal,
+   onOpenFile,
+@@ -1768,11 +1781,62 @@ function FilePreviewPanelContent({
    const revealHandled =
      revealLine === null ||
      (handledReveal?.path === relativePath && handledReveal.requestId === revealRequestId);
@@ -341,9 +795,30 @@ index 0981583c57..4ec5243379 100644
 +      useRightPanelStore.getState().settleFileReveal(threadRef, requestedPath, revealRequestId);
 +    }
 +  };
++  const quotedText = revealDetail?.text ?? null;
++  const quotedPage = revealDetail?.page;
++  const settleQuote = useEffectEvent(settleReveal);
++  const stopQuote = useRef<(() => void) | null>(null);
++  // The Markdown list finds quotes itself, as its pieces mount only near the viewport.
++  const followsQuote = quotedText !== null && !(renderMarkdown && file.data?.truncated !== true);
++  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- finds and paints quoted text in the DOM of previews that render in their own time
++  useEffect(() => {
++    if (!followsQuote || quotedText === null || !previewSurfaceContainer) return;
++    stopQuote.current?.();
++    stopQuote.current = followQuotedText(
++      previewSurfaceContainer,
++      { text: quotedText, page: quotedPage },
++      () => settleQuote(),
++    );
++  }, [followsQuote, quotedText, quotedPage, previewSurfaceContainer]);
++  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the paint outlives its settled request, so it ends with the file instead
++  useEffect(() => {
++    if (relativePath === null || !previewSurfaceContainer) return;
++    return () => stopQuote.current?.();
++  }, [relativePath, previewSurfaceContainer]);
 +  const finishRenderedReveal = (requestId: number, found: boolean) => {
 +    if (relativePath === null || requestId !== revealRequestId) return;
-+    if (!found) {
++    if (!found && revealLine !== null) {
 +      setMissedRenderedReveal({ path: relativePath, requestId });
 +      return;
 +    }
@@ -358,7 +833,7 @@ index 0981583c57..4ec5243379 100644
    const renderedMode = isMermaid
      ? ("mermaid" as const)
      : isMarkdown
-@@ -2123,15 +2159,7 @@ function FilePreviewPanelContent({
+@@ -2123,15 +2187,7 @@ function FilePreviewPanelContent({
                      : null,
                  );
                  // The local flag resets on remount; settle the stored reveal so the choice sticks.
@@ -375,28 +850,100 @@ index 0981583c57..4ec5243379 100644
                }}
              >
                {rendered ? (
-@@ -2453,6 +2481,12 @@ function FilePreviewPanelContent({
+@@ -2358,6 +2414,20 @@ function FilePreviewPanelContent({
+               title={relativePath}
+               workspaceMutationId={workspaceMutationId}
+               refreshRevision={fileRefreshRevision}
++              pdfReveal={
++                isPdf && (quotedPage ?? revealLine) !== null
++                  ? {
++                      page: quotedPage ?? revealLine ?? 1,
++                      requestId: revealRequestId,
++                      // A quote settles once its text is found on the page.
++                      onShown: () => {
++                        if (quotedText !== null) return;
++                        stopQuote.current?.();
++                        settleReveal();
++                      },
++                    }
++                  : undefined
++              }
+             />
+           ) : relativePath && absolutePath && showsLargeText ? (
+             <WorkspaceLargeTextPreview
+@@ -2453,6 +2523,17 @@ function FilePreviewPanelContent({
                    file.data.truncated || file.data.readOnly === true || isHostFile || !canWriteFiles
                  }
                  onPendingChange={handlePendingChange}
 +                reveal={
-+                  revealHandled || revealLine === null
++                  revealHandled && quotedText === null
 +                    ? null
-+                    : { line: revealLine, endLine: null, requestId: revealRequestId }
++                    : {
++                        line: revealLine,
++                        endLine: revealDetail?.endLine ?? null,
++                        text: quotedText,
++                        requestId: revealRequestId,
++                      }
 +                }
 +                onRevealDone={finishRenderedReveal}
                />
              ) : tableDelimiter && renderTable ? (
                <DelimitedTablePreview
-@@ -2461,6 +2495,8 @@ function FilePreviewPanelContent({
+@@ -2461,6 +2542,11 @@ function FilePreviewPanelContent({
                  text={file.data.contents}
                  truncated={file.data.truncated}
                  delimiter={tableDelimiter}
-+                revealLine={revealLine}
++                revealLine={
++                  revealLine ??
++                  (quotedText === null ? null : tableQuoteLine(file.data.contents, quotedText))
++                }
 +                revealRequestId={revealRequestId}
                />
              ) : file.data.truncated ||
                file.data.readOnly === true ||
+diff --git a/apps/web/src/components/files/PdfViewer.tsx b/apps/web/src/components/files/PdfViewer.tsx
+index 0c272bce3a..21d70727b4 100644
+--- a/apps/web/src/components/files/PdfViewer.tsx
++++ b/apps/web/src/components/files/PdfViewer.tsx
+@@ -72,6 +72,13 @@ async function pdfLinkPage(pdf: PDFDocumentProxy, dest: unknown): Promise<number
+   return pdf.getPageIndex(ref as Parameters<PDFDocumentProxy["getPageIndex"]>[0]);
+ }
+ 
++/** A page a file reference points at, shown once per request. */
++export interface PdfPageReveal {
++  readonly page: number;
++  readonly requestId: number;
++  readonly onShown: () => void;
++}
++
+ export type PdfViewState = {
+   page: number;
+   offset: number;
+@@ -279,6 +286,7 @@ export default function PdfViewer(props: {
+   onViewChange?: (view: PdfViewState) => void;
+   onOpenLink?: (url: string, event: MouseEvent) => void;
+   actions?: ReactNode;
++  reveal?: PdfPageReveal | undefined;
+ }) {
+   const m = useMessages();
+   const readMessages = useEffectEvent(() => m);
+@@ -506,6 +514,16 @@ export default function PdfViewer(props: {
+   useLayoutEffect(() => {
+     if (pdf) restoreView();
+   }, [pdf]);
++  const showRevealedPage = useEffectEvent(() => {
++    if (!pdf || !props.reveal) return;
++    jumpToPage(Math.min(pdf.numPages, Math.max(1, props.reveal.page)) - 1);
++    props.reveal.onShown();
++  });
++  const revealRequestId = props.reveal?.requestId;
++  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Scroll to a linked page after the loaded document's layout and saved position have committed.
++  useLayoutEffect(() => {
++    if (pdf && revealRequestId !== undefined) showRevealedPage();
++  }, [pdf, revealRequestId]);
+   const showPage = (index: number) => {
+     scroll.current?.scrollTo({ top: pdfPageScrollTop(offsets, index) });
+   };
 diff --git a/apps/web/src/components/files/VirtualTablePreview.tsx b/apps/web/src/components/files/VirtualTablePreview.tsx
 index 67f6fc1b83..a5bcf1500a 100644
 --- a/apps/web/src/components/files/VirtualTablePreview.tsx
@@ -410,12 +957,39 @@ index 67f6fc1b83..a5bcf1500a 100644
              }
              style={rowMinHeight ? { minHeight: rowMinHeight } : undefined}
              data-preview-reveal={
+diff --git a/apps/web/src/components/files/fileLinkOpener.ts b/apps/web/src/components/files/fileLinkOpener.ts
+index 733073b793..2101e9065b 100644
+--- a/apps/web/src/components/files/fileLinkOpener.ts
++++ b/apps/web/src/components/files/fileLinkOpener.ts
+@@ -1,16 +1,19 @@
+ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+ import { createContext } from "react";
+ 
+-import { useRightPanelStore } from "../../rightPanelStore";
++import { type FileRevealDetail, useRightPanelStore } from "../../rightPanelStore";
+ 
+ type FileLinkOpener = (
+   threadRef: ScopedThreadRef,
+   relativePath: string,
+   line: number | undefined,
++  detail?: FileRevealDetail,
+ ) => void;
+ 
+ /** The side panel, unless the surface hosts the file dialog: a link elsewhere would open nothing. */
+ export const FileLinkOpenerContext = createContext<FileLinkOpener>(
+-  (threadRef, relativePath, line) =>
+-    useRightPanelStore.getState().openFile(threadRef, relativePath, line),
++  (threadRef, relativePath, line, detail) =>
++    detail
++      ? useRightPanelStore.getState().openFile(threadRef, relativePath, line, undefined, detail)
++      : useRightPanelStore.getState().openFile(threadRef, relativePath, line),
+ );
 diff --git a/apps/web/src/components/files/renderedLineReveal.ts b/apps/web/src/components/files/renderedLineReveal.ts
 new file mode 100644
-index 0000000000..5559884674
+index 0000000000..d0e6d811f2
 --- /dev/null
 +++ b/apps/web/src/components/files/renderedLineReveal.ts
-@@ -0,0 +1,185 @@
+@@ -0,0 +1,375 @@
 +import { findThreadSearchOccurrences } from "@t3tools/shared/threadSearch";
 +
 +import {
@@ -566,10 +1140,9 @@ index 0000000000..5559884674
 +
 +function scrollerOf(element: Element | null, surface: Element): HTMLElement | null {
 +  for (; element && element !== surface.parentElement; element = element.parentElement) {
-+    if (!(element instanceof HTMLElement)) continue;
 +    const { overflowY } = getComputedStyle(element);
 +    if (/auto|scroll/.test(overflowY) && element.scrollHeight > element.clientHeight) {
-+      return element;
++      return element as HTMLElement;
 +    }
 +  }
 +  return null;
@@ -601,6 +1174,197 @@ index 0000000000..5559884674
 +    surface.removeAttribute(RENDERED_REVEAL_ATTRIBUTE);
 +  };
 +}
++
++const REVEAL_HOLD_FRAMES = 60;
++
++/**
++ * Rows above the range settle their real heights, and the row itself can re-render, for a while
++ * after mounting. Keep the lines a third of the way down and painted until the user takes over.
++ */
++export function holdRevealedRange(
++  first: Range,
++  surface: HTMLElement,
++  locate: () => Range | null,
++  paint: (range: Range) => void,
++): () => void {
++  let range: Range | null = first;
++  let frames = REVEAL_HOLD_FRAMES;
++  let scrolls = true;
++  const view = surface.ownerDocument.defaultView ?? window;
++  const stopScrolling = () => {
++    scrolls = false;
++  };
++  const stop = () => {
++    frames = 0;
++    stopScrolling();
++    surface.removeEventListener("wheel", stopScrolling);
++    surface.removeEventListener("pointerdown", stop, true);
++    view.removeEventListener("keydown", stopScrolling, true);
++  };
++  surface.addEventListener("wheel", stopScrolling, { passive: true });
++  surface.addEventListener("pointerdown", stop, { passive: true, capture: true });
++  view.addEventListener("keydown", stopScrolling, true);
++  const hold = () => {
++    if (frames-- <= 0 || !surface.isConnected) {
++      stop();
++      return;
++    }
++    if (!range || range.collapsed || !range.startContainer.isConnected) {
++      range = locate();
++      if (range) paint(range);
++    }
++    if (range && scrolls) scrollRangeToThird(range, surface);
++    requestAnimationFrame(hold);
++  };
++  hold();
++  return stop;
++}
++
++/** Text without whitespace, soft hyphens or block separators, which selections and views vary in. */
++export function compactText(text: string): string {
++  return text.replace(/[\s\0\u00ad\u200b]+/gu, "");
++}
++
++const MIN_PARTIAL_QUOTE_CHARS = 12;
++
++/**
++ * The mounted text under `container` that shows `quote`, ignoring whitespace. `from` skips what
++ * comes before that element. `partial` accepts the quote's beginning when the rest is not mounted.
++ */
++export function findQuotedText(
++  container: Element,
++  quote: string,
++  options: { readonly from?: Element | undefined; readonly partial?: boolean } = {},
++): Range | null {
++  const needle = compactText(quote);
++  if (!needle) return null;
++  const nodes: { node: Text; start: number }[] = [];
++  let text = "";
++  let base = options.from ? -1 : 0;
++  const walker = container.ownerDocument.createTreeWalker(container, NodeFilter.SHOW_TEXT);
++  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
++    if (node.parentElement?.closest("script, style, [aria-hidden=true]")) continue;
++    if (base < 0 && options.from?.contains(node)) base = text.length;
++    const compact = compactText((node as Text).data);
++    if (!compact) continue;
++    nodes.push({ node: node as Text, start: text.length });
++    text += compact;
++  }
++  if (base < 0) return null;
++  let length = needle.length;
++  let found = text.indexOf(needle, base);
++  while (found < 0 && options.partial && length / 2 >= MIN_PARTIAL_QUOTE_CHARS) {
++    length = Math.floor(length / 2);
++    found = text.indexOf(needle.slice(0, length), base);
++  }
++  if (found < 0) return null;
++  const pointAt = (position: number) => {
++    const entry = nodes.findLast(({ start }) => start <= position)!;
++    let left = position - entry.start;
++    for (let offset = 0; offset < entry.node.data.length; offset++) {
++      if (compactText(entry.node.data[offset]!) && left-- === 0)
++        return { node: entry.node, offset };
++    }
++    return { node: entry.node, offset: entry.node.data.length };
++  };
++  const start = pointAt(found);
++  const end = pointAt(found + length - 1);
++  const range = container.ownerDocument.createRange();
++  range.setStart(start.node, start.offset);
++  range.setEnd(end.node, Math.min(end.node.data.length, end.offset + 1));
++  return range;
++}
++
++const QUOTE_PARTIAL_AFTER_MS = 1_500;
++const QUOTE_GIVE_UP_MS = 15_000;
++
++/**
++ * Finds a quote in a preview that renders in its own time, such as a PDF's text layer, and keeps
++ * it painted through re-renders until a click in the preview. Returns how to stop early.
++ */
++export function followQuotedText(
++  container: HTMLElement,
++  quote: { readonly text: string; readonly page?: number | undefined },
++  onDone: () => void,
++): () => void {
++  const view = container.ownerDocument.defaultView ?? window;
++  let range: Range | null = null;
++  let clearPaint: (() => void) | null = null;
++  let frameId = 0;
++  let partial = false;
++  let stopHold: (() => void) | null = null;
++  const locate = () => {
++    const from =
++      quote.page === undefined
++        ? undefined
++        : (container.querySelector(`[data-pdf-page="${quote.page}"]`) ?? null);
++    return from === null ? null : findQuotedText(container, quote.text, { from, partial });
++  };
++  const paint = (next: Range) => {
++    range = next;
++    clearPaint?.();
++    clearPaint = paintRenderedReveal(next, container);
++  };
++  const update = () => {
++    frameId = 0;
++    if (range && !range.collapsed && range.startContainer.isConnected) return;
++    const first = range === null;
++    const next = locate();
++    if (!next) return;
++    paint(next);
++    if (!first) return;
++    stopHold = holdRevealedRange(next, container, locate, paint);
++    onDone();
++  };
++  const schedule = () => {
++    if (frameId === 0) frameId = view.requestAnimationFrame(update);
++  };
++  const observer = new MutationObserver(schedule);
++  const allowPartial = view.setTimeout(() => {
++    partial = true;
++    schedule();
++  }, QUOTE_PARTIAL_AFTER_MS);
++  const giveUp = view.setTimeout(() => {
++    if (range) return;
++    stop();
++    onDone();
++  }, QUOTE_GIVE_UP_MS);
++  const stop = () => {
++    stopHold?.();
++    observer.disconnect();
++    view.cancelAnimationFrame(frameId);
++    view.clearTimeout(allowPartial);
++    view.clearTimeout(giveUp);
++    container.removeEventListener("pointerdown", stop, true);
++    clearPaint?.();
++    clearPaint = null;
++  };
++  container.addEventListener("pointerdown", stop, true);
++  observer.observe(container, { childList: true, characterData: true, subtree: true });
++  schedule();
++  return stop;
++}
++
++/** The 1-based line of the table row a quote starts in: the one holding most of its cells. */
++export function tableQuoteLine(contents: string, quote: string): number | null {
++  const cells = quote
++    .split(/[\t\n]/)
++    .map((cell) => cell.trim())
++    .filter(Boolean);
++  const first = cells[0];
++  if (first === undefined) return null;
++  let best = 0;
++  let bestLine: number | null = null;
++  for (const [index, line] of contents.split(/\r\n|\r|\n/).entries()) {
++    if (!line.includes(first)) continue;
++    const score = cells.filter((cell) => line.includes(cell)).length;
++    if (score > best) {
++      best = score;
++      bestLine = index + 1;
++    }
++  }
++  return bestLine;
++}
 diff --git a/apps/web/src/index.css b/apps/web/src/index.css
 index a18aa8e744..8cdb3d8ae8 100644
 --- a/apps/web/src/index.css
@@ -622,3 +1386,124 @@ index a18aa8e744..8cdb3d8ae8 100644
  /* Formulas take the find tint whole; a text highlight through their SVG hides glyphs. Highlight
     selectors never match the dark variant, so these keep the colours text matches really show. */
  [data-thread-find-highlights] [data-markdown-math="inline"][data-thread-find-match="match"],
+diff --git a/apps/web/src/rightPanelStore.ts b/apps/web/src/rightPanelStore.ts
+index 214c018fee..9017c63af0 100644
+--- a/apps/web/src/rightPanelStore.ts
++++ b/apps/web/src/rightPanelStore.ts
+@@ -72,6 +72,7 @@ export type RightPanelSurface =
+       kind: "file";
+       relativePath: string;
+       revealLine: number | null;
++      revealDetail?: FileRevealDetail;
+       revealRequestId: number;
+       tabMode?: "preview";
+       attachment?: ChatFileAttachment;
+@@ -235,6 +236,7 @@ interface RightPanelStoreState {
+     relativePath: string,
+     line?: number,
+     tabMode?: FileTabMode,
++    detail?: FileRevealDetail,
+   ) => void;
+   keepFile: (ref: ScopedThreadRef, relativePath: string) => void;
+   /** Drops the file's line reveal once the user dismisses it, only while it is still `revealRequestId`. */
+@@ -372,6 +374,15 @@ const browserSurface = (tabId: string | null): RightPanelSurface =>
+     ? { id: `browser:${tabId}`, kind: "preview", resourceId: tabId }
+     : { id: "browser:new", kind: "preview", resourceId: null };
+ 
++/** What a file reference points at beyond its first line. */
++export interface FileRevealDetail {
++  readonly endLine?: number;
++  /** Quoted text to find in the rendered file. */
++  readonly text?: string;
++  /** The PDF page the text is on. */
++  readonly page?: number;
++}
++
+ type FileSurface = Extract<RightPanelSurface, { kind: "file" }>;
+ 
+ export function isPreviewFileSurface(
+@@ -394,11 +405,13 @@ const fileSurface = (
+   revealLine: number | null,
+   revealRequestId: number,
+   tabMode?: FileTabMode,
++  revealDetail?: FileRevealDetail,
+ ): FileSurface => ({
+   id: `file:${relativePath}`,
+   kind: "file",
+   relativePath,
+   revealLine,
++  ...(revealDetail ? { revealDetail } : {}),
+   revealRequestId,
+   ...(tabMode === "preview" ? { tabMode: "preview" } : {}),
+ });
+@@ -1371,7 +1384,7 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
+             ),
+           }));
+         }),
+-      openFile: (ref, requestedPath, line, tabMode = "kept") =>
++      openFile: (ref, requestedPath, line, tabMode = "kept", detail) =>
+         set((state) =>
+           userAction(state, scopedThreadKey(ref), (current) => {
+             if (requestedPath === ".") {
+@@ -1392,6 +1405,7 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
+               normalizeRevealLine(line),
+               ++lastFileRevealRequestId,
+               preview ? "preview" : "kept",
++              detail,
+             );
+             const previewIndex = preview
+               ? withoutStandaloneExplorer.findIndex(isPreviewFileSurface)
+@@ -1439,15 +1453,16 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
+           );
+           if (
+             !existing ||
+-            existing.revealLine === null ||
++            (existing.revealLine === null && existing.revealDetail === undefined) ||
+             existing.revealRequestId !== revealRequestId
+           ) {
+             return state;
+           }
++          const { revealDetail: _shown, ...settled } = existing;
+           return automaticUpdate(state, threadKey, (current) => ({
+             ...current,
+             surfaces: current.surfaces.map((surface) =>
+-              surface.id === existing.id ? { ...existing, revealLine: null } : surface,
++              surface.id === existing.id ? { ...settled, revealLine: null } : surface,
+             ),
+           }));
+         }),
+diff --git a/packages/shared/src/fileLinks.test.ts b/packages/shared/src/fileLinks.test.ts
+index 7c653160c6..d53430d12e 100644
+--- a/packages/shared/src/fileLinks.test.ts
++++ b/packages/shared/src/fileLinks.test.ts
+@@ -69,6 +69,7 @@ describe("splitFilePathPosition", () => {
+   it.each([
+     ["src/main.ts:12:5", "", { path: "src/main.ts", line: 12, column: 5 }],
+     ["src/main.ts", "#L18C2", { path: "src/main.ts", line: 18, column: 2 }],
++    ["docs/paper.pdf", "#page=3", { path: "docs/paper.pdf", line: 3 }],
+     ["src/main.ts:42-64", "", { path: "src/main.ts", line: 42, endLine: 64 }],
+     ["src/main.ts", "#L12C5-L14C2", { path: "src/main.ts", line: 12, column: 5, endLine: 14 }],
+   ])("splits %s%s", (path, hash, expected) => {
+diff --git a/packages/shared/src/fileLinks.ts b/packages/shared/src/fileLinks.ts
+index e9722d9364..8c337dab24 100644
+--- a/packages/shared/src/fileLinks.ts
++++ b/packages/shared/src/fileLinks.ts
+@@ -12,6 +12,8 @@ const POSITION_SUFFIX_CAPTURE_PATTERN = /:(\d+)(?::(\d+)|-(\d+))?$/;
+ 
+ // GitHub's selection anchors may carry columns on both ends: `#L12C5-L14C2`.
+ const POSITION_HASH_PATTERN = /^#L(\d+)(?:C(\d+))?(?:-L?(\d+)(?:C\d+)?)?$/i;
++// A PDF has pages where other files have lines.
++const PDF_PAGE_HASH_PATTERN = /^#page=(\d+)$/i;
+ 
+ /**
+  * Keeps paths percent-encoded to avoid double decoding. `localhost` and `localHostname` (the
+@@ -71,7 +73,8 @@ export interface FilePathPosition {
+ 
+ export function splitFilePathPosition(path: string, hash = ""): FilePathPosition {
+   const suffixMatch = path.match(POSITION_SUFFIX_CAPTURE_PATTERN);
+-  const match = suffixMatch ?? hash.match(POSITION_HASH_PATTERN);
++  const match =
++    suffixMatch ?? hash.match(POSITION_HASH_PATTERN) ?? hash.match(PDF_PAGE_HASH_PATTERN);
+   if (!match?.[1]) return { path };
+ 
+   const line = Number.parseInt(match[1], 10);
