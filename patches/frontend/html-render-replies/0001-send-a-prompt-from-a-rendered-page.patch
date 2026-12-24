@@ -1,0 +1,103 @@
+diff --git a/apps/web/src/components/files/BrowserDocumentFrame.tsx b/apps/web/src/components/files/BrowserDocumentFrame.tsx
+index 2c21fe9999..7906b058b9 100644
+--- a/apps/web/src/components/files/BrowserDocumentFrame.tsx
++++ b/apps/web/src/components/files/BrowserDocumentFrame.tsx
+@@ -56,6 +56,7 @@ import { useOpenChangeRequestLink } from "~/lib/openPullRequestLink";
+ import { useOwnerWindow } from "~/lib/ownerWindow";
+ import { readLocalApi } from "~/localApi";
+ import { cn } from "~/lib/utils";
++import { readHtmlRenderReply, useHtmlRenderReply } from "./htmlRenderReply";
+ import { primaryServerKeybindingsAtom, serverEnvironment } from "~/state/server";
+ 
+ /**
+@@ -456,6 +457,8 @@ export function HtmlRenderDocument(props: {
+       );
+     },
+   );
++  const lastReply = useRef(-1000);
++  const sendReply = useHtmlRenderReply(props.threadRef);
+   const openChangeRequestLink = useOpenChangeRequestLink(props.threadRef);
+   const openIssueLink = useOpenIssueLink(props.threadRef);
+   const openLink = useOpenLink(props.threadRef);
+@@ -506,6 +509,15 @@ export function HtmlRenderDocument(props: {
+     }
+     const view = frame.ownerDocument.defaultView ?? window;
+     if (view.navigator.userActivation?.isActive === false) return;
++    const reply = readHtmlRenderReply(event.data);
++    if (reply !== undefined) {
++      // Sending speaks for the reader, so it needs their click or key press, and only one per second.
++      if (view.navigator.userActivation?.isActive !== true) return;
++      if (event.timeStamp - lastReply.current < 1000) return;
++      lastReply.current = event.timeStamp;
++      sendReply(reply);
++      return;
++    }
+     const linkRequest = readHtmlRenderLinkRequest(event.data);
+     if (linkRequest !== undefined) {
+       open(linkRequest.url, linkRequest);
+diff --git a/apps/web/src/components/files/htmlRenderReply.test.ts b/apps/web/src/components/files/htmlRenderReply.test.ts
+new file mode 100644
+index 0000000000..14534a00db
+--- /dev/null
++++ b/apps/web/src/components/files/htmlRenderReply.test.ts
+@@ -0,0 +1,14 @@
++import { describe, expect, it } from "vite-plus/test";
++
++import { readHtmlRenderReply } from "./htmlRenderReply";
++
++describe("readHtmlRenderReply", () => {
++  it("accepts trimmed reply text only from reply messages", () => {
++    expect(readHtmlRenderReply({ type: "t3-render-reply", text: " B " })).toBe("B");
++    expect(readHtmlRenderReply({ type: "other", text: "B" })).toBeUndefined();
++    expect(readHtmlRenderReply({ type: "t3-render-reply", text: "  " })).toBeUndefined();
++    expect(
++      readHtmlRenderReply({ type: "t3-render-reply", text: "x".repeat(2001) }),
++    ).toBeUndefined();
++  });
++});
+diff --git a/apps/web/src/components/files/htmlRenderReply.ts b/apps/web/src/components/files/htmlRenderReply.ts
+new file mode 100644
+index 0000000000..c63bff8057
+--- /dev/null
++++ b/apps/web/src/components/files/htmlRenderReply.ts
+@@ -0,0 +1,40 @@
++import type { ScopedThreadRef } from "@t3tools/contracts/environment";
++
++import { newMessageId } from "~/lib/utils";
++
++import { useThreadShell } from "../../state/entities";
++import { threadEnvironment } from "../../state/threads";
++import { useOrchestrationCommand } from "../../state/use-orchestration-command";
++import { toastManager } from "../ui/toast";
++
++const MAX_REPLY_LENGTH = 2000;
++
++/** The text of a `{ type: "t3-render-reply", text }` message from a page, if it is one. */
++export function readHtmlRenderReply(data: unknown): string | undefined {
++  if (typeof data !== "object" || data === null) return undefined;
++  const { type, text } = data as { type?: unknown; text?: unknown };
++  if (type !== "t3-render-reply" || typeof text !== "string") return undefined;
++  const reply = text.trim();
++  return reply.length > 0 && reply.length <= MAX_REPLY_LENGTH ? reply : undefined;
++}
++
++/** Sends a page's answer as the reader's prompt, leaving the composer draft alone. */
++export function useHtmlRenderReply(threadRef: ScopedThreadRef | undefined) {
++  const thread = useThreadShell(threadRef ?? null);
++  const startTurn = useOrchestrationCommand(threadEnvironment.startTurn);
++  return (text: string) => {
++    if (thread === null) return;
++    void startTurn({
++      environmentId: thread.environmentId,
++      input: {
++        threadId: thread.id,
++        message: { messageId: newMessageId(), role: "user", text, attachments: [] },
++        runtimeMode: thread.runtimeMode,
++        interactionMode: thread.interactionMode,
++        dispatchMode: "auto",
++      },
++    }).then((result) => {
++      if (result._tag === "Success") toastManager.add({ type: "success", title: "Answer sent" });
++    });
++  };
++}

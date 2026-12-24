@@ -1,0 +1,520 @@
+diff --git a/apps/web/src/components/chat/ThreadHighlightsLayer.browser.test.tsx b/apps/web/src/components/chat/ThreadHighlightsLayer.browser.test.tsx
+index 300a1f7903..63c8acebc1 100644
+--- a/apps/web/src/components/chat/ThreadHighlightsLayer.browser.test.tsx
++++ b/apps/web/src/components/chat/ThreadHighlightsLayer.browser.test.tsx
+@@ -2,10 +2,7 @@ import { useState } from "react";
+ import { beforeEach, describe, expect, it } from "vite-plus/test";
+ 
+ import "~/index.css";
+-import {
+-  addThreadHighlight,
+-  THREAD_HIGHLIGHTS_STORAGE_KEY,
+-} from "~/lib/threadHighlights";
++import { addThreadHighlight, THREAD_HIGHLIGHTS_STORAGE_KEY } from "~/lib/threadHighlights";
+ import { render } from "../../../test/render";
+ import { ThreadHighlightsLayer } from "./ThreadHighlightsLayer";
+ 
+@@ -23,10 +20,7 @@ function Harness({ wide }: { wide: boolean }) {
+         overflow: "auto",
+       }}
+     >
+-      <div
+-        data-timeline-root="true"
+-        style={{ width: 420, marginLeft: 40, paddingTop: 24 }}
+-      >
++      <div data-timeline-root="true" style={{ width: 420, marginLeft: 40, paddingTop: 24 }}>
+         <div data-message-id="msg-1" data-message-role="assistant">
+           <p>First important sentence to highlight in pastel yellow.</p>
+         </div>
+@@ -69,9 +63,7 @@ describe("ThreadHighlightsLayer", () => {
+ 
+     const screen = await render(<Harness wide />);
+ 
+-    await expect
+-      .poll(() => CSS.highlights.get("t3-thread-highlight")?.size ?? 0)
+-      .toBe(1);
++    await expect.poll(() => CSS.highlights.get("t3-thread-highlight")?.size ?? 0).toBe(1);
+ 
+     const card = document.querySelector(`[data-thread-highlight-card="${hl.id}"]`);
+     expect(card?.textContent).toContain("Remember to revisit this point");
+@@ -100,9 +92,10 @@ describe("ThreadHighlightsLayer", () => {
+       .poll(() => document.querySelector(`[data-thread-highlight-badge="${hl.id}"]`))
+       .not.toBeNull();
+ 
+-    const addNoteBtn = document.querySelector<HTMLButtonElement>("[data-thread-note-add]");
+-    expect(addNoteBtn).not.toBeNull();
+-    addNoteBtn?.click();
++    // With no notes yet, the tab opens straight into the editor.
++    const noteTab = document.querySelector<HTMLButtonElement>("[data-thread-note-tab]");
++    expect(noteTab).not.toBeNull();
++    noteTab?.click();
+ 
+     await expect
+       .poll(() => document.querySelector("[data-thread-note-editor='new']"))
+@@ -132,12 +125,8 @@ describe("ThreadHighlightsLayer", () => {
+     const okBtn = document.querySelector<HTMLButtonElement>("[data-thread-highlight-ok]");
+     okBtn?.click();
+ 
+-    await expect
+-      .poll(() => document.querySelector("[data-thread-highlight-editor]"))
+-      .toBeNull();
+-    await expect
+-      .poll(() => CSS.highlights.get("t3-thread-highlight")?.size ?? 0)
+-      .toBe(1);
++    await expect.poll(() => document.querySelector("[data-thread-highlight-editor]")).toBeNull();
++    await expect.poll(() => CSS.highlights.get("t3-thread-highlight")?.size ?? 0).toBe(1);
+     expect(document.querySelector("[data-thread-highlight-card]")).toBeNull();
+ 
+     await screen.unmount();
+@@ -197,12 +186,8 @@ describe("ThreadHighlightsLayer", () => {
+ 
+     textarea.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+ 
+-    await expect
+-      .poll(() => document.querySelector("[data-thread-highlight-editor]"))
+-      .toBeNull();
+-    await expect
+-      .poll(() => CSS.highlights.get("t3-thread-highlight")?.size ?? 0)
+-      .toBe(0);
++    await expect.poll(() => document.querySelector("[data-thread-highlight-editor]")).toBeNull();
++    await expect.poll(() => CSS.highlights.get("t3-thread-highlight")?.size ?? 0).toBe(0);
+ 
+     await screen.unmount();
+   });
+diff --git a/apps/web/src/components/chat/ThreadHighlightsLayer.tsx b/apps/web/src/components/chat/ThreadHighlightsLayer.tsx
+index 9f7584b3d7..17a7001e33 100644
+--- a/apps/web/src/components/chat/ThreadHighlightsLayer.tsx
++++ b/apps/web/src/components/chat/ThreadHighlightsLayer.tsx
+@@ -96,8 +96,7 @@ function findClosestBlockRangeInMessage(
+   const message = findMessageContainer(target, viewport);
+   if (!message) return null;
+ 
+-  const block =
+-    target.closest("li, p, pre, blockquote, h1, h2, h3, h4, h5, h6, td, th") ?? message;
++  const block = target.closest("li, p, pre, blockquote, h1, h2, h3, h4, h5, h6, td, th") ?? message;
+   const targetEl = message.contains(block) ? block : message;
+   const range = doc.createRange();
+   range.selectNodeContents(targetEl);
+@@ -112,13 +111,6 @@ function isEditableTarget(target: EventTarget | null): boolean {
+   return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+ }
+ 
+-function getComposerHeight(viewport: HTMLElement): number {
+-  const stack = viewport.parentElement?.querySelector<HTMLElement>("[data-chat-composer-stack]");
+-  if (!stack) return 0;
+-  const rect = stack.getBoundingClientRect();
+-  return rect.height > 0 ? rect.height : 0;
+-}
+-
+ export function ThreadHighlightsLayer({ viewport, threadRef }: ThreadHighlightsLayerProps) {
+   const threadKey = threadRef ? `${threadRef.environmentId}:${threadRef.threadId}` : null;
+ 
+@@ -130,9 +122,7 @@ export function ThreadHighlightsLayer({ viewport, threadRef }: ThreadHighlightsL
+ 
+   const highlights = useMemo(
+     () =>
+-      annotations.filter(
+-        (item): item is ThreadHighlightAnnotation => item.kind === "highlight",
+-      ),
++      annotations.filter((item): item is ThreadHighlightAnnotation => item.kind === "highlight"),
+     [annotations],
+   );
+   const notes = useMemo(
+@@ -146,7 +136,6 @@ export function ThreadHighlightsLayer({ viewport, threadRef }: ThreadHighlightsL
+     width: 0,
+     height: 0,
+   });
+-  const [composerInset, setComposerInset] = useState(0);
+ 
+   const [hoveredId, setHoveredId] = useState<string | null>(null);
+   const [editingHighlightId, setEditingHighlightId] = useState<string | null>(null);
+@@ -155,6 +144,8 @@ export function ThreadHighlightsLayer({ viewport, threadRef }: ThreadHighlightsL
+ 
+   const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
+   const [addingNote, setAddingNote] = useState(false);
++  const [notesOpen, setNotesOpen] = useState(false);
++  useEffect(() => setNotesOpen(false), [threadKey]);
+   const [draftNote, setDraftNote] = useState("");
+ 
+   const [userSelectionRect, setUserSelectionRect] = useState<{
+@@ -210,7 +201,6 @@ export function ThreadHighlightsLayer({ viewport, threadRef }: ThreadHighlightsL
+ 
+     const vpRect = viewport.getBoundingClientRect();
+     setViewportSize({ width: vpRect.width, height: vpRect.height });
+-    setComposerInset(getComposerHeight(viewport));
+ 
+     const lane = viewport.querySelector<HTMLElement>("[data-timeline-root]");
+     if (lane) {
+@@ -430,7 +420,10 @@ export function ThreadHighlightsLayer({ viewport, threadRef }: ThreadHighlightsL
+       pointer = { x: event.clientX, y: event.clientY, valid: true };
+       if (!gestureActive || gestureChorded) return;
+ 
+-      const dist = Math.hypot(event.clientX - gestureStartPoint.x, event.clientY - gestureStartPoint.y);
++      const dist = Math.hypot(
++        event.clientX - gestureStartPoint.x,
++        event.clientY - gestureStartPoint.y,
++      );
+       if (dist >= HIGHLIGHT_TAP_MAX_MOVE_PX) {
+         gestureDragged = true;
+       }
+@@ -612,7 +605,8 @@ export function ThreadHighlightsLayer({ viewport, threadRef }: ThreadHighlightsL
+       .sort((a, b) => a.anchorTop - b.anchorTop);
+ 
+     const layouts: MarginCardLayout[] = [];
+-    let nextAvailableTop = 12;
++    // Cards start below the note tab.
++    let nextAvailableTop = 40;
+     for (const geometry of commented) {
+       const desiredTop = Math.max(12, geometry.anchorTop - 4);
+       const cardTop = Math.max(desiredTop, nextAvailableTop);
+@@ -672,12 +666,13 @@ export function ThreadHighlightsLayer({ viewport, threadRef }: ThreadHighlightsL
+     }
+     setAddingNote(false);
+     setDraftNote("");
++    setNotesOpen(true);
+   };
+ 
+   if (!viewport || !threadKey) return null;
+ 
+   const showMarginMode = marginLeft !== null;
+-  const bottomOffset = Math.max(12, composerInset + 12);
++  const showNotes = notesOpen || addingNote || editingNoteId !== null;
+ 
+   return createPortal(
+     <div
+@@ -694,8 +689,7 @@ export function ThreadHighlightsLayer({ viewport, threadRef }: ThreadHighlightsL
+         >
+           {marginCards.map(({ geometry, cardTop }) => {
+             const isActive =
+-              hoveredId === geometry.highlight.id ||
+-              editingHighlightId === geometry.highlight.id;
++              hoveredId === geometry.highlight.id || editingHighlightId === geometry.highlight.id;
+             const startX = geometry.anchorRight + 4;
+             const startY = (geometry.anchorTop + geometry.anchorBottom) / 2;
+             const endX = marginLeft;
+@@ -720,8 +714,7 @@ export function ThreadHighlightsLayer({ viewport, threadRef }: ThreadHighlightsL
+       {showMarginMode
+         ? marginCards.map(({ geometry, cardTop }) => {
+             const { highlight } = geometry;
+-            const isActive =
+-              hoveredId === highlight.id || editingHighlightId === highlight.id;
++            const isActive = hoveredId === highlight.id || editingHighlightId === highlight.id;
+             return (
+               <div
+                 key={highlight.id}
+@@ -736,9 +729,7 @@ export function ThreadHighlightsLayer({ viewport, threadRef }: ThreadHighlightsL
+                     : "var(--thread-highlight-border)",
+                 }}
+                 onMouseEnter={() => setHoveredId(highlight.id)}
+-                onMouseLeave={() =>
+-                  setHoveredId((prev) => (prev === highlight.id ? null : prev))
+-                }
++                onMouseLeave={() => setHoveredId((prev) => (prev === highlight.id ? null : prev))}
+               >
+                 <div className="flex items-start justify-between gap-1.5">
+                   <button
+@@ -783,9 +774,7 @@ export function ThreadHighlightsLayer({ viewport, threadRef }: ThreadHighlightsL
+                     left: Math.min(viewportSize.width - 28, geometry.anchorRight + 4),
+                   }}
+                   onMouseEnter={() => setHoveredId(highlight.id)}
+-                  onMouseLeave={() =>
+-                    setHoveredId((prev) => (prev === highlight.id ? null : prev))
+-                  }
++                  onMouseLeave={() => setHoveredId((prev) => (prev === highlight.id ? null : prev))}
+                 >
+                   <button
+                     type="button"
+@@ -927,147 +916,166 @@ export function ThreadHighlightsLayer({ viewport, threadRef }: ThreadHighlightsL
+         </div>
+       ) : null}
+ 
+-      {/* Standalone thread notes pinned at the bottom-right above the composer */}
++      {/* Standalone thread notes: a tab hanging under the header, at the right edge */}
+       <div
+         data-thread-notes-container="true"
+-        className="pointer-events-auto absolute right-4 flex max-w-64 flex-col items-end gap-1.5"
+-        style={{ bottom: bottomOffset }}
++        className="pointer-events-auto absolute top-0 right-3 flex max-h-[60%] max-w-64 flex-col items-end gap-1.5"
+       >
+-        {notes.map((note) =>
+-          editingNoteId === note.id ? (
+-            <div
+-              key={note.id}
+-              data-thread-note-editor={note.id}
+-              className="w-60 rounded-lg border bg-popover p-2 text-xs text-popover-foreground shadow-md"
+-              style={{ borderColor: "var(--thread-highlight-border-active)" }}
+-            >
+-              <textarea
+-                ref={noteInputRef}
+-                value={draftNote}
+-                onChange={(event) => setDraftNote(event.target.value)}
+-                onKeyDown={(event) => {
+-                  if (event.key === "Escape") {
+-                    event.preventDefault();
+-                    setEditingNoteId(null);
+-                  } else if (event.key === "Enter" && !event.shiftKey) {
+-                    event.preventDefault();
+-                    saveNote();
+-                  }
+-                }}
+-                rows={2}
+-                className="w-full resize-none rounded border border-input bg-background px-2 py-1 text-xs outline-none focus:border-ring"
+-              />
+-              <div className="mt-1 flex justify-end gap-1">
+-                <button
+-                  type="button"
+-                  className="rounded px-2 py-0.5 text-[11px] text-muted-foreground hover:bg-accent"
+-                  onClick={() => setEditingNoteId(null)}
++        <button
++          type="button"
++          data-thread-note-tab="true"
++          title="Thread notes (Ctrl+Alt+M adds one)"
++          aria-label="Thread notes"
++          aria-expanded={showNotes}
++          className="flex shrink-0 items-center gap-1 rounded-b-xl bg-popover px-2.5 pt-1.5 pb-2 text-[11px] font-semibold text-primary shadow-sm hover:bg-accent"
++          onClick={() => {
++            setNotesOpen(!showNotes);
++            setAddingNote(!showNotes && notes.length === 0);
++            setEditingNoteId(null);
++            setDraftNote("");
++          }}
++        >
++          <MessageSquareTextIcon className="size-4" />
++          {notes.length > 0 ? <span>{notes.length}</span> : null}
++        </button>
++        {showNotes ? (
++          <div className="flex min-h-0 flex-col items-end gap-1.5 overflow-y-auto">
++            {notes.map((note) =>
++              editingNoteId === note.id ? (
++                <div
++                  key={note.id}
++                  data-thread-note-editor={note.id}
++                  className="w-60 rounded-lg border bg-popover p-2 text-xs text-popover-foreground shadow-md"
++                  style={{ borderColor: "var(--thread-highlight-border-active)" }}
+                 >
+-                  Cancel
+-                </button>
+-                <button
+-                  type="button"
+-                  className="rounded bg-primary px-2 py-0.5 text-[11px] font-medium text-primary-foreground"
+-                  onClick={saveNote}
++                  <textarea
++                    ref={noteInputRef}
++                    value={draftNote}
++                    onChange={(event) => setDraftNote(event.target.value)}
++                    onKeyDown={(event) => {
++                      if (event.key === "Escape") {
++                        event.preventDefault();
++                        setEditingNoteId(null);
++                      } else if (event.key === "Enter" && !event.shiftKey) {
++                        event.preventDefault();
++                        saveNote();
++                      }
++                    }}
++                    rows={2}
++                    className="w-full resize-none rounded border border-input bg-background px-2 py-1 text-xs outline-none focus:border-ring"
++                  />
++                  <div className="mt-1 flex justify-end gap-1">
++                    <button
++                      type="button"
++                      className="rounded px-2 py-0.5 text-[11px] text-muted-foreground hover:bg-accent"
++                      onClick={() => setEditingNoteId(null)}
++                    >
++                      Cancel
++                    </button>
++                    <button
++                      type="button"
++                      className="rounded bg-primary px-2 py-0.5 text-[11px] font-medium text-primary-foreground"
++                      onClick={saveNote}
++                    >
++                      Save
++                    </button>
++                  </div>
++                </div>
++              ) : (
++                <div
++                  key={note.id}
++                  data-thread-note-card={note.id}
++                  className="flex w-60 items-start gap-1.5 rounded-lg border px-2.5 py-2 text-xs text-popover-foreground shadow-sm backdrop-blur-xs"
++                  style={{
++                    backgroundColor: "var(--thread-note-bg)",
++                    borderColor: "var(--thread-highlight-border)",
++                  }}
+                 >
+-                  Save
+-                </button>
+-              </div>
+-            </div>
+-          ) : (
+-            <div
+-              key={note.id}
+-              data-thread-note-card={note.id}
+-              className="flex w-60 items-start gap-1.5 rounded-lg border px-2.5 py-2 text-xs text-popover-foreground shadow-sm backdrop-blur-xs"
+-              style={{
+-                backgroundColor: "var(--thread-note-bg)",
+-                borderColor: "var(--thread-highlight-border)",
+-              }}
+-            >
+-              <StickyNoteIcon className="mt-0.5 size-3.5 shrink-0 opacity-70" />
+-              <button
+-                type="button"
+-                className="min-w-0 flex-1 text-left leading-snug whitespace-pre-wrap break-words hover:opacity-85"
+-                onClick={() => {
+-                  setEditingNoteId(note.id);
+-                  setAddingNote(false);
+-                  setDraftNote(note.comment);
+-                }}
+-              >
+-                {note.comment}
+-              </button>
+-              <button
+-                type="button"
+-                aria-label="Delete thread note"
+-                className="shrink-0 rounded p-0.5 text-muted-foreground/70 hover:bg-accent hover:text-foreground"
+-                onClick={() => removeThreadAnnotation(threadKey, note.id)}
++                  <StickyNoteIcon className="mt-0.5 size-3.5 shrink-0 opacity-70" />
++                  <button
++                    type="button"
++                    className="min-w-0 flex-1 text-left leading-snug whitespace-pre-wrap break-words hover:opacity-85"
++                    onClick={() => {
++                      setEditingNoteId(note.id);
++                      setAddingNote(false);
++                      setDraftNote(note.comment);
++                    }}
++                  >
++                    {note.comment}
++                  </button>
++                  <button
++                    type="button"
++                    aria-label="Delete thread note"
++                    className="shrink-0 rounded p-0.5 text-muted-foreground/70 hover:bg-accent hover:text-foreground"
++                    onClick={() => removeThreadAnnotation(threadKey, note.id)}
++                  >
++                    <XIcon className="size-3" />
++                  </button>
++                </div>
++              ),
++            )}
++
++            {addingNote ? (
++              <div
++                data-thread-note-editor="new"
++                className="w-60 rounded-lg border bg-popover p-2 text-xs text-popover-foreground shadow-md"
++                style={{ borderColor: "var(--thread-highlight-border-active)" }}
+               >
+-                <XIcon className="size-3" />
+-              </button>
+-            </div>
+-          ),
+-        )}
+-
+-        {addingNote ? (
+-          <div
+-            data-thread-note-editor="new"
+-            className="w-60 rounded-lg border bg-popover p-2 text-xs text-popover-foreground shadow-md"
+-            style={{ borderColor: "var(--thread-highlight-border-active)" }}
+-          >
+-            <textarea
+-              ref={noteInputRef}
+-              value={draftNote}
+-              onChange={(event) => setDraftNote(event.target.value)}
+-              onKeyDown={(event) => {
+-                if (event.key === "Escape") {
+-                  event.preventDefault();
+-                  setAddingNote(false);
+-                  setDraftNote("");
+-                } else if (event.key === "Enter" && !event.shiftKey) {
+-                  event.preventDefault();
+-                  saveNote();
+-                }
+-              }}
+-              rows={2}
+-              placeholder="Thread note… (Enter to save)"
+-              className="w-full resize-none rounded border border-input bg-background px-2 py-1 text-xs outline-none focus:border-ring"
+-            />
+-            <div className="mt-1 flex justify-end gap-1">
++                <textarea
++                  ref={noteInputRef}
++                  value={draftNote}
++                  onChange={(event) => setDraftNote(event.target.value)}
++                  onKeyDown={(event) => {
++                    if (event.key === "Escape") {
++                      event.preventDefault();
++                      setAddingNote(false);
++                      setDraftNote("");
++                    } else if (event.key === "Enter" && !event.shiftKey) {
++                      event.preventDefault();
++                      saveNote();
++                    }
++                  }}
++                  rows={2}
++                  placeholder="Thread note… (Enter to save)"
++                  className="w-full resize-none rounded border border-input bg-background px-2 py-1 text-xs outline-none focus:border-ring"
++                />
++                <div className="mt-1 flex justify-end gap-1">
++                  <button
++                    type="button"
++                    className="rounded px-2 py-0.5 text-[11px] text-muted-foreground hover:bg-accent"
++                    onClick={() => {
++                      setAddingNote(false);
++                      setDraftNote("");
++                    }}
++                  >
++                    Cancel
++                  </button>
++                  <button
++                    type="button"
++                    className="rounded bg-primary px-2 py-0.5 text-[11px] font-medium text-primary-foreground"
++                    onClick={saveNote}
++                  >
++                    Save
++                  </button>
++                </div>
++              </div>
++            ) : (
+               <button
+                 type="button"
+-                className="rounded px-2 py-0.5 text-[11px] text-muted-foreground hover:bg-accent"
++                data-thread-note-add="true"
++                title="Add a thread note (Ctrl+Alt+M)"
++                className="shrink-0 rounded-full border border-border bg-popover px-2.5 py-1 text-[11px] text-muted-foreground hover:text-foreground"
+                 onClick={() => {
+-                  setAddingNote(false);
++                  setAddingNote(true);
++                  setEditingNoteId(null);
+                   setDraftNote("");
+                 }}
+               >
+-                Cancel
++                + New note
+               </button>
+-              <button
+-                type="button"
+-                className="rounded bg-primary px-2 py-0.5 text-[11px] font-medium text-primary-foreground"
+-                onClick={saveNote}
+-              >
+-                Save
+-              </button>
+-            </div>
++            )}
+           </div>
+-        ) : (
+-          <button
+-            type="button"
+-            data-thread-note-add="true"
+-            title="Add a thread note (Ctrl+Alt+M)"
+-            className="inline-flex items-center gap-1 rounded-full border border-border/70 bg-popover/80 px-2.5 py-1 text-[11px] text-muted-foreground opacity-60 shadow-xs backdrop-blur-xs transition-opacity hover:opacity-100 hover:text-foreground"
+-            onClick={() => {
+-              setAddingNote(true);
+-              setEditingNoteId(null);
+-              setDraftNote("");
+-            }}
+-          >
+-            <StickyNoteIcon className="size-3" />
+-            <span>Note</span>
+-          </button>
+-        )}
++        ) : null}
+       </div>
+     </div>,
+     viewport,

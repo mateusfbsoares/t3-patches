@@ -14,6 +14,7 @@ Unofficial patches for the T3 Code desktop app. This project is independent of T
 | [Enter Finishes Dictation](patches/frontend/enter-finishes-dictation) | Press Enter while dictating to write the text without sending. Ctrl+Enter sends it, and Ctrl+Shift+Enter queues it. |
 | [Escape Leaves Thread](patches/frontend/escape-leaves-thread) | Press Esc in a thread to leave it for a new thread with No project. It never stops a working thread; the Stop button still does. |
 | [Exact Scroll Position](patches/frontend/exact-scroll-position) | Reopens threads exactly where you left them after a reload or restart, and stops replaying a quote when you come back to its thread. |
+| [HTML Render Replies](patches/frontend/html-render-replies) | Click an option on a page an agent shows in a thread to send it as your prompt. |
 | [Last Turn Button](patches/frontend/last-turn-button) | The up arrow above the minimap pins your latest prompt, then steps back one prompt per click. Requires Anchor Prompt on Reply. |
 | [Linux Swipe Navigation](patches/frontend/linux-swipe-navigation) | Swipe two fingers on the touchpad to go back or forward, like in Firefox, with an arrow that follows your fingers and turns blue when letting go will navigate. |
 | [Message Timestamps](patches/frontend/message-timestamps) | Show the time on prompts and completed replies without hovering. Reveal actions on hover or keyboard focus. |
@@ -41,7 +42,7 @@ Unofficial patches for the T3 Code desktop app. This project is independent of T
 | [Side Chat Shortcut](patches/frontend/side-chat-shortcut) | Press Ctrl+Alt+C to ask about the selected text in a side chat. |
 | [Sidebar Tabs](patches/frontend/sidebar-tabs) | Inbox, Working, Snoozed, Archived and Settled as tabs above the thread list, with live counts. |
 | [Snoozed Order](patches/frontend/snoozed-order) | Order snoozed threads closest-wake on top, indefinite on the bottom, with ties sorted most recently snoozed first. |
-| [Thread Highlights](patches/frontend/thread-highlights) | Highlight any text in a thread with pastel yellow (hold or tap Shift+Alt), attach inline margin comments with faint connecting lines (or a compact hover icon in narrow views), and pin standalone thread notes above the composer. |
+| [Thread Highlights](patches/frontend/thread-highlights) | Highlight any text in a thread with pastel yellow (hold or tap Shift+Alt), attach inline margin comments with faint connecting lines (or a compact hover icon in narrow views), and keep standalone thread notes behind a tab under the header. |
 | [Thread Notices in Header](patches/frontend/thread-notices-in-header) | "Thread completed" and other thread notices show as a small pill beside the thread title, in the empty part of the header, instead of a toast over the window. Click it to open the thread. |
 | [Thread Placeholders](patches/frontend/thread-placeholders) | Hide threads titled only `pin` or `📌` and exclude them from sidebar counts while keeping their group headings. |
 | [Thread Snippet](patches/frontend/thread-snippet) | Replace each thread title with a live generated title and show its description below, or fall back to T3 Code's title and the latest message without the [service that writes them](services/thread-summaries). Hovers also say how long a thread has been working, snoozed or settled. |

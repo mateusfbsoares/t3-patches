@@ -11,7 +11,7 @@ Highlight any text in a thread with pastel yellow and attach comments or standal
 - You can also select text normally and click **Highlight** (`Ctrl+Alt+H`) or **Comment** (`Ctrl+Alt+M`).
 - Click any existing highlight to add, edit, or remove its comment or delete the highlight.
 - When the window has room to the right of the message column, comments appear inline in the thread margin with a faint connecting line back to the highlighted text. In narrower viewports, a compact pastel-yellow icon sits beside the highlight and shows the comment on hover.
-- Add standalone thread notes that do not reference a specific passage using the **Note** button at the bottom-right above the composer (or `Ctrl+Alt+M` with no text selected).
+- Keep standalone thread notes behind the comment tab hanging under the header at the right edge. It shows how many there are and opens the list; `Ctrl+Alt+M` with no text selected adds one.
 
 Highlights and notes are stored locally in `localStorage` (`t3code:thread-highlights:v1`) per thread.
 
