@@ -1,0 +1,47 @@
+diff --git a/apps/web/src/components/sidebar/SidebarThreadRow.tsx b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
+index b9648526..af40a643 100644
+--- a/apps/web/src/components/sidebar/SidebarThreadRow.tsx
++++ b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
+@@ -1095,6 +1095,21 @@ const NO_INTENT_PREFETCH = {
+   onPointerDown: undefined,
+ } as const;
+ 
++/** Keeps `--title-lines` at the number of lines the title takes while its row is at rest. */
++function observeTitleLines(container: HTMLSpanElement | null) {
++  if (container === null || typeof ResizeObserver === "undefined") return;
++  const observer = new ResizeObserver(() => {
++    const title = container.firstElementChild;
++    const row = container.closest("[data-sidebar-row]");
++    if (!(title instanceof HTMLElement) || row?.matches(":hover, :has(:focus-visible)")) return;
++    const lines = Math.round(title.offsetHeight / parseFloat(getComputedStyle(title).lineHeight));
++    // Zero or NaN means the row is not painted yet.
++    if (lines > 0) container.style.setProperty("--title-lines", String(lines));
++  });
++  observer.observe(container);
++  return () => observer.disconnect();
++}
++
+ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowProps) {
+   const gt = useGT();
+   const messages = useMessages();
+@@ -1520,6 +1535,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+               )
+             : cn(
+                 titleOverflowClassName,
++                // The hover controls narrow the title: cut it at the lines it has, so the row
++                // and the ones under it stay put.
++                "group-any-hover/sidebar-row:line-clamp-(--title-lines,1) group-has-[:focus-visible]/sidebar-row:line-clamp-(--title-lines,1)",
+                 "group-focus-within/sidebar-row:text-foreground group-hover/sidebar-row:text-foreground",
+                 shouldRecede
+                   ? "text-secondary-label"
+@@ -2123,7 +2141,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+               {outline && shows("projectIcon") ? projectFavicon : null}
+               {draftIndicator}
+             </span>
+-            <span className="flex min-w-0 flex-1 py-0.5">{title}</span>
++            <span ref={observeTitleLines} className="flex min-w-0 flex-1 py-0.5">
++              {title}
++            </span>
+             {multiline && titleLineItems.length > 0 ? (
+               // The title keeps most of the line: a long machine name truncates first.
+               <span className="flex h-6 max-w-[40%] min-w-0 items-center gap-1.5">
