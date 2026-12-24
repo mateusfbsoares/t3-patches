@@ -1,0 +1,61 @@
+diff --git a/apps/web/src/components/chat/ThreadHighlightsLayer.browser.test.tsx b/apps/web/src/components/chat/ThreadHighlightsLayer.browser.test.tsx
+index 1c03ee6168..300a1f7903 100644
+--- a/apps/web/src/components/chat/ThreadHighlightsLayer.browser.test.tsx
++++ b/apps/web/src/components/chat/ThreadHighlightsLayer.browser.test.tsx
+@@ -186,6 +186,15 @@ describe("ThreadHighlightsLayer", () => {
+     const textarea = document.querySelector<HTMLTextAreaElement>(
+       "[data-thread-highlight-editor] textarea",
+     )!;
++    // The comment field takes focus as soon as the box shows up.
++    await expect.poll(() => document.activeElement).toBe(textarea);
++
++    // Escape from outside the field brings focus back instead of discarding the highlight.
++    textarea.blur();
++    document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
++    expect(document.activeElement).toBe(textarea);
++    expect(document.querySelector("[data-thread-highlight-editor]")).not.toBeNull();
++
+     textarea.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+ 
+     await expect
+diff --git a/apps/web/src/components/chat/ThreadHighlightsLayer.tsx b/apps/web/src/components/chat/ThreadHighlightsLayer.tsx
+index f6570f2429..9f7584b3d7 100644
+--- a/apps/web/src/components/chat/ThreadHighlightsLayer.tsx
++++ b/apps/web/src/components/chat/ThreadHighlightsLayer.tsx
+@@ -174,6 +174,27 @@ export function ThreadHighlightsLayer({ viewport, threadRef }: ThreadHighlightsL
+     }
+   }, [editingHighlightId]);
+ 
++  // The box is drawn only after the new highlight is measured, so it takes focus as it mounts.
++  const attachEditInput = useCallback((node: HTMLTextAreaElement | null) => {
++    editInputRef.current = node;
++    node?.focus({ preventScroll: true });
++  }, []);
++
++  // With the box open and focus elsewhere, Escape returns to it rather than leaving it behind.
++  useEffect(() => {
++    const win = viewport?.ownerDocument.defaultView;
++    if (!win || !editingHighlightId) return;
++    const onKeyDown = (event: KeyboardEvent) => {
++      const input = editInputRef.current;
++      if (event.key !== "Escape" || !input || event.target === input) return;
++      event.preventDefault();
++      event.stopImmediatePropagation();
++      input.focus({ preventScroll: true });
++    };
++    win.addEventListener("keydown", onKeyDown, true);
++    return () => win.removeEventListener("keydown", onKeyDown, true);
++  }, [viewport, editingHighlightId]);
++
+   useEffect(() => {
+     if (addingNote || editingNoteId) {
+       noteInputRef.current?.focus();
+@@ -817,7 +838,7 @@ export function ThreadHighlightsLayer({ viewport, threadRef }: ThreadHighlightsL
+           }}
+         >
+           <textarea
+-            ref={editInputRef}
++            ref={attachEditInput}
+             value={draftComment}
+             onChange={(event) => setDraftComment(event.target.value)}
+             onKeyDown={(event) => {

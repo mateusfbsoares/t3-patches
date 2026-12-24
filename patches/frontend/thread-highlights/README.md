@@ -6,6 +6,7 @@ Highlight any text in a thread with pastel yellow and attach comments or standal
   - Hold **Shift+Alt** and move the mouse over text in any message, then release to highlight that passage and open the comment box.
   - Tap **Shift+Alt** over a paragraph or bullet to highlight that block and open the comment box.
   - Leave the comment box empty and press **OK** (or `Enter`) to keep it as a plain pastel-yellow highlight; type a note and press **OK** to attach a comment.
+- The comment field is focused as soon as the box opens. If focus has moved elsewhere while it is open, **Esc** brings it back; **Esc** inside the field cancels.
 - **Alt** alone is not used, so it still opens the desktop app's menu.
 - You can also select text normally and click **Highlight** (`Ctrl+Alt+H`) or **Comment** (`Ctrl+Alt+M`).
 - Click any existing highlight to add, edit, or remove its comment or delete the highlight.
