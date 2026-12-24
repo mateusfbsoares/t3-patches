@@ -1,0 +1,250 @@
+diff --git a/apps/web/src/components/ThreadNotificationCoordinator.badge.browser.test.ts b/apps/web/src/components/ThreadNotificationCoordinator.badge.browser.test.ts
+index 607f9b171b..2105a08fd8 100644
+--- a/apps/web/src/components/ThreadNotificationCoordinator.badge.browser.test.ts
++++ b/apps/web/src/components/ThreadNotificationCoordinator.badge.browser.test.ts
+@@ -1,3 +1,4 @@
++import { ThreadId } from "@t3tools/contracts/baseSchemas";
+ import type { AnyRouter } from "@tanstack/react-router";
+ import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+ import * as DateTime from "effect/DateTime";
+@@ -104,6 +105,7 @@ vi.mock(import("../threadNotifications"), async (original) => ({
+ 
+ import { useUiStateStore } from "../uiStateStore";
+ import { startThreadNotifications } from "./ThreadNotificationCoordinator";
++import { threadSettledByUser } from "../threadSettledByUser";
+ 
+ let registry: AtomRegistry.AtomRegistry;
+ const shellAtom = Atom.family((_id: string) => Atom.make<unknown>(null));
+@@ -638,3 +640,73 @@ it("notifies when a side chat finishes", async () => {
+     params: { environmentId: EnvironmentId.make("one"), threadId: "parent" },
+   });
+ });
++
++const finished = (overrides: Record<string, unknown> = {}) => ({
++  status: "live",
++  snapshot: Option.some({
++    threads: [
++      {
++        ...toV2ThreadShell({
++          ...thread,
++          latestTurn: {
++            turnId: "turn",
++            state: "completed",
++            completedAt: "2026-09-13T07:05:00.000Z",
++          },
++        }),
++        ...overrides,
++      },
++    ],
++  }),
++});
++
++/** Lets the gate's async presentation run before asserting that nothing was sent. */
++const flush = () => new Promise((resolve) => setTimeout(resolve, 100));
++
++it("says nothing about a completion already read", async () => {
++  await using app = setup();
++  app.start();
++  state.shells.set(
++    "one",
++    finished({ lastVisitedAt: DateTime.makeUnsafe("2026-09-13T07:05:00.000Z") }),
++  );
++  await flush();
++  expect(TestNotification.sent).toHaveLength(0);
++});
++
++it("says nothing when a thread you settled finishes", async () => {
++  await using app = setup();
++  app.start();
++  threadSettledByUser.announce({
++    environmentId: EnvironmentId.make("one"),
++    threadId: ThreadId.make("thread"),
++  });
++  state.shells.set("one", finished());
++  await flush();
++  expect(TestNotification.sent).toHaveLength(0);
++});
++
++it("says nothing when a thread settled while you had it open finishes", async () => {
++  await using app = setup();
++  app.start();
++  focused = true;
++  app.openThread("one", "thread");
++  state.shells.set("one", {
++    status: "live",
++    snapshot: Option.some({
++      threads: [{ ...toV2ThreadShell(thread), settledOverride: "settled" }],
++    }),
++  });
++  app.openThread("one", "other");
++  focused = false;
++  state.shells.set("one", finished({ settledOverride: "settled" }));
++  await flush();
++  expect(TestNotification.sent).toHaveLength(0);
++});
++
++it("still announces a thread that settled itself in the background", async () => {
++  await using app = setup();
++  app.start();
++  state.shells.set("one", finished({ settledOverride: "settled" }));
++  await vi.waitFor(() => expect(TestNotification.sent).toHaveLength(1));
++});
+diff --git a/apps/web/src/components/ThreadNotificationCoordinator.tsx b/apps/web/src/components/ThreadNotificationCoordinator.tsx
+index 8796c17a63..5910652c55 100644
+--- a/apps/web/src/components/ThreadNotificationCoordinator.tsx
++++ b/apps/web/src/components/ThreadNotificationCoordinator.tsx
+@@ -51,6 +51,7 @@ import {
+ import { isThreadPoppedOut, isThreadPopoutFocused, revealThreadPopout } from "../threadPopoutStore";
+ import { toastManager } from "./ui/toast";
+ import { headerThreadNotices } from "../headerThreadNotices";
++import { threadSettledByUser } from "../threadSettledByUser";
+ import { selectProjectGroupingSettings } from "@t3tools/client-runtime/state/project-grouping";
+ import {
+   buildSidebarProjectSnapshots,
+@@ -137,6 +138,21 @@ export function startThreadNotifications(
+   };
+   const visitedAtMs = (thread: EnvironmentThreadShell) =>
+     thread.lastVisitedAt ? Date.parse(thread.lastVisitedAt) : Number.NEGATIVE_INFINITY;
++  /** Whether you are looking at the thread right now, here or in its own window. */
++  const isViewing = (environmentId: EnvironmentId, thread: EnvironmentThreadShell) => {
++    const threadRef = { environmentId, threadId: thread.id };
++    if (isThreadPopoutFocused(threadRef)) return true;
++    return (
++      document.visibilityState === "visible" &&
++      document.hasFocus() &&
++      isOnScreen(environmentId, thread) &&
++      !isThreadPoppedOut(threadRef)
++    );
++  };
++  // Nothing to announce about these: completions you watched happen, by thread key, and
++  // threads you settled, or saw being settled, until they are un-settled.
++  const watchedCompletions = new Map<string, number>();
++  const settledByYou = new Set<string>();
+   const forgetNotification = (tag: string, notification: Notification) => {
+     if (pending.get(tag)?.notification !== notification) return;
+     pending.delete(tag);
+@@ -161,7 +177,15 @@ export function startThreadNotifications(
+       notification.addEventListener("close", () => forgetNotification(tag, notification));
+     }
+   };
++  // When each thread had last been read as its newest notice was shown.
++  const noticeVisitedAtMs = new Map<string, number>();
+   const closeVisitedPending = (environmentId: EnvironmentId, thread: EnvironmentThreadShell) => {
++    const key = threadKey({ environmentId, threadId: thread.id });
++    const shownAt = noticeVisitedAtMs.get(key);
++    if (shownAt !== undefined && visitedAtMs(thread) > shownAt) {
++      noticeVisitedAtMs.delete(key);
++      closeToasts((other) => other === key);
++    }
+     const tag = threadNotificationTag(environmentId, thread.id);
+     const entry = pending.get(tag);
+     if (entry === undefined || !(visitedAtMs(thread) > entry.visitedAtMs)) return;
+@@ -204,6 +228,13 @@ export function startThreadNotifications(
+     }
+     if (count !== badged.size) setNotificationBadge(badged.size);
+   };
++  const dismissSettled = (key: string) => {
++    settledByYou.add(key);
++    closeMatchingNotifications((other) => other === key);
++  };
++  const unsubscribeSettledByUser = threadSettledByUser.subscribe((threadRef) =>
++    dismissSettled(threadKey(threadRef)),
++  );
+   const closeOpenedThreadNotifications = () => {
+     const { environmentId, threadId } = activeThread();
+     if (environmentId === undefined || threadId === undefined) return;
+@@ -307,6 +338,7 @@ export function startThreadNotifications(
+       (!isOnScreen(environmentId, thread) || isThreadPoppedOut(threadRef))
+     ) {
+       const toastKey = threadKey({ environmentId, threadId: thread.id });
++      noticeVisitedAtMs.set(toastKey, visitedAtMs(thread));
+       if (headerThreadNotices.hasHost()) {
+         const noticeId = headerThreadNotices.add({
+           onRemove: () => forgetToast(toastKey, noticeId),
+@@ -472,6 +504,15 @@ export function startThreadNotifications(
+       };
+       next.set(thread.id, state);
+       changed.push([prior, state]);
++      const key = threadKey({ environmentId, threadId: thread.id });
++      const wasSettled = prior?.thread.settledOverride === "settled";
++      if (prior && wasSettled !== (thread.settledOverride === "settled")) {
++        if (wasSettled) settledByYou.delete(key);
++        else if (isViewing(environmentId, thread)) dismissSettled(key);
++      }
++      if (prior && state.completedAt !== null && isViewing(environmentId, thread)) {
++        watchedCompletions.set(key, state.completedAt);
++      }
+       closeVisitedPending(environmentId, thread);
+     }
+     entry.reconnecting = false;
+@@ -501,6 +542,18 @@ export function startThreadNotifications(
+         void getMessages().then((m) => {
+           if (watched.get(environmentId) !== entry) return;
+           const current = entry.previous.get(threadId);
++          const key = threadKey({ environmentId, threadId });
++          // Only news: not a completion you watched, already read, or settled yourself.
++          if (
++            kind === "completion" &&
++            current &&
++            (settledByYou.has(key) ||
++              (current.completedAt !== null &&
++                (watchedCompletions.get(key) === current.completedAt ||
++                  visitedAtMs(current.thread) >= current.completedAt)))
++          ) {
++            return;
++          }
+           if (current && visitedAtMs(current.thread) <= visitedAtMs(state.thread)) {
+             present(environmentId, state, kind, m);
+           }
+@@ -660,6 +713,7 @@ export function startThreadNotifications(
+     unsubscribeEnvironmentIds();
+     for (const unsubscribe of unsubscribeHidden) unsubscribe();
+     unsubscribeRoute();
++    unsubscribeSettledByUser();
+     for (const entry of watched.values()) entry.unsubscribe();
+     watched.clear();
+     stopModeListeners();
+diff --git a/apps/web/src/hooks/useThreadActions.ts b/apps/web/src/hooks/useThreadActions.ts
+index 246afda850..68b1462aa6 100644
+--- a/apps/web/src/hooks/useThreadActions.ts
++++ b/apps/web/src/hooks/useThreadActions.ts
+@@ -77,6 +77,7 @@ import { showThreadUndoNotice } from "./showThreadUndoNotice";
+ import { useAtomCommand } from "../state/use-atom-command";
+ import { threadTriagePermitted, useOrchestrationCommand } from "../state/use-orchestration-command";
+ import { useAtomQueryRunner } from "../state/use-atom-query-runner";
++import { threadSettledByUser } from "../threadSettledByUser";
+ 
+ export class ThreadArchiveBlockedError extends Schema.TaggedError<ThreadArchiveBlockedError>()(
+   "ThreadArchiveBlockedError",
+@@ -1055,6 +1056,7 @@ export function useThreadActions() {
+       action.finish();
+       return result;
+     }
++    threadSettledByUser.announce(target);
+     if (wokeAt !== null) {
+       markThreadVisited(scopedThreadKey(target), wokeAt);
+     }
+diff --git a/apps/web/src/threadSettledByUser.ts b/apps/web/src/threadSettledByUser.ts
+new file mode 100644
+index 0000000000..2f86de6730
+--- /dev/null
++++ b/apps/web/src/threadSettledByUser.ts
+@@ -0,0 +1,18 @@
++import type { ScopedThreadRef } from "@t3tools/contracts/environment";
++
++type Listener = (threadRef: ScopedThreadRef) => void;
++
++const listeners = new Set<Listener>();
++
++/** Threads you settled in this app, so their completions are not announced to you. */
++export const threadSettledByUser = {
++  announce(threadRef: ScopedThreadRef) {
++    for (const listener of listeners) listener(threadRef);
++  },
++  subscribe(listener: Listener) {
++    listeners.add(listener);
++    return () => {
++      listeners.delete(listener);
++    };
++  },
++};
