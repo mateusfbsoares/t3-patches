@@ -2,10 +2,10 @@
 
 Hover a citation chip in the composer to see which passage it quotes, without scrolling:
 
-- If the passage is on screen, it is highlighted in the reply, and your comment on it, if any, appears in a small bubble right below it (above it when the composer leaves no room). Moving the pointer away clears both.
+- If the passage is on screen, it is highlighted in the reply, and your comment on it, if any, appears in a small bubble right below it (above it when the composer leaves no room). Moving the pointer from the chip to the bubble keeps both; moving it anywhere else clears them.
 - If it is above or below what the chat shows, including behind the composer, a small card at the top or bottom edge of the chat shows just the quoted text and, below a divider, your comment on it, with an arrow pointing to where it is. Scrolling while hovering updates it, and the card gives way to the highlight and bubble once the passage comes into view.
 
-In both previews, **YOU:** appears to the left of your comment, aligned with its first line. Comments show up to six lines.
+In both previews, **YOU:** appears to the left of your comment, aligned with its first line. Comments show in full: a long one reaches down to just above the composer (or the chat's edge) and scrolls under the pointer. The quoted text in the edge card still stops at three lines.
 
 Clicking the chip still jumps to the source.
 

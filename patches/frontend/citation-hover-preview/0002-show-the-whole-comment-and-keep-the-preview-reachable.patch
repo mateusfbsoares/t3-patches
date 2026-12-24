@@ -1,0 +1,255 @@
+diff --git a/apps/web/src/components/chat/AssistantCitationChip.tsx b/apps/web/src/components/chat/AssistantCitationChip.tsx
+index 045bf2aaa4..bd29fe3d22 100644
+--- a/apps/web/src/components/chat/AssistantCitationChip.tsx
++++ b/apps/web/src/components/chat/AssistantCitationChip.tsx
+@@ -324,7 +324,6 @@ export function AssistantCitationChip({
+       className="inline-flex min-w-0 items-center gap-[0.2em] self-baseline text-inherit no-underline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-current rounded-sm"
+       aria-label={gt`View cited assistant text: ${{ label }}`}
+       onPointerEnter={(event) => setHoveredLink(event.currentTarget)}
+-      onPointerLeave={() => setHoveredLink(null)}
+     >
+       <QuoteIcon aria-hidden="true" />
+       <ContextChipLabel className="max-w-[16em]" dir={textDirection(label)}>
+@@ -340,7 +339,11 @@ export function AssistantCitationChip({
+       data-markdown-copy={serializeAssistantCitation(citation)}
+     >
+       {composerSourceLink}
+-      <AssistantCitationHoverPreview trigger={hoveredLink} citation={citation} />
++      <AssistantCitationHoverPreview
++        trigger={hoveredLink}
++        citation={citation}
++        onLeave={() => setHoveredLink(null)}
++      />
+       {commentEditor ? (
+         <Popover
+           open={commentEditor.open && !voiceSetupOpen}
+diff --git a/apps/web/src/components/chat/AssistantCitationHoverPreview.browser.test.tsx b/apps/web/src/components/chat/AssistantCitationHoverPreview.browser.test.tsx
+index 5e8c6a2cde..067d7cd430 100644
+--- a/apps/web/src/components/chat/AssistantCitationHoverPreview.browser.test.tsx
++++ b/apps/web/src/components/chat/AssistantCitationHoverPreview.browser.test.tsx
+@@ -51,6 +51,7 @@ function Composer({ hovered, comment }: { hovered: boolean; comment?: string })
+       <AssistantCitationHoverPreview
+         trigger={hovered ? link : null}
+         citation={comment === undefined ? citation : { ...citation, comment }}
++        onLeave={() => {}}
+       />
+     </div>
+   );
+@@ -133,4 +134,47 @@ describe("hovered composer citation", () => {
+       source.getBoundingClientRect().top,
+     );
+   });
++
++  it("shows a long comment whole and stays open on the way from the link to it", async () => {
++    let left = 0;
++    const long = Array.from({ length: 40 }, (_, line) => `line ${line}`).join("\n");
++    function Hovered() {
++      const [link, setLink] = useState<HTMLElement | null>(null);
++      return (
++        <div
++          data-chat-composer-stack="true"
++          style={{ position: "fixed", top: 250, left: 0, width: 600, height: 50 }}
++        >
++          <a ref={setLink}>citation</a>
++          <AssistantCitationHoverPreview
++            trigger={link}
++            citation={{ ...citation, comment: long }}
++            onLeave={() => left++}
++          />
++        </div>
++      );
++    }
++    await using _screen = await render(
++      <>
++        <Timeline offset={20} />
++        <Hovered />
++      </>,
++    );
++    await expect.poll(preview).not.toBeNull();
++    const box = preview()!;
++    expect(box.getBoundingClientRect().bottom).toBeLessThanOrEqual(250);
++    expect(box.scrollHeight).toBeGreaterThan(box.clientHeight);
++    expect(getComputedStyle(box).pointerEvents).toBe("auto");
++    const link = document.querySelector("a")!.getBoundingClientRect();
++    const target = box.getBoundingClientRect();
++    const move = (clientX: number, clientY: number) =>
++      document.body.dispatchEvent(
++        new PointerEvent("pointermove", { bubbles: true, clientX, clientY }),
++      );
++    move((link.left + target.left) / 2 + 4, (link.top + target.bottom) / 2);
++    move(target.left + 10, target.top + 10);
++    expect(left).toBe(0);
++    move(590, 10);
++    expect(left).toBe(1);
++  });
+ });
+diff --git a/apps/web/src/components/chat/AssistantCitationHoverPreview.tsx b/apps/web/src/components/chat/AssistantCitationHoverPreview.tsx
+index 11db61b156..f9ea04fa91 100644
+--- a/apps/web/src/components/chat/AssistantCitationHoverPreview.tsx
++++ b/apps/web/src/components/chat/AssistantCitationHoverPreview.tsx
+@@ -8,6 +8,7 @@ import { findAssistantCitationSourceAnchor } from "~/lib/assistantTextSelection"
+ import { appAtomRegistry } from "../../rpc/atomRegistry";
+ import { environmentThreadDetails } from "../../state/threads";
+ import { textDirection } from "~/textDirection";
++import { composerFloatingLayerProps } from "./composerEventScope";
+ 
+ const HOVER_HIGHLIGHT_NAME = "t3-assistant-citation-hover";
+ /** Scopes the hover ::highlight rule in index.css to the window that paints it. */
+@@ -20,6 +21,7 @@ type OffscreenPreview = {
+   width: number;
+   top: number;
+   bottom: number;
++  maxHeight: number;
+ };
+ 
+ /** The comment shown beside a source that is on screen, below it or above it when there is no room. */
+@@ -30,6 +32,7 @@ type InlinePreview = {
+   maxWidth: number;
+   /** Viewport y of the passage's bottom edge (below) or top edge (above). */
+   edge: number;
++  maxHeight: number;
+ };
+ 
+ type HoverPreview = OffscreenPreview | InlinePreview;
+@@ -38,6 +41,11 @@ const INLINE_GAP = 6;
+ /** Room below its passage that a comment bubble takes before it considers going above. */
+ const INLINE_ROOM = 140;
+ const INLINE_MAX_WIDTH = 520;
++/** A longer comment scrolls inside its box, which stops this far short of the chat's edge. */
++const EDGE_MARGIN = 8;
++const MIN_HEIGHT = 80;
++/** Slack around the link, the box and the way between them. */
++const HOVER_SLACK = 4;
+ 
+ function findThreadViewport(document: Document, citation: AssistantCitation) {
+   const key = scopedThreadKey(scopeThreadRef(citation.environmentId, citation.threadId));
+@@ -147,6 +155,10 @@ function observeCitationHover(
+         left,
+         maxWidth,
+         edge: below ? passage.bottom : passage.top,
++        maxHeight: Math.max(
++          MIN_HEIGHT,
++          (below ? roomBelow : passage.top - bounds.top) - INLINE_GAP - EDGE_MARGIN,
++        ),
+       });
+       return;
+     }
+@@ -158,6 +170,7 @@ function observeCitationHover(
+       width: laneRight - left,
+       top: bounds.top,
+       bottom: view.innerHeight - bounds.bottom,
++      maxHeight: Math.max(MIN_HEIGHT, bounds.height - 2 * EDGE_MARGIN),
+     });
+   };
+   function schedule() {
+@@ -173,6 +186,33 @@ function observeCitationHover(
+   };
+ }
+ 
++type Point = readonly [number, number];
++
++const corners = ({ left, top, right, bottom }: DOMRect): Point[] => [
++  [left - HOVER_SLACK, top - HOVER_SLACK],
++  [right + HOVER_SLACK, top - HOVER_SLACK],
++  [right + HOVER_SLACK, bottom + HOVER_SLACK],
++  [left - HOVER_SLACK, bottom + HOVER_SLACK],
++];
++
++const cross = (o: Point, a: Point, b: Point) =>
++  (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
++
++/** Whether the point is within the convex hull of the rectangles: on one, or on the way across. */
++function withinHull(point: Point, rects: DOMRect[]) {
++  const points = rects.flatMap(corners).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
++  const chain = (ordered: Point[]) => {
++    const hull: Point[] = [];
++    for (const next of ordered) {
++      while (hull.length > 1 && cross(hull.at(-2)!, hull.at(-1)!, next) <= 0) hull.pop();
++      hull.push(next);
++    }
++    return hull.slice(0, -1);
++  };
++  const hull = [...chain(points), ...chain(points.toReversed())];
++  return hull.every((from, index) => cross(from, hull[(index + 1) % hull.length]!, point) >= 0);
++}
++
+ const flat = (text: string) => text.replace(/\s+/g, " ");
+ 
+ function CommentLabel({ comment }: { comment: string }) {
+@@ -184,7 +224,7 @@ function CommentLabel({ comment }: { comment: string }) {
+       </span>
+       <span
+         data-citation-hover-comment
+-        className="line-clamp-6 min-w-0 wrap-anywhere whitespace-pre-wrap text-foreground"
++        className="min-w-0 wrap-anywhere whitespace-pre-wrap text-foreground"
+         dir={textDirection(comment)}
+       >
+         {comment}
+@@ -200,11 +240,15 @@ function CommentLabel({ comment }: { comment: string }) {
+ export function AssistantCitationHoverPreview({
+   trigger,
+   citation,
++  onLeave,
+ }: {
+   /** The hovered citation link, or null when nothing is hovered. */
+   trigger: HTMLElement | null;
+   citation: AssistantCitation;
++  /** The pointer left the link, the preview and the way between them. */
++  onLeave: () => void;
+ }) {
++  const [box, setBox] = useState<HTMLElement | null>(null);
+   const [preview, setPreview] = useState<HoverPreview | null>(null);
+   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- paints a CSS highlight on the timeline DOM and tracks its scroll while the citation is hovered
+   useEffect(() => {
+@@ -215,17 +259,36 @@ export function AssistantCitationHoverPreview({
+       setPreview(null);
+     };
+   }, [citation, trigger]);
++  useEffect(() => {
++    if (!trigger) return;
++    const { ownerDocument } = trigger;
++    const move = (event: PointerEvent) => {
++      const rects = [trigger, box].flatMap((element) =>
++        element?.isConnected ? [element.getBoundingClientRect()] : [],
++      );
++      if (!withinHull([event.clientX, event.clientY], rects)) onLeave();
++    };
++    ownerDocument.addEventListener("pointermove", move, true);
++    ownerDocument.documentElement.addEventListener("pointerleave", onLeave);
++    return () => {
++      ownerDocument.removeEventListener("pointermove", move, true);
++      ownerDocument.documentElement.removeEventListener("pointerleave", onLeave);
++    };
++  }, [box, onLeave, trigger]);
+   if (!trigger || !preview) return null;
+   if (preview.kind === "inline") {
+     const { innerHeight } = trigger.ownerDocument.defaultView ?? window;
+     return createPortal(
+       <div
++        {...composerFloatingLayerProps}
++        ref={setBox}
+         aria-hidden="true"
+         data-citation-hover-preview="inline"
+-        className="pointer-events-none fixed z-50 rounded-xl border bg-popover px-3 py-2 text-sm shadow-lg"
++        className="fixed z-50 overflow-y-auto overscroll-contain rounded-xl border bg-popover px-3 py-2 text-sm shadow-lg"
+         style={{
+           left: preview.left,
+           maxWidth: preview.maxWidth,
++          maxHeight: preview.maxHeight,
+           ...(preview.placement === "below"
+             ? { top: preview.edge + INLINE_GAP }
+             : { bottom: innerHeight - preview.edge + INLINE_GAP }),
+@@ -250,7 +313,12 @@ export function AssistantCitationHoverPreview({
+           : { bottom: preview.bottom + 8 }),
+       }}
+     >
+-      <div className="mx-auto flex max-w-3xl items-start gap-2 rounded-xl border bg-popover px-3 py-2 text-sm shadow-lg">
++      <div
++        {...composerFloatingLayerProps}
++        ref={setBox}
++        className="pointer-events-auto mx-auto flex max-w-3xl items-start gap-2 overflow-y-auto overscroll-contain rounded-xl border bg-popover px-3 py-2 text-sm shadow-lg"
++        style={{ maxHeight: preview.maxHeight }}
++      >
+         <Arrow className="mt-0.5 size-4 shrink-0 text-foreground/70" />
+         <span className="min-w-0">
+           <span className="line-clamp-3 text-foreground" dir={textDirection(citation.text)}>
