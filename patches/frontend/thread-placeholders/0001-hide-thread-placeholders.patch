@@ -47,10 +47,10 @@ index 8e122524f0..bf1065f0f8 100644
          existing.id,
          clientSettings.sidebarThreadSortOrder,
 diff --git a/apps/web/src/components/Sidebar.browser.test.tsx b/apps/web/src/components/Sidebar.browser.test.tsx
-index 5ea9de407f..5e88d3fdb6 100644
+index 876c8980e2..9e5ab4ba28 100644
 --- a/apps/web/src/components/Sidebar.browser.test.tsx
 +++ b/apps/web/src/components/Sidebar.browser.test.tsx
-@@ -1639,6 +1639,47 @@ describe("sidebar thread group collapse", () => {
+@@ -1682,6 +1682,47 @@ describe("sidebar thread group collapse", () => {
  });
  
  describe("sidebar thread group rows", () => {
@@ -99,7 +99,7 @@ index 5ea9de407f..5e88d3fdb6 100644
    it("hides the project icon on a grouped row when the layout hides it", async () => {
      const previousSettings = getClientSettings();
 diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
-index 3d8e06dad6..fca289d956 100644
+index f2f5fe07a8..88e87014cf 100644
 --- a/apps/web/src/components/Sidebar.tsx
 +++ b/apps/web/src/components/Sidebar.tsx
 @@ -1,3 +1,4 @@
@@ -167,7 +167,7 @@ index 3d8e06dad6..fca289d956 100644
      threadByKey: new Map(orderedThreads.map((thread) => [threadShellKey(thread), thread] as const)),
      settledThreadKeys: new Set(settledThreads.map(threadShellKey)),
      snoozedThreadKeys: new Set(snoozedThreads.map(threadShellKey)),
-@@ -1361,8 +1374,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -1380,8 +1393,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
        snapshot.threads
          .filter(
            (thread) =>
@@ -177,9 +177,9 @@ index 3d8e06dad6..fca289d956 100644
 +            (scopedProjectKeys === null ||
 +              scopedProjectKeys.has(`${environmentId}:${thread.projectId}`)),
          )
-         .map((thread) => presentThreadShell(environmentId, thread)),
-     )
-@@ -2579,6 +2593,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+         // An archived thread has no snooze, even if it was snoozed when archived.
+         .map((thread) => ({
+@@ -2604,6 +2618,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
          event.activatorEvent instanceof PointerEvent ? event.activatorEvent.clientY : null,
      });
    };
@@ -187,7 +187,7 @@ index 3d8e06dad6..fca289d956 100644
    const hasProjectFolders = projectFolders !== null && projectFolders.length > 0;
    // Subscribe to draft content only when an otherwise empty sidebar could toggle its empty state.
    const canShowEmptyState =
-@@ -2638,7 +2653,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -2663,7 +2678,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
              section,
              group,
              // A collapsed group keeps the open thread's row, so the user can see where they are.
@@ -198,7 +198,7 @@ index 3d8e06dad6..fca289d956 100644
            },
          ];
        });
-@@ -3956,8 +3973,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -3981,8 +3998,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                  tab={tab}
                  tabs={{
                    inbox: {
@@ -209,7 +209,7 @@ index 3d8e06dad6..fca289d956 100644
                    },
                    working: { count: workingThreads.length, threads: workingThreads },
                    snoozed: { count: snoozedThreads.length, threads: snoozedThreads },
-@@ -4371,20 +4388,24 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -4399,20 +4416,24 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                optimisticDrop === null
                              }
                              timestampFormat={timestampFormat}
@@ -259,10 +259,10 @@ index d646226a30..83de16cbbf 100644
        .filter((thread) => thread.environmentId === environmentId)
        .toSorted((left, right) => right.updatedAt.localeCompare(left.updatedAt));
 diff --git a/apps/web/src/components/chat/useComposerMenuItems.ts b/apps/web/src/components/chat/useComposerMenuItems.ts
-index e6fdd0b535..852fb38e63 100644
+index 7f589335e9..37d6ee069a 100644
 --- a/apps/web/src/components/chat/useComposerMenuItems.ts
 +++ b/apps/web/src/components/chat/useComposerMenuItems.ts
-@@ -32,6 +32,7 @@ import {
+@@ -33,6 +33,7 @@ import {
    getProviderSlashCommandsForSlashMenu,
  } from "@t3tools/client-runtime/providerSkills";
  import { searchProviderSkills } from "../../providerSkillSearch";
@@ -270,7 +270,7 @@ index e6fdd0b535..852fb38e63 100644
  import { useProjects, useVisibleThreadShells } from "~/state/entities";
  import { useEnvironmentIdentities, useEnvironmentMachines } from "~/state/environments";
  import { offersLinkedEnvironmentsAtom } from "~/state/peerLinks";
-@@ -225,7 +226,7 @@ export function useComposerMenuItems({
+@@ -226,7 +227,7 @@ export function useComposerMenuItems({
        return [
          ...matchComposerThreadItems(
            {

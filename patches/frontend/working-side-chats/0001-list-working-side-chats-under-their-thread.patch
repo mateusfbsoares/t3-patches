@@ -92,7 +92,7 @@ index 0000000000..a71a0ae21c
 +  await expect.element(page.getByText("Answer 0 for second.")).toBeVisible();
 +});
 diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
-index 8dac311557..fea1982513 100644
+index fc068cefe3..ef5bc38a19 100644
 --- a/apps/web/src/components/Sidebar.tsx
 +++ b/apps/web/src/components/Sidebar.tsx
 @@ -186,6 +186,7 @@ import {
@@ -103,7 +103,7 @@ index 8dac311557..fea1982513 100644
  import { appAtomRegistry } from "../rpc/atomRegistry";
  import { canShareWithGuestAtom } from "./chat/guestShareAvailability";
  import { openGuestShareDialog } from "./chat/guestShareDialogState";
-@@ -837,11 +838,17 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
+@@ -841,11 +842,17 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
    const inInbox = (thread: EnvironmentThreadShell) => !workingShelfEnabled || !isWorking(thread);
    const pinnedThreads = partition.pinnedThreads.filter(inInbox);
    const activeThreads = partition.activeThreads.filter(inInbox);
@@ -121,7 +121,7 @@ index 8dac311557..fea1982513 100644
      ]),
      true,
    );
-@@ -865,8 +872,8 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
+@@ -869,8 +876,8 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
              getId: threadShellKey,
            }),
      workingThreads: workingTabThreads,
@@ -132,7 +132,7 @@ index 8dac311557..fea1982513 100644
      visibleThreads: partition.visibleThreads,
      searchableThreads: partition.searchableThreads,
      snoozeNow: preciseNow,
-@@ -1753,6 +1760,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -1791,6 +1798,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
      });
    };
  
@@ -144,9 +144,9 @@ index 8dac311557..fea1982513 100644
    const navigateToDraft = (draftId: DraftId, state?: HistoryState) => {
      clearSelection();
      if (isMobile) {
-@@ -4012,6 +4024,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
-                     ? openArchivedThread(thread)
-                     : void navigateToThread(scopeThreadRef(thread.environmentId, thread.id))
+@@ -4054,6 +4066,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+                 onUnarchiveThread={(thread) =>
+                   void unarchiveThread(scopeThreadRef(thread.environmentId, thread.id))
                  }
 +                onOpenSideChat={(thread, sideChatId) =>
 +                  openSideChat(scopeThreadRef(thread.environmentId, thread.id), sideChatId)
@@ -154,7 +154,7 @@ index 8dac311557..fea1982513 100644
                  onSelect={(next) => {
                    setTab(next);
                    setSearchFocused(false);
-@@ -4290,7 +4305,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -4332,7 +4347,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                            variantAction={
                              section === "snoozed"
                                ? "unsnooze"
@@ -164,7 +164,7 @@ index 8dac311557..fea1982513 100644
                                  ? "unsettle"
                                  : "settle"
                            }
-@@ -4341,6 +4357,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -4383,6 +4399,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                            timestampFormat={timestampFormat}
                            onThreadClick={handleThreadClickStable}
                            onThreadActivate={navigateToThread}
@@ -173,7 +173,7 @@ index 8dac311557..fea1982513 100644
                            onRenameTitleChange={setRenamingTitle}
                            onCommitRename={commitThreadRename}
 diff --git a/apps/web/src/components/sidebar/SidebarThreadGroup.tsx b/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
-index c6906787ab..cdfe1e92af 100644
+index 09decc4d15..be8020235d 100644
 --- a/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
 +++ b/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
 @@ -60,6 +60,7 @@ import {
@@ -184,7 +184,7 @@ index c6906787ab..cdfe1e92af 100644
    resolveThreadStatusPresentation,
  } from "./SidebarThreadRow";
  import { Button } from "../ui/button";
-@@ -357,7 +358,12 @@ export function SidebarThreadGroup(props: {
+@@ -378,7 +379,12 @@ export function SidebarThreadGroup(props: {
      : null;
    const status = headingStatus
      ? resolveThreadStatusPresentation(gt, { ...headingStatus, woke: false })
@@ -199,7 +199,7 @@ index c6906787ab..cdfe1e92af 100644
    const pullRequestLabel = `${pullRequestCount}${props.outline.partial ? "+" : ""}`;
    const { listeners, node, setNodeRef, transform, transition, isDragging } = useSortable({
 diff --git a/apps/web/src/components/sidebar/SidebarThreadRow.tsx b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
-index ca7ca0b376..9d4352f220 100644
+index 707fb6255a..9fa968bcfa 100644
 --- a/apps/web/src/components/sidebar/SidebarThreadRow.tsx
 +++ b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
 @@ -1,7 +1,7 @@
@@ -219,7 +219,7 @@ index ca7ca0b376..9d4352f220 100644
    PinIcon,
    PinOffIcon,
    SquarePenIcon,
-@@ -357,7 +358,7 @@ export function useSidebarThreadModel(
+@@ -383,7 +384,7 @@ export function useSidebarThreadModel(
      queuedSelection.model,
      providerEntryByInstanceId,
    );
@@ -228,7 +228,7 @@ index ca7ca0b376..9d4352f220 100644
      return {
        displayInstanceId: currentInstanceId,
        currentLabel,
-@@ -870,6 +871,7 @@ const dropVerbBadge: Record<SidebarDropVerb, ReactNode> = {
+@@ -900,6 +901,7 @@ const dropVerbBadge: Record<SidebarDropVerb, ReactNode> = {
  const TOP_STATUS_ICONS = {
    connection: UnplugIcon,
    working: CircleDashedIcon,
@@ -236,7 +236,7 @@ index ca7ca0b376..9d4352f220 100644
    waiting: CircleDotDashedIcon,
    input: CircleHelpFilledIcon,
    action: UserAlertFilledIcon,
-@@ -973,6 +975,72 @@ export function resolveThreadStatusPresentation(
+@@ -1003,6 +1005,72 @@ export function resolveThreadStatusPresentation(
                        : null;
  }
  
@@ -309,7 +309,7 @@ index ca7ca0b376..9d4352f220 100644
  /** Resolves a thread row's status and top-right badge; null `topStatus` leaves the slot to time. */
  export function resolveSidebarThreadStatus(
    thread: SidebarThreadSummary,
-@@ -1005,7 +1073,7 @@ export function resolveSidebarThreadStatus(
+@@ -1035,7 +1103,7 @@ export function resolveSidebarThreadStatus(
            goal: thread.goal?.status === "active",
            woke: isWoke,
            unread: isUnread,
@@ -318,7 +318,7 @@ index ca7ca0b376..9d4352f220 100644
    return { status, topStatus, isWoke, isUnread };
  }
  
-@@ -1150,6 +1218,7 @@ type SidebarThreadRowProps = {
+@@ -1180,6 +1248,7 @@ type SidebarThreadRowProps = {
    timestampFormat: TimestampFormat;
    onThreadClick: (event: ReactMouseEvent, threadRef: ScopedThreadRef) => void;
    onThreadActivate: (threadRef: ScopedThreadRef) => void;
@@ -326,7 +326,7 @@ index ca7ca0b376..9d4352f220 100644
    onStartRename: (threadRef: ScopedThreadRef, title: string) => void;
    onRenameTitleChange: (title: string) => void;
    onCommitRename: (threadRef: ScopedThreadRef, title: string) => void;
-@@ -1257,6 +1326,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -1302,6 +1371,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
      onActionSweepStart,
      onSnooze,
      onStartRename,
@@ -334,7 +334,7 @@ index ca7ca0b376..9d4352f220 100644
      onThreadActivate,
      onThreadClick,
      onUnsettle,
-@@ -2165,6 +2235,16 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -2231,6 +2301,16 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
        reservesWrappedTitle: titleWraps && !titleGrows,
      }) + threadLinesHeight
    }rem`;
@@ -351,7 +351,7 @@ index ca7ca0b376..9d4352f220 100644
    const shows = (id: SidebarRowItemId) => !props.layout.hidden.some((token) => token.id === id);
  
    if (variant !== "card") {
-@@ -2196,7 +2276,12 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -2262,7 +2342,12 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
          {...sortableRootProps}
          {...(fileDropHandlers ?? {})}
          style={
@@ -365,7 +365,7 @@ index ca7ca0b376..9d4352f220 100644
          }
          className={cn(
            "list-none",
-@@ -2507,6 +2592,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -2580,6 +2665,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
            {threadLines}
            {multiline ? metaLine : null}
          </ThreadHoverCardTrigger>
@@ -373,7 +373,7 @@ index ca7ca0b376..9d4352f220 100644
        </li>
      );
    }
-@@ -2526,7 +2612,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -2599,7 +2685,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
        )}
        style={{
          ...sortableRootProps.style,
@@ -382,7 +382,7 @@ index ca7ca0b376..9d4352f220 100644
        }}
      >
        <ThreadHoverCardTrigger
-@@ -2719,6 +2805,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -2794,6 +2880,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
            {metaLine}
          </div>
        </ThreadHoverCardTrigger>
@@ -391,7 +391,7 @@ index ca7ca0b376..9d4352f220 100644
    );
  });
 diff --git a/apps/web/src/components/sidebar/SidebarThreadTabs.tsx b/apps/web/src/components/sidebar/SidebarThreadTabs.tsx
-index 5999165dfe..5247c82a44 100644
+index 364a9e022c..b9e707b6c1 100644
 --- a/apps/web/src/components/sidebar/SidebarThreadTabs.tsx
 +++ b/apps/web/src/components/sidebar/SidebarThreadTabs.tsx
 @@ -1,6 +1,7 @@
@@ -402,7 +402,7 @@ index 5999165dfe..5247c82a44 100644
  import type { TimestampFormat } from "@t3tools/contracts/settings";
  import * as Schema from "effect/Schema";
  import { useGT } from "gt-react";
-@@ -12,12 +13,14 @@ import { textDirection } from "~/textDirection";
+@@ -19,12 +20,14 @@ import { textDirection } from "~/textDirection";
  import type { SnoozePreset } from "../Sidebar.snooze";
  import { PreviewCard, PreviewCardPopup, PreviewCardTrigger } from "../ui/preview-card";
  import {
@@ -417,23 +417,23 @@ index 5999165dfe..5247c82a44 100644
    type SidebarProviderEntry,
  } from "./SidebarThreadRow";
  import { SnoozeHoverPicker } from "./SnoozeHoverPicker";
-@@ -52,6 +55,7 @@ export function SidebarThreadTabs({
-   timestampFormat,
+@@ -60,6 +63,7 @@ export function SidebarThreadTabs({
    onSelect,
    onOpenThread,
+   onUnarchiveThread,
 +  onOpenSideChat,
    onSnoozeThread,
    onUnsnoozeThread,
  }: {
-@@ -65,6 +69,7 @@ export function SidebarThreadTabs({
-   timestampFormat?: TimestampFormat;
+@@ -72,6 +76,7 @@ export function SidebarThreadTabs({
    onSelect: (tab: SidebarTab) => void;
    onOpenThread: (thread: EnvironmentThreadShell) => void;
+   onUnarchiveThread: (thread: EnvironmentThreadShell) => void;
 +  onOpenSideChat?: (thread: EnvironmentThreadShell, sideChatId: ThreadId) => void;
    onSnoozeThread?: (
      thread: EnvironmentThreadShell,
      preset: Pick<SnoozePreset, "snoozedUntil">,
-@@ -206,6 +211,14 @@ export function SidebarThreadTabs({
+@@ -214,6 +219,14 @@ export function SidebarThreadTabs({
                              setPreviewed(null);
                              onOpenThread(thread);
                            }}
@@ -446,9 +446,9 @@ index 5999165dfe..5247c82a44 100644
 +                              : undefined
 +                          }
                          />
-                       </li>
-                     ))}
-@@ -235,6 +248,7 @@ function PreviewThread({
+                         {value === "archived" ? (
+                           <button
+@@ -254,6 +267,7 @@ function PreviewThread({
    onUnsnooze,
    onSnoozePickerOpenChange,
    onOpen,
@@ -456,7 +456,7 @@ index 5999165dfe..5247c82a44 100644
  }: {
    thread: EnvironmentThreadShell;
    projectName: string | null;
-@@ -245,14 +259,16 @@ function PreviewThread({
+@@ -264,14 +278,16 @@ function PreviewThread({
    onUnsnooze?: (() => void) | undefined;
    onSnoozePickerOpenChange?: ((open: boolean) => void) | undefined;
    onOpen: () => void;
@@ -479,7 +479,7 @@ index 5999165dfe..5247c82a44 100644
    const lines = useThreadLines(thread);
    const displayTitle = lines.title ?? thread.title;
    const resolvedModel = useSidebarThreadModel(thread, providerEntryByInstanceId);
-@@ -357,6 +373,9 @@ function PreviewThread({
+@@ -386,6 +402,9 @@ function PreviewThread({
            {lines.description}
          </span>
        ) : null}
@@ -490,7 +490,7 @@ index 5999165dfe..5247c82a44 100644
    );
  }
 diff --git a/apps/web/test/fakeEnvironment.ts b/apps/web/test/fakeEnvironment.ts
-index b0e14001b4..e64428b966 100644
+index 499270a81f..f426aaf9ea 100644
 --- a/apps/web/test/fakeEnvironment.ts
 +++ b/apps/web/test/fakeEnvironment.ts
 @@ -244,6 +244,8 @@ export interface FakeThread {
@@ -502,7 +502,7 @@ index b0e14001b4..e64428b966 100644
    /** Makes this a thread whose snooze has ended, which the sidebar marks Woke until it is visited. */
    readonly woke?: true;
    /** Makes this a thread deleted on the server: the shell leaves it out and its detail says so. */
-@@ -321,9 +323,9 @@ function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
+@@ -323,9 +325,9 @@ function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
      createdBy: thread.providerSubagentOf ? "agent" : "user",
      creationSource: thread.providerSubagentOf ? "provider" : "web",
      latestRunId: latest?.id ?? null,
