@@ -11,7 +11,7 @@ Highlight any text in a thread with pastel yellow and attach comments or standal
 - You can also select text normally and click **Highlight** (`Ctrl+Alt+H`) or **Comment** (`Ctrl+Alt+M`).
 - Click any existing highlight to add, edit, or remove its comment or delete the highlight.
 - When the window has room to the right of the message column, comments appear inline in the thread margin with a faint connecting line back to the highlighted text. In narrower viewports, a compact icon sits beside the highlight and shows the comment on hover.
-- Keep standalone thread notes behind the comment tab hanging under the header at the right edge. It shows only how many there are; the list appears while the pointer is over it and folds away when you leave or save. `Ctrl+Alt+M` with no text selected adds one.
+- Keep standalone thread notes behind the comment tab under the header, centred in the gap between the chat column and the right edge. While the thread details card is open, the tab moves below it. It shows only how many there are; the list appears while the pointer is over it and folds away when you leave or save. `Ctrl+Alt+M` with no text selected adds one.
 
 Comment boxes and notes use the native citation box style, so they follow the theme.
 

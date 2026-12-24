@@ -1,0 +1,272 @@
+diff --git a/apps/web/src/components/chat/ThreadHighlightsLayer.browser.test.tsx b/apps/web/src/components/chat/ThreadHighlightsLayer.browser.test.tsx
+index 58bdadb932..c3c2dcc9cd 100644
+--- a/apps/web/src/components/chat/ThreadHighlightsLayer.browser.test.tsx
++++ b/apps/web/src/components/chat/ThreadHighlightsLayer.browser.test.tsx
+@@ -2,7 +2,11 @@ import { useState } from "react";
+ import { beforeEach, describe, expect, it } from "vite-plus/test";
+ 
+ import "~/index.css";
+-import { addThreadHighlight, addThreadNote, THREAD_HIGHLIGHTS_STORAGE_KEY } from "~/lib/threadHighlights";
++import {
++  addThreadHighlight,
++  addThreadNote,
++  THREAD_HIGHLIGHTS_STORAGE_KEY,
++} from "~/lib/threadHighlights";
+ import { render } from "../../../test/render";
+ import { ThreadHighlightsLayer } from "./ThreadHighlightsLayer";
+ 
+@@ -104,6 +108,31 @@ describe("ThreadHighlightsLayer", () => {
+     await screen.unmount();
+   });
+ 
++  it("moves the note tab below the thread details card while the card covers its corner", async () => {
++    const screen = await render(<Harness wide />);
++    const tab = () => document.querySelector<HTMLElement>("[data-thread-note-tab]")!;
++    await expect.poll(() => tab()?.getBoundingClientRect().top).toBe(0);
++    // Centred between the column's content (ends at 456) and the chat's edge (960).
++    const rect = tab().getBoundingClientRect();
++    expect(Math.abs(rect.left - 456 - (960 - rect.right))).toBeLessThanOrEqual(1);
++
++    const card = document.createElement("div");
++    card.setAttribute("data-thread-details-card", "");
++    Object.assign(card.style, {
++      position: "fixed",
++      top: "12px",
++      left: "600px",
++      width: "360px",
++      height: "200px",
++    });
++    document.body.append(card);
++    await expect.poll(() => tab().getBoundingClientRect().top).toBe(220);
++
++    card.remove();
++    await expect.poll(() => tab().getBoundingClientRect().top).toBe(0);
++    await screen.unmount();
++  });
++
+   it("highlights the block under the pointer on Shift+Alt tap and keeps it as a plain highlight when OK is pressed empty", async () => {
+     const screen = await render(<Harness wide />);
+ 
+diff --git a/apps/web/src/components/chat/ThreadHighlightsLayer.tsx b/apps/web/src/components/chat/ThreadHighlightsLayer.tsx
+index 83a6444b94..4a00681321 100644
+--- a/apps/web/src/components/chat/ThreadHighlightsLayer.tsx
++++ b/apps/web/src/components/chat/ThreadHighlightsLayer.tsx
+@@ -18,7 +18,10 @@ import {
+ } from "react";
+ import { createPortal } from "react-dom";
+ 
++import { cn } from "~/lib/utils";
++
+ import { Button } from "../ui/button";
++import { placeNoteTab, type NoteTabPlacement } from "./noteTabPlacement";
+ import {
+   addThreadHighlight,
+   addThreadNote,
+@@ -134,11 +137,7 @@ function NoteEditor(props: {
+           if (event.key === "Escape") {
+             event.preventDefault();
+             props.onCancel();
+-          } else if (
+-            event.key === "Enter" &&
+-            !event.shiftKey &&
+-            !event.nativeEvent.isComposing
+-          ) {
++          } else if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+             event.preventDefault();
+             props.onSave();
+           }
+@@ -243,6 +242,67 @@ export function ThreadHighlightsLayer({ viewport, threadRef }: ThreadHighlightsL
+     }
+   }, [addingNote, editingNoteId]);
+ 
++  const noteTabRef = useRef<HTMLButtonElement | null>(null);
++  const [noteTab, setNoteTab] = useState<NoteTabPlacement | null>(null);
++
++  // The details card and the composer live outside the chat, so this watches the whole page.
++  useLayoutEffect(() => {
++    if (!viewport) return;
++    const doc = viewport.ownerDocument;
++    let rafId = 0;
++    const measure = () => {
++      rafId = 0;
++      const chat = viewport.getBoundingClientRect();
++      const boxes = (selector: string) =>
++        Array.from(doc.querySelectorAll<HTMLElement>(selector), (element) =>
++          element.getBoundingClientRect(),
++        ).filter((box) => box.width > 0 && box.right > chat.left && box.left < chat.right);
++      const button = noteTabRef.current;
++      const next = placeNoteTab({
++        chat,
++        columnRight:
++          viewport.querySelector("[data-timeline-root]")?.getBoundingClientRect().right ?? null,
++        cards: boxes("[data-thread-details-card]"),
++        composerTop: Math.min(
++          chat.bottom,
++          ...boxes("[data-chat-composer-stack]").map((box) => box.top),
++        ),
++        tab: { width: button?.offsetWidth || 36, height: button?.offsetHeight || 32 },
++      });
++      setNoteTab((current) =>
++        current &&
++        current.top === next.top &&
++        current.right === next.right &&
++        current.maxHeight === next.maxHeight
++          ? current
++          : next,
++      );
++    };
++    const schedule = () => {
++      rafId ||= requestAnimationFrame(measure);
++    };
++    measure();
++    const resizeObserver = new ResizeObserver(schedule);
++    resizeObserver.observe(viewport);
++    const mutationObserver = new MutationObserver(schedule);
++    mutationObserver.observe(doc.body, {
++      childList: true,
++      subtree: true,
++      attributes: true,
++      attributeFilter: ["style"],
++    });
++    // The card slides in: measure again once it stops moving.
++    doc.addEventListener("transitionend", schedule, true);
++    doc.addEventListener("animationend", schedule, true);
++    return () => {
++      if (rafId) cancelAnimationFrame(rafId);
++      resizeObserver.disconnect();
++      mutationObserver.disconnect();
++      doc.removeEventListener("transitionend", schedule, true);
++      doc.removeEventListener("animationend", schedule, true);
++    };
++  }, [viewport, threadKey, notes.length]);
++
+   const recomputeLayout = useCallback(() => {
+     if (!viewport) {
+       setGeometries([]);
+@@ -957,20 +1017,26 @@ export function ThreadHighlightsLayer({ viewport, threadRef }: ThreadHighlightsL
+         </div>
+       ) : null}
+ 
+-      {/* Standalone thread notes: a tab hanging under the header, at the right edge */}
++      {/* Standalone thread notes: a tab in the gap beside the chat column, under the header */}
+       <div
+         data-thread-notes-container="true"
+-        className="pointer-events-auto absolute top-0 right-1.5 flex max-h-[60%] max-w-64 flex-col items-end gap-1.5"
++        className="pointer-events-auto absolute flex max-w-64 flex-col items-end gap-1.5"
++        style={noteTab ?? { top: 0, right: 4 }}
+         onMouseEnter={() => setNotesOpen(true)}
+         onMouseLeave={() => setNotesOpen(false)}
+       >
+         <button
+           type="button"
++          ref={noteTabRef}
+           data-thread-note-tab="true"
+           title="Thread notes (Ctrl+Alt+M adds one)"
+           aria-label="Thread notes"
+           aria-expanded={showNotes}
+-          className="flex shrink-0 items-center gap-1 rounded-b-xl border border-t-0 border-border/60 bg-popover px-2.5 pt-1.5 pb-2 text-2xs font-medium text-primary/60 hover:text-primary/80"
++          className={cn(
++            "flex shrink-0 items-center gap-1 border border-border/60 bg-popover px-2.5 pt-1.5 pb-2 text-2xs font-medium text-primary/60 hover:text-primary/80",
++            // It hangs from the header, and is a whole chip once it moves below the card.
++            noteTab?.top ? "rounded-xl" : "rounded-b-xl border-t-0",
++          )}
+           onClick={() => {
+             setNotesOpen(true);
+             if (notes.length > 0) return;
+diff --git a/apps/web/src/components/chat/noteTabPlacement.test.ts b/apps/web/src/components/chat/noteTabPlacement.test.ts
+new file mode 100644
+index 0000000000..bd6cc203ee
+--- /dev/null
++++ b/apps/web/src/components/chat/noteTabPlacement.test.ts
+@@ -0,0 +1,29 @@
++import { describe, expect, it } from "vite-plus/test";
++
++import { placeNoteTab } from "./noteTabPlacement";
++
++const chat = { top: 48, right: 1200, bottom: 948, left: 500 };
++const tab = { width: 36, height: 32 };
++const card = { top: 60, right: 1188, bottom: 350, left: 855 };
++const place = (over: Partial<Parameters<typeof placeNoteTab>[0]> = {}) =>
++  placeNoteTab({ chat, columnRight: 1144, cards: [], composerTop: 800, tab, ...over });
++
++describe("placeNoteTab", () => {
++  it("centres the tab between the chat column and the chat's edge", () => {
++    // Content ends at 1140, the chat at 1200: 12px on each side of a 36px tab.
++    expect(place()).toMatchObject({ top: 0, right: 12 });
++    expect(place({ columnRight: 1200 }).right).toBe(4);
++  });
++
++  it("hangs below the details card while it is open", () => {
++    expect(place({ cards: [card] })).toMatchObject({ top: 310, right: 12 });
++  });
++
++  it("moves beside a card that reaches the composer", () => {
++    expect(place({ cards: [{ ...card, bottom: 790 }] })).toMatchObject({ top: 0, right: 353 });
++  });
++
++  it("ignores a card that does not cover its corner", () => {
++    expect(place({ cards: [{ ...card, left: 500, right: 700 }] })).toMatchObject({ top: 0 });
++  });
++});
+diff --git a/apps/web/src/components/chat/noteTabPlacement.ts b/apps/web/src/components/chat/noteTabPlacement.ts
+new file mode 100644
+index 0000000000..ad278bc017
+--- /dev/null
++++ b/apps/web/src/components/chat/noteTabPlacement.ts
+@@ -0,0 +1,56 @@
++/** Where the thread note tab hangs, measured from the chat's top right corner. */
++export interface NoteTabPlacement {
++  readonly top: number;
++  readonly right: number;
++  readonly maxHeight: number;
++}
++
++interface Box {
++  readonly top: number;
++  readonly right: number;
++  readonly bottom: number;
++  readonly left: number;
++}
++
++const MIN_EDGE_GAP = 4;
++const CARD_GAP = 8;
++/** Padding of a chat row: its visible content ends this far inside the column. */
++const ROW_INSET = 4;
++
++/**
++ * Centres the tab in the gap between the chat column and the chat's right edge. The thread
++ * details card floats over that corner, so while it is open the tab moves below it, or beside
++ * it when the card reaches down to the composer.
++ */
++export function placeNoteTab(input: {
++  readonly chat: Box;
++  /** Right edge of the chat column, or null before any row is drawn. */
++  readonly columnRight: number | null;
++  readonly cards: ReadonlyArray<Box>;
++  readonly composerTop: number;
++  readonly tab: { readonly width: number; readonly height: number };
++}): NoteTabPlacement {
++  const { chat, columnRight, cards, composerTop, tab } = input;
++  let right =
++    columnRight === null
++      ? MIN_EDGE_GAP
++      : Math.max(MIN_EDGE_GAP, (chat.right - (columnRight - ROW_INSET) - tab.width) / 2);
++  let top = 0;
++  const covering = cards.find(
++    (card) =>
++      card.left < chat.right - right &&
++      card.right > chat.right - right - tab.width &&
++      card.top < chat.top + tab.height + CARD_GAP &&
++      card.bottom > chat.top,
++  );
++  if (covering) {
++    const below = covering.bottom - chat.top + CARD_GAP;
++    if (chat.top + below + tab.height <= composerTop) top = below;
++    else right = chat.right - covering.left + CARD_GAP;
++  }
++  const maxHeight = Math.max(
++    tab.height,
++    Math.min((chat.bottom - chat.top) * 0.6, composerTop - chat.top - top - CARD_GAP),
++  );
++  return { top: Math.round(top), right: Math.round(right), maxHeight: Math.round(maxHeight) };
++}
