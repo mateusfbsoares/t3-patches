@@ -1,0 +1,346 @@
+diff --git a/apps/web/src/components/chat/ThreadHighlightsLayer.browser.test.tsx b/apps/web/src/components/chat/ThreadHighlightsLayer.browser.test.tsx
+index 63c8acebc1..58bdadb932 100644
+--- a/apps/web/src/components/chat/ThreadHighlightsLayer.browser.test.tsx
++++ b/apps/web/src/components/chat/ThreadHighlightsLayer.browser.test.tsx
+@@ -2,7 +2,7 @@ import { useState } from "react";
+ import { beforeEach, describe, expect, it } from "vite-plus/test";
+ 
+ import "~/index.css";
+-import { addThreadHighlight, THREAD_HIGHLIGHTS_STORAGE_KEY } from "~/lib/threadHighlights";
++import { addThreadHighlight, addThreadNote, THREAD_HIGHLIGHTS_STORAGE_KEY } from "~/lib/threadHighlights";
+ import { render } from "../../../test/render";
+ import { ThreadHighlightsLayer } from "./ThreadHighlightsLayer";
+ 
+@@ -191,4 +191,24 @@ describe("ThreadHighlightsLayer", () => {
+ 
+     await screen.unmount();
+   });
++
++  it("shows thread notes only while the pointer is over the note tab or its list", async () => {
++    addThreadNote("env:thread", "Come back to this");
++    const screen = await render(<Harness wide />);
++    const card = () => document.querySelector("[data-thread-note-card]");
++    await expect.poll(() => document.querySelector("[data-thread-note-tab]")).not.toBeNull();
++    const container = document.querySelector("[data-thread-notes-container]")!;
++    expect(card()).toBeNull();
++
++    container.dispatchEvent(
++      new MouseEvent("mouseover", { bubbles: true, relatedTarget: document.body }),
++    );
++    await expect.poll(card).not.toBeNull();
++    container.dispatchEvent(
++      new MouseEvent("mouseout", { bubbles: true, relatedTarget: document.body }),
++    );
++    await expect.poll(card).toBeNull();
++
++    await screen.unmount();
++  });
+ });
+diff --git a/apps/web/src/components/chat/ThreadHighlightsLayer.tsx b/apps/web/src/components/chat/ThreadHighlightsLayer.tsx
+index 17a7001e33..6b282c966b 100644
+--- a/apps/web/src/components/chat/ThreadHighlightsLayer.tsx
++++ b/apps/web/src/components/chat/ThreadHighlightsLayer.tsx
+@@ -7,6 +7,7 @@ import {
+   XIcon,
+ } from "lucide-react";
+ import {
++  type Ref,
+   useCallback,
+   useEffect,
+   useLayoutEffect,
+@@ -111,6 +112,56 @@ function isEditableTarget(target: EventTarget | null): boolean {
+   return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+ }
+ 
++/** A thread note field, styled like the native citation comment box. */
++function NoteEditor(props: {
++  id: string;
++  inputRef: Ref<HTMLTextAreaElement>;
++  value: string;
++  onChange: (value: string) => void;
++  onSave: () => void;
++  onCancel: () => void;
++}) {
++  return (
++    <div
++      data-thread-note-editor={props.id}
++      className="w-60 shrink-0 rounded-xl border border-border bg-popover p-2.5 text-popover-foreground shadow-lg"
++    >
++      <textarea
++        ref={props.inputRef}
++        value={props.value}
++        onChange={(event) => props.onChange(event.target.value)}
++        onKeyDown={(event) => {
++          if (event.key === "Escape") {
++            event.preventDefault();
++            props.onCancel();
++          } else if (
++            event.key === "Enter" &&
++            !event.shiftKey &&
++            !event.nativeEvent.isComposing
++          ) {
++            event.preventDefault();
++            props.onSave();
++          }
++        }}
++        rows={2}
++        placeholder="Thread note…"
++        className="field-sizing-content block max-h-40 min-h-16 w-full resize-none bg-transparent px-1 py-1.5 text-sm outline-none placeholder:text-muted-foreground"
++      />
++      <div className="mt-2 flex justify-end gap-1.5">
++        <Button type="button" variant="ghost-muted" size="xs" onClick={props.onCancel}>
++          Cancel
++        </Button>
++        <Button type="button" size="xs" onClick={props.onSave}>
++          Save
++          <span aria-hidden="true" className="hidden text-primary-foreground/70 sm:inline">
++            ↵
++          </span>
++        </Button>
++      </div>
++    </div>
++  );
++}
++
+ export function ThreadHighlightsLayer({ viewport, threadRef }: ThreadHighlightsLayerProps) {
+   const threadKey = threadRef ? `${threadRef.environmentId}:${threadRef.threadId}` : null;
+ 
+@@ -666,7 +717,7 @@ export function ThreadHighlightsLayer({ viewport, threadRef }: ThreadHighlightsL
+     }
+     setAddingNote(false);
+     setDraftNote("");
+-    setNotesOpen(true);
++    setNotesOpen(false);
+   };
+ 
+   if (!viewport || !threadKey) return null;
+@@ -714,19 +765,15 @@ export function ThreadHighlightsLayer({ viewport, threadRef }: ThreadHighlightsL
+       {showMarginMode
+         ? marginCards.map(({ geometry, cardTop }) => {
+             const { highlight } = geometry;
+-            const isActive = hoveredId === highlight.id || editingHighlightId === highlight.id;
+             return (
+               <div
+                 key={highlight.id}
+                 data-thread-highlight-card={highlight.id}
+-                className="pointer-events-auto absolute rounded-lg border bg-popover/95 px-2.5 py-2 text-xs text-popover-foreground shadow-sm backdrop-blur-xs transition-colors"
++                className="pointer-events-auto absolute rounded-xl border border-border bg-popover text-popover-foreground shadow-lg p-2.5 text-xs"
+                 style={{
+                   top: cardTop,
+                   left: marginLeft,
+                   width: MARGIN_CARD_WIDTH,
+-                  borderColor: isActive
+-                    ? "var(--thread-highlight-border-active)"
+-                    : "var(--thread-highlight-border)",
+                 }}
+                 onMouseEnter={() => setHoveredId(highlight.id)}
+                 onMouseLeave={() => setHoveredId((prev) => (prev === highlight.id ? null : prev))}
+@@ -779,12 +826,7 @@ export function ThreadHighlightsLayer({ viewport, threadRef }: ThreadHighlightsL
+                   <button
+                     type="button"
+                     aria-label="View or edit highlight comment"
+-                    className="flex size-5 items-center justify-center rounded-full border shadow-xs"
+-                    style={{
+-                      backgroundColor: "var(--thread-highlight-badge-bg)",
+-                      borderColor: "var(--thread-highlight-border-active)",
+-                      color: "var(--thread-highlight-badge-fg)",
+-                    }}
++                    className="flex size-5 items-center justify-center rounded-full border border-border bg-popover text-muted-foreground shadow-xs hover:text-foreground"
+                     onClick={() => {
+                       setEditingHighlightId(highlight.id);
+                       setEditingHighlightIsNew(false);
+@@ -796,8 +838,7 @@ export function ThreadHighlightsLayer({ viewport, threadRef }: ThreadHighlightsL
+                   {isHovered && editingHighlightId !== highlight.id ? (
+                     <div
+                       data-thread-highlight-hover-card={highlight.id}
+-                      className="absolute right-0 top-6 z-30 w-56 rounded-lg border bg-popover p-2.5 text-xs text-popover-foreground shadow-md whitespace-pre-wrap break-words"
+-                      style={{ borderColor: "var(--thread-highlight-border-active)" }}
++                      className="absolute right-0 top-6 z-30 w-56 rounded-xl border border-border bg-popover text-popover-foreground shadow-lg p-2.5 text-xs whitespace-pre-wrap break-words"
+                     >
+                       {highlight.comment}
+                     </div>
+@@ -920,6 +961,8 @@ export function ThreadHighlightsLayer({ viewport, threadRef }: ThreadHighlightsL
+       <div
+         data-thread-notes-container="true"
+         className="pointer-events-auto absolute top-0 right-3 flex max-h-[60%] max-w-64 flex-col items-end gap-1.5"
++        onMouseEnter={() => setNotesOpen(true)}
++        onMouseLeave={() => setNotesOpen(false)}
+       >
+         <button
+           type="button"
+@@ -927,10 +970,11 @@ export function ThreadHighlightsLayer({ viewport, threadRef }: ThreadHighlightsL
+           title="Thread notes (Ctrl+Alt+M adds one)"
+           aria-label="Thread notes"
+           aria-expanded={showNotes}
+-          className="flex shrink-0 items-center gap-1 rounded-b-xl bg-popover px-2.5 pt-1.5 pb-2 text-[11px] font-semibold text-primary shadow-sm hover:bg-accent"
++          className="flex shrink-0 items-center gap-1 rounded-b-xl border border-t-0 border-border/60 bg-popover px-2.5 pt-1.5 pb-2 text-2xs font-medium text-primary/60 hover:text-primary/80"
+           onClick={() => {
+-            setNotesOpen(!showNotes);
+-            setAddingNote(!showNotes && notes.length === 0);
++            setNotesOpen(true);
++            if (notes.length > 0) return;
++            setAddingNote(true);
+             setEditingNoteId(null);
+             setDraftNote("");
+           }}
+@@ -942,56 +986,22 @@ export function ThreadHighlightsLayer({ viewport, threadRef }: ThreadHighlightsL
+           <div className="flex min-h-0 flex-col items-end gap-1.5 overflow-y-auto">
+             {notes.map((note) =>
+               editingNoteId === note.id ? (
+-                <div
++                <NoteEditor
+                   key={note.id}
+-                  data-thread-note-editor={note.id}
+-                  className="w-60 rounded-lg border bg-popover p-2 text-xs text-popover-foreground shadow-md"
+-                  style={{ borderColor: "var(--thread-highlight-border-active)" }}
+-                >
+-                  <textarea
+-                    ref={noteInputRef}
+-                    value={draftNote}
+-                    onChange={(event) => setDraftNote(event.target.value)}
+-                    onKeyDown={(event) => {
+-                      if (event.key === "Escape") {
+-                        event.preventDefault();
+-                        setEditingNoteId(null);
+-                      } else if (event.key === "Enter" && !event.shiftKey) {
+-                        event.preventDefault();
+-                        saveNote();
+-                      }
+-                    }}
+-                    rows={2}
+-                    className="w-full resize-none rounded border border-input bg-background px-2 py-1 text-xs outline-none focus:border-ring"
+-                  />
+-                  <div className="mt-1 flex justify-end gap-1">
+-                    <button
+-                      type="button"
+-                      className="rounded px-2 py-0.5 text-[11px] text-muted-foreground hover:bg-accent"
+-                      onClick={() => setEditingNoteId(null)}
+-                    >
+-                      Cancel
+-                    </button>
+-                    <button
+-                      type="button"
+-                      className="rounded bg-primary px-2 py-0.5 text-[11px] font-medium text-primary-foreground"
+-                      onClick={saveNote}
+-                    >
+-                      Save
+-                    </button>
+-                  </div>
+-                </div>
++                  id={note.id}
++                  inputRef={noteInputRef}
++                  value={draftNote}
++                  onChange={setDraftNote}
++                  onSave={saveNote}
++                  onCancel={() => setEditingNoteId(null)}
++                />
+               ) : (
+                 <div
+                   key={note.id}
+                   data-thread-note-card={note.id}
+-                  className="flex w-60 items-start gap-1.5 rounded-lg border px-2.5 py-2 text-xs text-popover-foreground shadow-sm backdrop-blur-xs"
+-                  style={{
+-                    backgroundColor: "var(--thread-note-bg)",
+-                    borderColor: "var(--thread-highlight-border)",
+-                  }}
++                  className="flex w-60 shrink-0 items-start gap-1.5 rounded-xl border border-border bg-popover text-popover-foreground shadow-lg p-2.5 text-xs"
+                 >
+-                  <StickyNoteIcon className="mt-0.5 size-3.5 shrink-0 opacity-70" />
++                  <StickyNoteIcon className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
+                   <button
+                     type="button"
+                     className="min-w-0 flex-1 text-left leading-snug whitespace-pre-wrap break-words hover:opacity-85"
+@@ -1016,55 +1026,23 @@ export function ThreadHighlightsLayer({ viewport, threadRef }: ThreadHighlightsL
+             )}
+ 
+             {addingNote ? (
+-              <div
+-                data-thread-note-editor="new"
+-                className="w-60 rounded-lg border bg-popover p-2 text-xs text-popover-foreground shadow-md"
+-                style={{ borderColor: "var(--thread-highlight-border-active)" }}
+-              >
+-                <textarea
+-                  ref={noteInputRef}
+-                  value={draftNote}
+-                  onChange={(event) => setDraftNote(event.target.value)}
+-                  onKeyDown={(event) => {
+-                    if (event.key === "Escape") {
+-                      event.preventDefault();
+-                      setAddingNote(false);
+-                      setDraftNote("");
+-                    } else if (event.key === "Enter" && !event.shiftKey) {
+-                      event.preventDefault();
+-                      saveNote();
+-                    }
+-                  }}
+-                  rows={2}
+-                  placeholder="Thread note… (Enter to save)"
+-                  className="w-full resize-none rounded border border-input bg-background px-2 py-1 text-xs outline-none focus:border-ring"
+-                />
+-                <div className="mt-1 flex justify-end gap-1">
+-                  <button
+-                    type="button"
+-                    className="rounded px-2 py-0.5 text-[11px] text-muted-foreground hover:bg-accent"
+-                    onClick={() => {
+-                      setAddingNote(false);
+-                      setDraftNote("");
+-                    }}
+-                  >
+-                    Cancel
+-                  </button>
+-                  <button
+-                    type="button"
+-                    className="rounded bg-primary px-2 py-0.5 text-[11px] font-medium text-primary-foreground"
+-                    onClick={saveNote}
+-                  >
+-                    Save
+-                  </button>
+-                </div>
+-              </div>
++              <NoteEditor
++                id="new"
++                inputRef={noteInputRef}
++                value={draftNote}
++                onChange={setDraftNote}
++                onSave={saveNote}
++                onCancel={() => {
++                  setAddingNote(false);
++                  setDraftNote("");
++                }}
++              />
+             ) : (
+               <button
+                 type="button"
+                 data-thread-note-add="true"
+                 title="Add a thread note (Ctrl+Alt+M)"
+-                className="shrink-0 rounded-full border border-border bg-popover px-2.5 py-1 text-[11px] text-muted-foreground hover:text-foreground"
++                className="shrink-0 rounded-full border border-border bg-popover px-2.5 py-1 text-2xs text-muted-foreground shadow-lg hover:text-foreground"
+                 onClick={() => {
+                   setAddingNote(true);
+                   setEditingNoteId(null);
+diff --git a/apps/web/src/index.css b/apps/web/src/index.css
+index 6ffb0a17e6..0171535fe9 100644
+--- a/apps/web/src/index.css
++++ b/apps/web/src/index.css
+@@ -861,21 +861,11 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
+     --thread-highlight-bg: rgb(254 240 138 / 58%);
+     --thread-highlight-bg-active: rgb(253 224 71 / 78%);
+     --thread-highlight-line: rgb(202 138 4);
+-    --thread-highlight-border: rgb(234 179 8 / 38%);
+-    --thread-highlight-border-active: rgb(202 138 4 / 72%);
+-    --thread-highlight-badge-bg: rgb(254 249 195);
+-    --thread-highlight-badge-fg: rgb(133 77 14);
+-    --thread-note-bg: rgb(254 252 232 / 94%);
+   }
+   .dark {
+     --thread-highlight-bg: rgb(250 204 21 / 24%);
+     --thread-highlight-bg-active: rgb(250 204 21 / 40%);
+     --thread-highlight-line: rgb(250 204 21);
+-    --thread-highlight-border: rgb(250 204 21 / 28%);
+-    --thread-highlight-border-active: rgb(250 204 21 / 62%);
+-    --thread-highlight-badge-bg: rgb(66 54 14);
+-    --thread-highlight-badge-fg: rgb(254 240 138);
+-    --thread-note-bg: rgb(42 36 16 / 92%);
+   }
+   [data-thread-highlights]::highlight(t3-thread-highlight),
+   [data-thread-highlights] ::highlight(t3-thread-highlight) {
