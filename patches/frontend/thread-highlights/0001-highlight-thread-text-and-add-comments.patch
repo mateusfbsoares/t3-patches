@@ -92,10 +92,10 @@ index 9ea100de3d..59896a2497 100644
                data={rows}
 diff --git a/apps/web/src/components/chat/ThreadHighlightsLayer.browser.test.tsx b/apps/web/src/components/chat/ThreadHighlightsLayer.browser.test.tsx
 new file mode 100644
-index 0000000000..410f555b12
+index 0000000000..c23264d7c8
 --- /dev/null
 +++ b/apps/web/src/components/chat/ThreadHighlightsLayer.browser.test.tsx
-@@ -0,0 +1,104 @@
+@@ -0,0 +1,137 @@
 +import { useState } from "react";
 +import { beforeEach, describe, expect, it } from "vite-plus/test";
 +
@@ -199,13 +199,46 @@ index 0000000000..410f555b12
 +
 +    await screen.unmount();
 +  });
++
++  it("highlights the block under the pointer on Alt tap and keeps it as a plain highlight when OK is pressed empty", async () => {
++    const screen = await render(<Harness wide />);
++
++    const para = document.querySelector<HTMLElement>("[data-message-id='msg-1'] p")!;
++    const rect = para.getBoundingClientRect();
++    window.dispatchEvent(
++      new PointerEvent("pointermove", {
++        clientX: rect.left + 20,
++        clientY: rect.top + rect.height / 2,
++        bubbles: true,
++      }),
++    );
++    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Alt", bubbles: true }));
++    window.dispatchEvent(new KeyboardEvent("keyup", { key: "Alt", bubbles: true }));
++
++    await expect
++      .poll(() => document.querySelector("[data-thread-highlight-editor]"))
++      .not.toBeNull();
++
++    const okBtn = document.querySelector<HTMLButtonElement>("[data-thread-highlight-ok]");
++    okBtn?.click();
++
++    await expect
++      .poll(() => document.querySelector("[data-thread-highlight-editor]"))
++      .toBeNull();
++    await expect
++      .poll(() => CSS.highlights.get("t3-thread-highlight")?.size ?? 0)
++      .toBe(1);
++    expect(document.querySelector("[data-thread-highlight-card]")).toBeNull();
++
++    await screen.unmount();
++  });
 +});
 diff --git a/apps/web/src/components/chat/ThreadHighlightsLayer.tsx b/apps/web/src/components/chat/ThreadHighlightsLayer.tsx
 new file mode 100644
-index 0000000000..81d9888386
+index 0000000000..0bf210f3ca
 --- /dev/null
 +++ b/apps/web/src/components/chat/ThreadHighlightsLayer.tsx
-@@ -0,0 +1,840 @@
+@@ -0,0 +1,1021 @@
 +import {
 +  HighlighterIcon,
 +  MessageSquarePlusIcon,
@@ -265,6 +298,52 @@ index 0000000000..81d9888386
 +const MARGIN_CARD_WIDTH = 216;
 +const MARGIN_CARD_GAP = 10;
 +const ESTIMATED_CARD_HEIGHT = 76;
++const ALT_TAP_MAX_MS = 450;
++const ALT_TAP_MAX_MOVE_PX = 8;
++
++interface CaretPoint {
++  node: Node;
++  offset: number;
++}
++
++function caretPointFromCoordinates(doc: Document, x: number, y: number): CaretPoint | null {
++  const docWithCaret = doc as Document & {
++    caretPositionFromPoint?: (
++      cx: number,
++      cy: number,
++    ) => { offsetNode: Node; offset: number } | null;
++    caretRangeFromPoint?: (cx: number, cy: number) => Range | null;
++  };
++  if (typeof docWithCaret.caretPositionFromPoint === "function") {
++    const pos = docWithCaret.caretPositionFromPoint(x, y);
++    if (pos?.offsetNode) return { node: pos.offsetNode, offset: pos.offset };
++  }
++  if (typeof docWithCaret.caretRangeFromPoint === "function") {
++    const range = docWithCaret.caretRangeFromPoint(x, y);
++    if (range) return { node: range.startContainer, offset: range.startOffset };
++  }
++  return null;
++}
++
++function findClosestBlockRangeInMessage(
++  doc: Document,
++  viewport: HTMLElement,
++  x: number,
++  y: number,
++): Range | null {
++  const target = doc.elementFromPoint(x, y);
++  if (!target || !viewport.contains(target)) return null;
++  const message = findMessageContainer(target, viewport);
++  if (!message) return null;
++
++  const block =
++    target.closest("li, p, pre, blockquote, h1, h2, h3, h4, h5, h6, td, th") ?? message;
++  const targetEl = message.contains(block) ? block : message;
++  const range = doc.createRange();
++  range.selectNodeContents(targetEl);
++  if (!range.toString().trim()) return null;
++  return range;
++}
 +
 +function isEditableTarget(target: EventTarget | null): boolean {
 +  if (!(target instanceof HTMLElement)) return false;
@@ -532,6 +611,140 @@ index 0000000000..81d9888386
 +    win.addEventListener("keydown", onKeyDown, true);
 +    return () => {
 +      win.removeEventListener("keydown", onKeyDown, true);
++    };
++  }, [viewport, threadKey, highlightCurrentSelection]);
++
++  // Alt hover-select & Alt tap-select (like Shift select/cite, but for Highlight & Comment):
++  // - Hold Alt + move mouse over text in a message -> selects from anchor to pointer; release Alt -> highlight & open comment box.
++  // - Tap Alt over a message block -> selects that block, highlights it, and opens the comment box.
++  // - Pressing OK with an empty comment leaves it as a plain pastel-yellow highlight.
++  useEffect(() => {
++    if (!viewport || !threadKey) return;
++    const doc = viewport.ownerDocument;
++    const win = doc.defaultView;
++    if (!win) return;
++
++    let pointer = { x: 0, y: 0, valid: false };
++    let altDownAt = 0;
++    let altStartPoint = { x: 0, y: 0 };
++    let altAnchor: CaretPoint | null = null;
++    let altMessage: HTMLElement | null = null;
++    let altActive = false;
++    let altDragged = false;
++    let altChorded = false;
++
++    const resetAlt = () => {
++      altActive = false;
++      altDragged = false;
++      altChorded = false;
++      altAnchor = null;
++      altMessage = null;
++      altDownAt = 0;
++    };
++
++    const onPointerMove = (event: PointerEvent) => {
++      pointer = { x: event.clientX, y: event.clientY, valid: true };
++      if (!altActive || altChorded) return;
++
++      const dist = Math.hypot(event.clientX - altStartPoint.x, event.clientY - altStartPoint.y);
++      if (dist >= ALT_TAP_MAX_MOVE_PX) {
++        altDragged = true;
++      }
++
++      if (!altDragged) return;
++
++      const currentPoint = caretPointFromCoordinates(doc, event.clientX, event.clientY);
++      if (!currentPoint) return;
++      const currentMsg = findMessageContainer(currentPoint.node, viewport);
++      if (!currentMsg) return;
++
++      if (!altAnchor || !altMessage) {
++        altAnchor = currentPoint;
++        altMessage = currentMsg;
++        return;
++      }
++      if (currentMsg !== altMessage) return;
++
++      const selection = win.getSelection();
++      if (!selection) return;
++      try {
++        selection.setBaseAndExtent(
++          altAnchor.node,
++          altAnchor.offset,
++          currentPoint.node,
++          currentPoint.offset,
++        );
++      } catch {
++        // Ignore transient DOM offset errors while hovering.
++      }
++    };
++
++    const onKeyDown = (event: KeyboardEvent) => {
++      if (event.key === "Alt") {
++        if (event.repeat || event.ctrlKey || event.metaKey || event.shiftKey) return;
++        if (!pointer.valid) return;
++        const underPointer = doc.elementFromPoint(pointer.x, pointer.y);
++        if (!underPointer || !viewport.contains(underPointer)) return;
++        const msg = findMessageContainer(underPointer, viewport);
++        if (!msg) return;
++
++        altActive = true;
++        altDragged = false;
++        altChorded = false;
++        altDownAt = Date.now();
++        altStartPoint = { x: pointer.x, y: pointer.y };
++        altAnchor = caretPointFromCoordinates(doc, pointer.x, pointer.y);
++        altMessage = msg;
++        return;
++      }
++
++      if (altActive) {
++        // Any other key pressed while Alt is held makes it a chord, not an Alt highlight gesture.
++        altChorded = true;
++      }
++    };
++
++    const onKeyUp = (event: KeyboardEvent) => {
++      if (event.key !== "Alt" || !altActive) return;
++      const wasDragged = altDragged;
++      const wasChorded = altChorded;
++      const elapsed = Date.now() - altDownAt;
++      const tapPoint = { ...pointer };
++      resetAlt();
++
++      if (wasChorded) return;
++
++      if (wasDragged) {
++        if (highlightCurrentSelection(true)) {
++          event.preventDefault();
++        }
++        return;
++      }
++
++      if (elapsed <= ALT_TAP_MAX_MS && tapPoint.valid) {
++        const range = findClosestBlockRangeInMessage(doc, viewport, tapPoint.x, tapPoint.y);
++        if (!range) return;
++        const selection = win.getSelection();
++        if (!selection) return;
++        selection.removeAllRanges();
++        selection.addRange(range);
++        if (highlightCurrentSelection(true)) {
++          event.preventDefault();
++        }
++      }
++    };
++
++    const onBlur = () => resetAlt();
++
++    win.addEventListener("pointermove", onPointerMove, { passive: true });
++    win.addEventListener("keydown", onKeyDown, true);
++    win.addEventListener("keyup", onKeyUp, true);
++    win.addEventListener("blur", onBlur);
++    return () => {
++      win.removeEventListener("pointermove", onPointerMove);
++      win.removeEventListener("keydown", onKeyDown, true);
++      win.removeEventListener("keyup", onKeyUp, true);
++      win.removeEventListener("blur", onBlur);
 +    };
 +  }, [viewport, threadKey, highlightCurrentSelection]);
 +
@@ -851,7 +1064,7 @@ index 0000000000..81d9888386
 +              }
 +            }}
 +            rows={2}
-+            placeholder="Add a comment… (Enter to save)"
++            placeholder="Add a comment… (leave empty & press OK to just highlight)"
 +            className="w-full resize-none rounded-md border border-input bg-background px-2 py-1.5 text-xs text-foreground outline-none focus:border-ring"
 +          />
 +          <div className="mt-1.5 flex justify-end gap-1.5">
@@ -864,10 +1077,11 @@ index 0000000000..81d9888386
 +            </button>
 +            <button
 +              type="button"
++              data-thread-highlight-ok="true"
 +              className="rounded bg-primary px-2.5 py-1 text-[11px] font-medium text-primary-foreground hover:opacity-90"
 +              onClick={saveHighlightComment}
 +            >
-+              Save
++              OK
 +            </button>
 +          </div>
 +        </div>
