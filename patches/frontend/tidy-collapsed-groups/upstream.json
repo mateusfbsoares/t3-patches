@@ -1,0 +1,21 @@
+{
+  "title": "Tidy Collapsed Groups",
+  "ends": "An official nightly hides the open thread's row in a collapsed group. Then remove the patch and its catalog row.",
+  "link": "https://github.com/mateusfbsoares/t3-patches/tree/main/patches/frontend/tidy-collapsed-groups",
+  "watch": [
+    {
+      "label": "which rows a collapsed group keeps",
+      "file": "apps/web/src/components/Sidebar.tsx",
+      "lines": "outline\\.collapsed",
+      "fingerprint": "a42a087f7cb0d9f8"
+    },
+    {
+      "label": "the group heading",
+      "file": "apps/web/src/components/sidebar/SidebarThreadGroup.tsx",
+      "from": "export function SidebarThreadGroup(",
+      "to": "\n}\n",
+      "fingerprint": "1b16d33c5e9e0a45"
+    }
+  ],
+  "reviewed": "v0.1.18-nightly.20261224.6733"
+}

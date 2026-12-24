@@ -1,0 +1,157 @@
+diff --git a/apps/web/src/components/Sidebar.browser.test.tsx b/apps/web/src/components/Sidebar.browser.test.tsx
+index 63833f5213..cd8b1ef157 100644
+--- a/apps/web/src/components/Sidebar.browser.test.tsx
++++ b/apps/web/src/components/Sidebar.browser.test.tsx
+@@ -1641,6 +1641,62 @@ describe("sidebar thread group collapse", () => {
+     await screen.getByTestId("sidebar-tab-inbox").click();
+     await expect.element(heading("active")).toHaveAttribute("aria-expanded", "true");
+   });
++  it("hides the open thread with its collapsed group and marks the heading", async () => {
++    using stack = new DisposableStack();
++    const key = "t3code:sidebar:collapsed-groups";
++    const previous = window.localStorage.getItem(key);
++    stack.defer(() =>
++      previous === null
++        ? window.localStorage.removeItem(key)
++        : window.localStorage.setItem(key, previous),
++    );
++    window.localStorage.removeItem(key);
++
++    const proj = project("t3code");
++    const group = { id: "open-group", name: "Open Group" };
++    const [open, other] = ["open-thread", "other-thread"].map((id) =>
++      makeThreadFixture({
++        environmentId: proj.environmentId,
++        id: ThreadId.make(id),
++        projectId: proj.id,
++        title: id,
++        group,
++      }),
++    );
++    const threadRef = scopeThreadRef(proj.environmentId, open!.id);
++    vi.mocked(useProjects).mockReturnValue([proj]);
++    vi.mocked(useQuietThreadShells).mockReturnValue([open!, other!]);
++    vi.mocked(useServerConfigEnvironmentIds).mockReturnValue(new Set([proj.environmentId]));
++    vi.mocked(useThreadRouteTarget).mockReturnValue({ kind: "server", threadRef });
++    vi.mocked(useHandleNewThread).mockReturnValue({
++      activeDraftThread: null,
++      activeThread: null,
++      defaultProjectRef: { environmentId: proj.environmentId, projectId: proj.id },
++      defaultProjectFallbackReady: true,
++      handleNewThread: vi.fn().mockResolvedValue(null),
++      routeDraftId: null,
++      routeThreadRef: threadRef,
++    });
++
++    await using screen = await render(
++      <SidebarProvider>
++        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
++      </SidebarProvider>,
++    );
++
++    const heading = () =>
++      screen.container.querySelector<HTMLButtonElement>(
++        'button[data-sidebar-row="group:active:open-group"]',
++      )!;
++    const rows = () => screen.container.querySelectorAll("[data-thread-item]").length;
++    await expect.poll(rows).toBe(2);
++    expect(heading().getAttribute("aria-current")).toBeNull();
++    await userEvent.click(heading());
++    await expect.poll(rows).toBe(0);
++    await expect.element(heading()).toHaveAttribute("aria-current", "true");
++    await userEvent.click(heading());
++    await expect.poll(rows).toBe(2);
++  });
+ });
+ 
+ describe("sidebar thread group rows", () => {
+diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
+index 16af3e3794..d411dec816 100644
+--- a/apps/web/src/components/Sidebar.tsx
++++ b/apps/web/src/components/Sidebar.tsx
+@@ -659,7 +659,11 @@ function useSidebarThreads(input: {
+   const projectFolders =
+     folderGroups === null
+       ? null
+-      : groupSidebarThreadsByProject(folderGroups, activeThreads.filter(isVisibleThread), keepEmpty).map((folder) => {
++      : groupSidebarThreadsByProject(
++          folderGroups,
++          activeThreads.filter(isVisibleThread),
++          keepEmpty,
++        ).map((folder) => {
+           const collapsed = !resolveProjectExpanded(
+             projectExpandedById,
+             sidebarFolderExpansionKeys(folder.group),
+@@ -1731,9 +1735,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+   const routeDraftRowKey = `draft:${routeDraftIdForRows}`;
+   const routeRowKey = draftIdByRowKey.has(routeDraftRowKey) ? routeDraftRowKey : routeRowThreadKey;
+ 
++  // Traversal starts from the open thread even when its group hides the row. Jumps count only
++  // the rows on screen.
++  const jumpRowKeys = orderedRowKeys.filter((key) => !outlines.get(key)?.collapsed);
+   const jumpLabelByKey = (() => {
+     const mapping = new Map<string, string>();
+-    for (const [index, rowKey] of orderedRowKeys.entries()) {
++    for (const [index, rowKey] of jumpRowKeys.entries()) {
+       const jumpCommand = threadJumpCommandForIndex(index);
+       if (!jumpCommand) break;
+       const label = shortcutLabelForCommand(keybindings, jumpCommand);
+@@ -2665,10 +2672,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+             key,
+             section,
+             group,
+-            // A collapsed group keeps the open thread's row, so the user can see where they are.
+-            ...(!isVisibleThread(thread) || (outline.collapsed && key !== routeRowThreadKey)
+-              ? { hidden: true }
+-              : {}),
++            ...(!isVisibleThread(thread) || outline.collapsed ? { hidden: true } : {}),
+           },
+         ];
+       });
+@@ -3807,7 +3811,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+         return;
+       }
+       if (jumpIndex === null) return;
+-      navigateToRowKey(orderedRowKeys[jumpIndex] ?? null);
++      navigateToRowKey(jumpRowKeys[jumpIndex] ?? null);
+     };
+     const onCaptureKeyDown = (event: KeyboardEvent) => onWindowKeyDown(event, true);
+     const onBubbleKeyDown = (event: KeyboardEvent) => onWindowKeyDown(event, false);
+@@ -3819,6 +3823,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+     };
+   }, [
+     draftIdByRowKey,
++    jumpRowKeys,
+     keybindings,
+     navigateToDraft,
+     navigateToThread,
+diff --git a/apps/web/src/components/sidebar/SidebarThreadGroup.tsx b/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
+index 6d122a7704..37e96f985d 100644
+--- a/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
++++ b/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
+@@ -238,7 +238,7 @@ export function useSidebarOutlines(input: {
+       [...outlines.values()].map((outline) => [outline.group.id, outline]),
+     ),
+     toggleGroup,
+-    // A collapsed group still shows the open thread's row, so settling it finds the thread after it.
++    // The open thread keeps its place in a collapsed group, so settling it finds the thread after it.
+     orderedThreadKeys: threadKeys.filter(
+       (key) => key === routeKey || !outlines.get(key)?.collapsed,
+     ),
+@@ -423,6 +423,8 @@ export function SidebarThreadGroup(props: {
+         type="button"
+         data-sidebar-row={id}
+         aria-expanded={!collapsed}
++        // Collapsed, the open thread has no row, so its group's heading says where it is.
++        aria-current={collapsed && active ? "true" : undefined}
+         onClick={props.onToggle}
+         className={cn(
+           // The count ends where the rows' status icons end. A touch screen shows the menu button beside it.
+@@ -430,6 +432,7 @@ export function SidebarThreadGroup(props: {
+           active
+             ? "text-sidebar-foreground"
+             : "text-sidebar-foreground/75 hover:text-sidebar-foreground",
++          collapsed && active && "bg-primary/10 hover:bg-primary/15",
+         )}
+       >
+         <ChevronDownIcon
