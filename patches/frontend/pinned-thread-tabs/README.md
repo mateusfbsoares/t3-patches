@@ -5,7 +5,7 @@ Pins threads as quick-access tabs at the top of the sidebar in the main window, 
 - The search field is gone from the top of the sidebar. The projects and **New thread** buttons sit just below **T3 Code**, next to a search button that opens the field. Tabs fill the space to the right of both rows.
 
 - Right-click any thread in the sidebar (or open its header menu) and choose **Pin as tab** to add it to the top bar, or **Unpin tab** to remove it.
-- Click a tab to jump to that thread in the main window. The active thread's tab is highlighted.
+- Click a tab to jump to that thread in the main window. The active thread's tab is highlighted; clicking it again returns to the thread you were on before clicking it.
 - Hover a tab to read its full title or click **×** (or middle-click) to unpin it.
 - Tabs stack top to bottom first (up to four rows), so each keeps as much of its title as possible, then add columns. Tabs that don't fit move to a **+N** menu. In a narrow sidebar the whole list becomes one button with the number of pinned tabs.
 - Pinned tabs persist across reloads and restarts, and unpin automatically when their thread is settled or deleted.
