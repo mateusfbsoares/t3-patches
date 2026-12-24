@@ -1,0 +1,111 @@
+diff --git a/apps/web/src/hooks/showThreadUndoNotice.ts b/apps/web/src/hooks/showThreadUndoNotice.ts
+index 48c6b91359..690f51e69e 100644
+--- a/apps/web/src/hooks/showThreadUndoNotice.ts
++++ b/apps/web/src/hooks/showThreadUndoNotice.ts
+@@ -25,6 +25,8 @@ type UndoOptions = {
+   failureTitle: string;
+   claim: ReturnType<typeof ThreadUndo.begin>;
+   commit?: () => void;
++  /** Runs after the undo succeeds; in a group, only for the latest entry that did. */
++  reveal?: () => void;
+ };
+ 
+ type UndoNotice = {
+@@ -205,6 +207,7 @@ function refreshNotice() {
+       refreshNotice();
+       let undone = 0;
+       const refused: UndoOptions[] = [];
++      const restored = new Set<UndoOptions>();
+       await Promise.all(
+         current.map(async (entry) => {
+           const { undo, failureTitle, claim } = entry;
+@@ -230,8 +233,10 @@ function refreshNotice() {
+               return;
+             }
+             claim.finish();
+-            if (result._tag === "Success") undone++;
+-            else if (!isAtomCommandInterrupted(result)) {
++            if (result._tag === "Success") {
++              undone++;
++              restored.add(entry);
++            } else if (!isAtomCommandInterrupted(result)) {
+               reportFailure(squashAtomCommandFailure(result));
+             }
+           } catch (error) {
+@@ -240,6 +245,8 @@ function refreshNotice() {
+           }
+         }),
+       );
++      // `current` is newest first, whatever order the replies arrived in.
++      current.find((entry) => restored.has(entry))?.reveal?.();
+       if (refused.length > 0) {
+         const stillCurrent: UndoOptions[] = [];
+         for (const entry of refused) {
+diff --git a/apps/web/src/hooks/useThreadActions.ts b/apps/web/src/hooks/useThreadActions.ts
+index 246afda850..5c23dc0f8e 100644
+--- a/apps/web/src/hooks/useThreadActions.ts
++++ b/apps/web/src/hooks/useThreadActions.ts
+@@ -27,6 +27,7 @@ import * as Schema from "effect/Schema";
+ import * as AsyncResult from "effect/reactivity/AsyncResult";
+ import { type M, getMessages, useMessages, msg, part, plural } from "gt-react";
+ import { useRouter } from "@tanstack/react-router";
++import { isListedThreadLineage } from "@t3tools/contracts/orchestrationV2";
+ 
+ import { getFallbackThreadIdAfterDelete, pinOrderKeyBetween } from "../components/Sidebar.logic";
+ import { useComposerDraftStore } from "../composerDraftStore";
+@@ -1063,6 +1064,16 @@ export function useThreadActions() {
+       claim: action,
+       undo: () => runUndoPlan(target, undoPlan),
+       failureTitle: msg("Failed to undo settle"),
++      // A side chat belongs beside its parent, so it is restored without taking the main view.
++      ...(resolved && isListedThreadLineage(resolved.thread.lineage)
++        ? {
++            reveal: () =>
++              void router.navigate({
++                to: "/$environmentId/$threadId",
++                params: buildThreadRouteParams(target),
++              }),
++          }
++        : {}),
+     });
+     return result;
+   };
+diff --git a/apps/web/src/hooks/useThreadActions.undo.test.ts b/apps/web/src/hooks/useThreadActions.undo.test.ts
+index 2cc692a1d0..93f1509a1d 100644
+--- a/apps/web/src/hooks/useThreadActions.undo.test.ts
++++ b/apps/web/src/hooks/useThreadActions.undo.test.ts
+@@ -78,6 +78,7 @@ const threadShell = vi.hoisted(() => ({
+   snoozedUntil: null as string | null,
+   projectId: "project",
+   environmentId: "undo-env",
++  lineage: { sideChat: false, relationshipToParent: null as string | null },
+   session: null,
+ }));
+ // Archived rows have no loaded shell, so deleting one takes the unresolved path.
+@@ -142,6 +143,7 @@ beforeEach(() => {
+   threadShell.unsettledAt = null;
+   threadShell.snoozedUntil = null;
+   shellLoaded.current = true;
++  threadShell.lineage = { sideChat: false, relationshipToParent: null };
+ });
+ afterEach(() => {
+   vi.runAllTimers();
+@@ -261,6 +263,18 @@ describe("delete navigation", () => {
+ });
+ 
+ describe("settle and snooze Undo", () => {
++  it.each([
++    { name: "opens the thread", sideChat: false },
++    { name: "leaves a side chat where it is", sideChat: true },
++  ])("undoing a settle $name", async ({ sideChat }) => {
++    threadShell.lineage = { sideChat, relationshipToParent: null };
++    await useThreadActions().settleThread(target);
++    expect(router.navigate).not.toHaveBeenCalled();
++    await currentUndo()();
++    expect(commands.unsettle).toHaveBeenCalledOnce();
++    expect(router.navigate).toHaveBeenCalledTimes(sideChat ? 0 : 1);
++  });
++
+   it("re-pins and re-snoozes a thread that settling had cleared", async () => {
+     const snoozedUntil = "2030-01-01T09:00:00.000Z";
+     threadShell.pinnedAt = "2026-01-01T00:00:00.000Z";
