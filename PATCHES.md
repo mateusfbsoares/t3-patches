@@ -96,6 +96,7 @@ All current changes target the desktop frontend. The updater reads only [patches
 | [Working Side Chats](patches/frontend/working-side-chats) | [0001](patches/frontend/working-side-chats/0001-list-working-side-chats-under-their-thread.patch) | Keeps a thread in Working while its side chats run, lists them under it and in the tab's hover preview, and tells the thread's own run from theirs. Requires Sidebar Tabs. |
 | [Working Time Without Idle](patches/frontend/working-time-without-idle) | [0001](patches/frontend/working-time-without-idle/0001-subtract-sleep-and-closed-app-from-local-durations.patch) | Leaves time the computer slept or the app was closed out of local Working and Waiting times, and shows it as idle beside them in the thread rows. |
 | [Working Time Without Idle](patches/frontend/working-time-without-idle) | [0002](patches/frontend/working-time-without-idle/0002-spell-out-idle-time-in-thread-snippet-hovers.patch) | Spells out the idle time in the Thread Snippet and Sidebar Tabs hovers. Requires both. |
+| [Thread Subgroups](patches/frontend/workspace-thread-subgroups) | [0001](patches/frontend/workspace-thread-subgroups/0001-subgroups-inside-thread-groups.patch) | Collapsible one-level subgroups inside sidebar thread groups, kept only in this app, and moving a group into another. |
 
 ## Maintaining a feature
 
