@@ -1,0 +1,113 @@
+diff --git a/apps/web/src/components/chat/ThreadHighlightsLayer.browser.test.tsx b/apps/web/src/components/chat/ThreadHighlightsLayer.browser.test.tsx
+index c3c2dcc9cd..2d95cc9531 100644
+--- a/apps/web/src/components/chat/ThreadHighlightsLayer.browser.test.tsx
++++ b/apps/web/src/components/chat/ThreadHighlightsLayer.browser.test.tsx
+@@ -240,4 +240,40 @@ describe("ThreadHighlightsLayer", () => {
+ 
+     await screen.unmount();
+   });
++
++  it.each([
++    [
++      "Shift first, with Alt reported as Super",
++      [
++        { key: "Shift", code: "ShiftLeft", shiftKey: true },
++        { key: "Meta", code: "AltLeft", shiftKey: true, metaKey: true },
++      ],
++    ],
++    [
++      "Alt first, with no Alt flag on Shift",
++      [
++        { key: "Alt", code: "AltLeft", altKey: true },
++        { key: "Shift", code: "ShiftLeft", shiftKey: true },
++      ],
++    ],
++  ])("opens the comment box on a Linux Shift+Alt tap: %s", async (_name, presses) => {
++    const screen = await render(<Harness wide />);
++    const rect = document.querySelector("[data-message-id='msg-1'] p")!.getBoundingClientRect();
++    window.dispatchEvent(
++      new PointerEvent("pointermove", {
++        clientX: rect.left + 20,
++        clientY: rect.top + rect.height / 2,
++      }),
++    );
++    for (const init of presses) window.dispatchEvent(new KeyboardEvent("keydown", init));
++    for (const init of presses.toReversed()) {
++      window.dispatchEvent(new KeyboardEvent("keyup", init));
++    }
++
++    await expect
++      .poll(() => document.querySelector("[data-thread-highlight-editor]"))
++      .not.toBeNull();
++
++    await screen.unmount();
++  });
+ });
+diff --git a/apps/web/src/components/chat/ThreadHighlightsLayer.tsx b/apps/web/src/components/chat/ThreadHighlightsLayer.tsx
+index 4e5691146f..d1d98f1d24 100644
+--- a/apps/web/src/components/chat/ThreadHighlightsLayer.tsx
++++ b/apps/web/src/components/chat/ThreadHighlightsLayer.tsx
+@@ -59,7 +59,7 @@ const MARGIN_MIN_WIDTH = 210;
+ const MARGIN_CARD_WIDTH = 216;
+ const MARGIN_CARD_GAP = 10;
+ const ESTIMATED_CARD_HEIGHT = 76;
+-const HIGHLIGHT_TAP_MAX_MS = 450;
++const HIGHLIGHT_TAP_MAX_MS = 900;
+ const HIGHLIGHT_TAP_MAX_MOVE_PX = 8;
+ 
+ interface CaretPoint {
+@@ -455,6 +455,8 @@ export function ThreadHighlightsLayer({ viewport, threadRef }: ThreadHighlightsL
+     let gestureActive = false;
+     let gestureDragged = false;
+     let gestureChorded = false;
++    // Which of the two keys are physically down; Linux reports unreliable modifier flags for them.
++    const held = new Set<"shift" | "alt">();
+ 
+     const resetGesture = () => {
+       gestureActive = false;
+@@ -505,14 +507,19 @@ export function ThreadHighlightsLayer({ viewport, threadRef }: ThreadHighlightsL
+       }
+     };
+ 
+-    // With Shift held, Linux may name the Alt key "Meta", so go by the physical key.
++    // With Shift held, Linux names the Alt key "Meta" and may flag it as Super, so go by the
++    // physical key.
+     const isAlt = (event: KeyboardEvent) =>
+       event.code.startsWith("Alt") && event.key !== "AltGraph";
+ 
+     const onKeyDown = (event: KeyboardEvent) => {
+       if (isAlt(event) || event.key === "Shift") {
+-        const bothHeld = isAlt(event) ? event.shiftKey : event.altKey;
+-        if (!bothHeld || gestureActive || event.repeat || event.ctrlKey || event.metaKey) return;
++        const alt = isAlt(event);
++        held.add(alt ? "alt" : "shift");
++        const bothHeld = alt
++          ? event.shiftKey || held.has("shift")
++          : event.altKey || held.has("alt");
++        if (!bothHeld || gestureActive || event.repeat || event.ctrlKey) return;
+         if (!pointer.valid) return;
+         const underPointer = doc.elementFromPoint(pointer.x, pointer.y);
+         if (!underPointer || !viewport.contains(underPointer)) return;
+@@ -536,7 +543,9 @@ export function ThreadHighlightsLayer({ viewport, threadRef }: ThreadHighlightsL
+     };
+ 
+     const onKeyUp = (event: KeyboardEvent) => {
+-      if (!(isAlt(event) || event.key === "Shift") || !gestureActive) return;
++      if (!(isAlt(event) || event.key === "Shift")) return;
++      held.delete(isAlt(event) ? "alt" : "shift");
++      if (!gestureActive) return;
+       const wasDragged = gestureDragged;
+       const wasChorded = gestureChorded;
+       const elapsed = Date.now() - gestureDownAt;
+@@ -565,7 +574,10 @@ export function ThreadHighlightsLayer({ viewport, threadRef }: ThreadHighlightsL
+       }
+     };
+ 
+-    const onBlur = () => resetGesture();
++    const onBlur = () => {
++      held.clear();
++      resetGesture();
++    };
+ 
+     win.addEventListener("pointermove", onPointerMove, { passive: true });
+     win.addEventListener("keydown", onKeyDown, true);
