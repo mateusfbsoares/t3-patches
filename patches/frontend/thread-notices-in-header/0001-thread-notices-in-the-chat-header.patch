@@ -100,7 +100,7 @@ new file mode 100644
 index 0000000..ee8992d
 --- /dev/null
 +++ b/apps/web/src/components/chat/HeaderThreadNotices.tsx
-@@ -0,0 +1,116 @@
+@@ -0,0 +1,117 @@
 +import { useGT } from "gt-react";
 +import { ChevronDownIcon, XIcon } from "lucide-react";
 +import { useEffect, useState } from "react";
