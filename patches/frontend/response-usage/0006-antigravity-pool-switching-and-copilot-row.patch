@@ -24,7 +24,7 @@ index f78162c..bb53fd9 100644
  }
  
  /** One line per provider, in columns, with an arrow at the one the run used or the chat will use. */
-@@ -106,14 +112,27 @@ export function RunUsageGrid({
+@@ -106,14 +112,28 @@ export function RunUsageGrid({
        {rows.map((row, index) => {
          const { driver, name, own } = row;
          const driverKind = ProviderDriverKind.make(driver);
@@ -54,8 +54,9 @@ index f78162c..bb53fd9 100644
 +            data-default={row.isDefault || undefined}
              className={cn(
                "col-span-full grid grid-cols-subgrid items-center",
++              row.pool === "3p" && "opacity-70",
                own && "font-semibold",
-@@ -143,7 +162,7 @@ export function RunUsageGrid({
+@@ -143,7 +163,7 @@ export function RunUsageGrid({
                  </button>
                ) : null}
              </span>
@@ -64,7 +65,7 @@ index f78162c..bb53fd9 100644
                <button
                  type="button"
                  className={cn(
-@@ -151,9 +170,14 @@ export function RunUsageGrid({
+@@ -151,9 +171,14 @@ export function RunUsageGrid({
                    compact ? "px-1" : "px-1.5",
                    "cursor-pointer rounded-md py-0.5 text-start outline-none transition-colors duration-100 hover:bg-foreground/[0.06] active:bg-foreground/[0.1] focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
                  )}
@@ -81,7 +82,7 @@ index f78162c..bb53fd9 100644
                  <RowCells row={row} compact={compact} hasResets={hasResets} />
                </button>
              ) : (
-@@ -164,11 +188,7 @@ export function RunUsageGrid({
+@@ -164,11 +189,7 @@ export function RunUsageGrid({
                    actions && (compact ? "px-1" : "px-1.5"),
                  )}
                >
@@ -94,7 +95,7 @@ index f78162c..bb53fd9 100644
                </span>
              )}
            </span>
-@@ -191,27 +211,62 @@ function RowCells({
+@@ -191,27 +212,62 @@ function RowCells({
    readonly hasResets: boolean;
  }) {
    const gt = useGT();
@@ -168,7 +169,7 @@ index f78162c..bb53fd9 100644
          {effort ? <span>{effort}</span> : null}
        </span>
        {session || weekly ? (
-@@ -219,6 +271,8 @@ function RowCells({
+@@ -219,6 +272,8 @@ function RowCells({
            <span className="sr-only">{gt`Session`} </span>
            {session ? <Limit {...session} /> : UNKNOWN}
          </span>
