@@ -1,13 +1,13 @@
 diff --git a/apps/web/src/components/Sidebar.archived.browser.test.tsx b/apps/web/src/components/Sidebar.archived.browser.test.tsx
 new file mode 100644
-index 0000000000..df59a0adb1
+index 0000000..7fced79
 --- /dev/null
 +++ b/apps/web/src/components/Sidebar.archived.browser.test.tsx
 @@ -0,0 +1,136 @@
 +// oxlint-disable t3code/no-mock-soup-in-tests -- Drives the whole sidebar, like Sidebar.tabs.browser.test.tsx.
 +import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 +import { presentThreadShell } from "@t3tools/client-runtime/state/models";
-+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
++import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 +import { AsyncResult } from "effect/reactivity";
 +import { expect, it, vi } from "vite-plus/test";
 +
@@ -141,10 +141,10 @@ index 0000000000..df59a0adb1
 +  );
 +});
 diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
-index cc98601f7d..3a486a5093 100644
+index 0e8c75d..b0fc901 100644
 --- a/apps/web/src/components/Sidebar.tsx
 +++ b/apps/web/src/components/Sidebar.tsx
-@@ -70,6 +70,7 @@ import {
+@@ -71,6 +71,7 @@ import {
  import { foldSearchQuery, rankMessageMatches } from "@t3tools/shared/paletteSearch";
  import { findForMessageMatch, openThreadFindOnQuery } from "./chat/threadFindStore";
  import {
@@ -152,7 +152,7 @@ index cc98601f7d..3a486a5093 100644
    threadRuntimeCanArchive,
    type EnvironmentThreadShell,
  } from "@t3tools/client-runtime/state/models";
-@@ -282,6 +283,8 @@ import {
+@@ -276,6 +277,8 @@ import {
    useSidebarOutlines,
  } from "./sidebar/SidebarThreadGroup";
  import { SidebarTabSchema, SidebarThreadTabs, type SidebarTab } from "./sidebar/SidebarThreadTabs";
@@ -161,7 +161,7 @@ index cc98601f7d..3a486a5093 100644
  import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
  import { isSidebarUtilityPage } from "./sidebar/mainAppLocation";
  import { onNavigationBlocked } from "../lib/navigationBlockers";
-@@ -1069,6 +1072,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -1063,6 +1066,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
      reorderActiveThread,
      markThreadUnread,
      archiveThread,
@@ -169,7 +169,7 @@ index cc98601f7d..3a486a5093 100644
      deleteThread,
    } = useThreadActions();
    const updateThreadMetadata = useOrchestrationCommand(threadEnvironment.updateMetadata, {
-@@ -1359,6 +1363,24 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -1353,6 +1357,24 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
    const scopedProjectGroups = revealWidensScope ? [] : chosenProjectGroups;
    const scopedProjectRefs = scopedProjectGroups.flatMap((project) => project.memberProjectRefs);
    const scopedProjectKeys = revealWidensScope ? null : chosenScopeProjectKeys;
@@ -194,7 +194,7 @@ index cc98601f7d..3a486a5093 100644
    const searchEnvironmentLabels =
      environmentLabelById.size > 1
        ? Object.fromEntries(
-@@ -2539,12 +2561,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -2533,12 +2555,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
      !hasProjectFolders &&
      pinnedThreads.length + activeThreads.length === 0;
    const otherTabsHaveThreads =
@@ -209,7 +209,7 @@ index cc98601f7d..3a486a5093 100644
        (tab === "settled" && settledCount === 0));
    const showEmptyState = useComposerDraftStore(
      (store) =>
-@@ -2591,6 +2614,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -2585,6 +2608,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
            },
          ];
        });
@@ -218,7 +218,7 @@ index cc98601f7d..3a486a5093 100644
      // Boring mode keeps a pinned open project or one the user filtered to, so it can start a thread.
      if (
        !hasProjectFolders &&
-@@ -3933,6 +3958,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -3927,6 +3952,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                    },
                    working: { count: workingThreads.length, threads: workingThreads },
                    snoozed: { count: snoozedThreads.length, threads: snoozedThreads },
@@ -226,7 +226,7 @@ index cc98601f7d..3a486a5093 100644
                    settled: { count: settledCount, threads: settledThreads },
                  }}
                  projectNameOf={(thread) =>
-@@ -3942,7 +3968,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -3936,7 +3962,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                    environmentLabelById.get(thread.environmentId) ?? null
                  }
                  onOpenThread={(thread) =>
@@ -237,7 +237,7 @@ index cc98601f7d..3a486a5093 100644
                  }
                  onSelect={(next) => {
                    setTab(next);
-@@ -4097,9 +4125,23 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -4091,9 +4119,23 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                  ? gt`No threads are working`
                  : tab === "snoozed"
                    ? gt`No snoozed threads`
@@ -264,7 +264,7 @@ index cc98601f7d..3a486a5093 100644
                sensors={dndSensors}
 diff --git a/apps/web/src/components/sidebar/SidebarArchivedThreads.tsx b/apps/web/src/components/sidebar/SidebarArchivedThreads.tsx
 new file mode 100644
-index 0000000000..82118ce7fb
+index 0000000..82118ce
 --- /dev/null
 +++ b/apps/web/src/components/sidebar/SidebarArchivedThreads.tsx
 @@ -0,0 +1,104 @@
@@ -373,7 +373,7 @@ index 0000000000..82118ce7fb
 +  );
 +}
 diff --git a/apps/web/src/components/sidebar/SidebarThreadTabs.tsx b/apps/web/src/components/sidebar/SidebarThreadTabs.tsx
-index 51a1bd7a5b..6228ba0668 100644
+index 51a1bd7..6228ba0 100644
 --- a/apps/web/src/components/sidebar/SidebarThreadTabs.tsx
 +++ b/apps/web/src/components/sidebar/SidebarThreadTabs.tsx
 @@ -3,7 +3,7 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell

@@ -1,5 +1,5 @@
 diff --git a/apps/web/src/components/chat/ShiftTapSelect.tsx b/apps/web/src/components/chat/ShiftTapSelect.tsx
-index ed1a4bff82..50b354b6e1 100644
+index ed1a4bf..50b354b 100644
 --- a/apps/web/src/components/chat/ShiftTapSelect.tsx
 +++ b/apps/web/src/components/chat/ShiftTapSelect.tsx
 @@ -1,6 +1,7 @@
@@ -88,11 +88,12 @@ index ed1a4bff82..50b354b6e1 100644
      ownerWindow.addEventListener("pointermove", onPointerMove, { passive: true });
 diff --git a/apps/web/src/components/chat/shiftToCite.browser.test.tsx b/apps/web/src/components/chat/shiftToCite.browser.test.tsx
 new file mode 100644
-index 0000000000..3e4a538bbe
+index 0000000..e8e0ac9
 --- /dev/null
 +++ b/apps/web/src/components/chat/shiftToCite.browser.test.tsx
-@@ -0,0 +1,203 @@
-+import { EnvironmentId, type AssistantCitation, ThreadId } from "@t3tools/contracts";
+@@ -0,0 +1,204 @@
++import type { AssistantCitation } from "@t3tools/contracts/assistantCitations";
++import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 +import { useState } from "react";
 +import { cdp, userEvent } from "vite-plus/test/browser";
 +import { expect, it, vi } from "vite-plus/test";

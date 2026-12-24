@@ -8,7 +8,7 @@
       "file": "apps/web/src/components/chat/ChatComposer.tsx",
       "from": "  useDictationSubmissionShortcut({",
       "to": "\n  });",
-      "fingerprint": "8182e8a0bae30d4d"
+      "fingerprint": "7c3856c8f65cac37"
     },
     {
       "label": "dictation submit shortcut",
@@ -42,5 +42,5 @@
       "fingerprint": "d79a8221a4879dd5"
     }
   ],
-  "reviewed": "v0.1.18-nightly.20261221.6574"
+  "reviewed": "v0.1.18-nightly.20261223.6701"
 }

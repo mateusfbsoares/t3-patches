@@ -1,6 +1,6 @@
 diff --git a/apps/web/src/components/ThreadPopoutHost.browser.test.tsx b/apps/web/src/components/ThreadPopoutHost.browser.test.tsx
 new file mode 100644
-index 0000000000..4989f75bc0
+index 0000000..4989f75
 --- /dev/null
 +++ b/apps/web/src/components/ThreadPopoutHost.browser.test.tsx
 @@ -0,0 +1,95 @@
@@ -100,23 +100,24 @@ index 0000000000..4989f75bc0
 +  expect(threadPopoutWindow(ref)).toBeUndefined();
 +});
 diff --git a/apps/web/src/components/ThreadPopoutHost.tsx b/apps/web/src/components/ThreadPopoutHost.tsx
-index e591340e60..d3eb8ee596 100644
+index d353e77..7549b9e 100644
 --- a/apps/web/src/components/ThreadPopoutHost.tsx
 +++ b/apps/web/src/components/ThreadPopoutHost.tsx
-@@ -1,10 +1,11 @@
+@@ -1,11 +1,12 @@
  import { APP_DISPLAY_NAME } from "~/branding";
  import { useBroadcastMode } from "~/hooks/useBroadcastMode";
 +import { useClientSettings } from "~/hooks/useSettings";
  import { useAtomValue } from "@effect/atom-react";
  import { threadKey } from "@t3tools/client-runtime/state/entities";
- import type { KeybindingCommand, ScopedThreadRef } from "@t3tools/contracts";
+ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+ import type { KeybindingCommand } from "@t3tools/contracts/keybindings";
  import { type NavigateOptions, RouterContextProvider, useRouter } from "@tanstack/react-router";
 -import { T } from "gt-react";
 +import { T, useMessages } from "gt-react";
  import { type CSSProperties, useEffect, useRef, useState } from "react";
  import { createPortal } from "react-dom";
  
-@@ -13,6 +14,11 @@ import { OwnerWindowContext } from "../lib/ownerWindow";
+@@ -14,6 +15,11 @@ import { OwnerWindowContext } from "../lib/ownerWindow";
  import { moveWorkspaceFocus, startWorkspaceFocusIn } from "../lib/workspaceFocus";
  import { usePanelAnimationSettings } from "../panelAnimations";
  import type { AppRouter } from "../router";
@@ -128,7 +129,7 @@ index e591340e60..d3eb8ee596 100644
  import {
    type CommandHandlers,
    registerCommands,
-@@ -26,12 +32,14 @@ import {
+@@ -28,12 +34,14 @@ import {
    isThreadRouteSnapshotAuthoritative,
    resolveThreadRouteRenderState,
  } from "../threadRoutes";
@@ -143,7 +144,7 @@ index e591340e60..d3eb8ee596 100644
  } from "../threadPopoutStore";
  import type { ChatComposerHandle } from "./chat/ChatComposer";
  import { registerOpenFavoriteEditorCommand } from "./chat/OpenInPickerShortcut";
-@@ -181,12 +189,71 @@ function ThreadPopoutWindow({ popout }: { readonly popout: ThreadPopout }) {
+@@ -184,12 +192,71 @@ function ThreadPopoutWindow({ popout }: { readonly popout: ThreadPopout }) {
    );
  }
  
@@ -219,12 +220,12 @@ index e591340e60..d3eb8ee596 100644
  /** What the main window shows for a thread that is open in its own window. */
 diff --git a/apps/web/src/savedThreadPopouts.ts b/apps/web/src/savedThreadPopouts.ts
 new file mode 100644
-index 0000000000..18609e1b5a
+index 0000000..56466f2
 --- /dev/null
 +++ b/apps/web/src/savedThreadPopouts.ts
 @@ -0,0 +1,122 @@
 +import { scopedThreadKey } from "@t3tools/client-runtime/environment";
-+import { ScopedThreadRef } from "@t3tools/contracts";
++import { ScopedThreadRef } from "@t3tools/contracts/environment";
 +import * as Schema from "effect/Schema";
 +
 +import { getLocalStorageItem, setLocalStorageItem } from "./hooks/useLocalStorage";
@@ -346,7 +347,7 @@ index 0000000000..18609e1b5a
 +  });
 +}
 diff --git a/apps/web/src/threadPopoutActions.ts b/apps/web/src/threadPopoutActions.ts
-index 7f6501533d..7a062d3c98 100644
+index 08ea7b0..d934ea1 100644
 --- a/apps/web/src/threadPopoutActions.ts
 +++ b/apps/web/src/threadPopoutActions.ts
 @@ -4,11 +4,16 @@ import { type M, msg } from "gt-react";
@@ -385,10 +386,10 @@ index 7f6501533d..7a062d3c98 100644
  
  /**
 diff --git a/apps/web/src/threadPopoutStore.ts b/apps/web/src/threadPopoutStore.ts
-index 314944d705..eb780cd509 100644
+index d99bf02..45d72a3 100644
 --- a/apps/web/src/threadPopoutStore.ts
 +++ b/apps/web/src/threadPopoutStore.ts
-@@ -252,6 +252,52 @@ function stylesLoaded(child: Document): Promise<unknown> {
+@@ -253,6 +253,52 @@ function stylesLoaded(child: Document): Promise<unknown> {
    );
  }
  
@@ -441,7 +442,7 @@ index 314944d705..eb780cd509 100644
  const opening = new Set<string>();
  // One entry for each open that is still waiting. `closeAllThreadPopouts` calls them.
  const cancelPendingOpens = new Set<() => void>();
-@@ -266,6 +312,8 @@ export async function openThreadPopout(
+@@ -267,6 +313,8 @@ export async function openThreadPopout(
    // The caller imports the chat. The EPUB preview page bundles this store too, and an import()
    // here makes Rolldown move the main page's modules into extra eagerly loaded chunks.
    loadChat: () => Promise<typeof import("./components/threadPopoutChat")>,
@@ -450,7 +451,7 @@ index 314944d705..eb780cd509 100644
  ): Promise<boolean> {
    if (revealThreadPopout(threadRef)) return true;
    const key = scopedThreadKey(threadRef);
-@@ -286,7 +334,7 @@ export async function openThreadPopout(
+@@ -287,7 +335,7 @@ export async function openThreadPopout(
      const name = `t3-thread-popout:${openedPopouts}`;
      await window.desktopBridge?.allowThreadPopout(name);
      if (cancelled) return true;
@@ -459,7 +460,7 @@ index 314944d705..eb780cd509 100644
      if (child === null) return false;
      makeNodesWithThisDocument(child.document);
      trackPenPresses(child.document);
-@@ -301,6 +349,7 @@ export async function openThreadPopout(
+@@ -302,6 +350,7 @@ export async function openThreadPopout(
      const closed = new Promise<"closed">((resolve) => {
        child.addEventListener("pagehide", () => resolve("closed"), { once: true });
      });
@@ -468,7 +469,7 @@ index 314944d705..eb780cd509 100644
      // must not load under Suspense instead: React holds a suspended tree back for a moment before
      // it shows it, and the composer's editor is destroyed when its first render is not shown at
 diff --git a/docs/user/thread-sidebar.md b/docs/user/thread-sidebar.md
-index 2a52da5c65..f223ffc4d3 100644
+index 2a52da5..f223ffc 100644
 --- a/docs/user/thread-sidebar.md
 +++ b/docs/user/thread-sidebar.md
 @@ -144,7 +144,7 @@ In the desktop app, enable **Settings → Labs → Thread pop-out windows**. The

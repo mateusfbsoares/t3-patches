@@ -1,5 +1,5 @@
 diff --git a/apps/web/src/speech/readAloud.ts b/apps/web/src/speech/readAloud.ts
-index 33408fb1d3..8ec53c7792 100644
+index 33408fb..8ec53c7 100644
 --- a/apps/web/src/speech/readAloud.ts
 +++ b/apps/web/src/speech/readAloud.ts
 @@ -12,6 +12,7 @@ import { spokenWordAt } from "@t3tools/shared/read-aloud";
@@ -42,11 +42,11 @@ index 33408fb1d3..8ec53c7792 100644
      if (audio.seekable.start(index) <= seconds && seconds <= audio.seekable.end(index)) return true;
 diff --git a/apps/web/src/speech/readAloudLanguageVoice.test.ts b/apps/web/src/speech/readAloudLanguageVoice.test.ts
 new file mode 100644
-index 0000000000..e103de1505
+index 0000000..9607e25
 --- /dev/null
 +++ b/apps/web/src/speech/readAloudLanguageVoice.test.ts
 @@ -0,0 +1,32 @@
-+import { DEFAULT_READ_ALOUD_SETTINGS } from "@t3tools/contracts";
++import { DEFAULT_READ_ALOUD_SETTINGS } from "@t3tools/contracts/readAloud";
 +import { expect, it } from "vite-plus/test";
 +
 +import { replyLanguage, withLanguageVoice } from "./readAloudLanguageVoice";
@@ -80,11 +80,11 @@ index 0000000000..e103de1505
 +});
 diff --git a/apps/web/src/speech/readAloudLanguageVoice.ts b/apps/web/src/speech/readAloudLanguageVoice.ts
 new file mode 100644
-index 0000000000..558b8d9aaf
+index 0000000..9b89494
 --- /dev/null
 +++ b/apps/web/src/speech/readAloudLanguageVoice.ts
 @@ -0,0 +1,42 @@
-+import type { ReadAloudSettings } from "@t3tools/contracts";
++import type { ReadAloudSettings } from "@t3tools/contracts/readAloud";
 +
 +/** The Kokoro voice read aloud uses for replies written in each language. */
 +export const KOKORO_LANGUAGE_VOICES = { pt: "pf_dora", en: "af_heart" } as const;

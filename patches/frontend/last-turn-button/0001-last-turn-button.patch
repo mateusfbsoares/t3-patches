@@ -1,8 +1,8 @@
 diff --git a/apps/web/src/components/ChatView.tsx b/apps/web/src/components/ChatView.tsx
-index ec7becf9..f0b5fea3 100644
+index 6e2190d..e55681e 100644
 --- a/apps/web/src/components/ChatView.tsx
 +++ b/apps/web/src/components/ChatView.tsx
-@@ -2610,6 +2610,7 @@ export default function ChatView(props: ChatViewProps) {
+@@ -2614,6 +2614,7 @@ export default function ChatView(props: ChatViewProps) {
      onTimelineFooterGrowStable,
      onIsAtEndChangeStable,
      anchorNewTurn,
@@ -10,7 +10,7 @@ index ec7becf9..f0b5fea3 100644
      attachTimelineViewport,
      attachComposerOverlay: attachFollowComposerOverlay,
    } = useTimelineFollow({
-@@ -4293,6 +4294,7 @@ export default function ChatView(props: ChatViewProps) {
+@@ -4315,6 +4316,7 @@ export default function ChatView(props: ChatViewProps) {
                <ThreadWorkspaceMutationIdProvider workspace={threadWorkspace}>
                  <ThreadTimeline
                    turnNavigationRef={turnNavigationRef}
@@ -19,10 +19,10 @@ index ec7becf9..f0b5fea3 100644
                    heldApprovalRequestIds={heldApprovalRequestIds}
                    respondingRequestIds={respondingRequestIds}
 diff --git a/apps/web/src/components/chat/MessagesTimeline.browser.test.tsx b/apps/web/src/components/chat/MessagesTimeline.browser.test.tsx
-index d1d90a36..94da5310 100644
+index a029797..a735e23 100644
 --- a/apps/web/src/components/chat/MessagesTimeline.browser.test.tsx
 +++ b/apps/web/src/components/chat/MessagesTimeline.browser.test.tsx
-@@ -1644,6 +1644,7 @@ describe("MessagesTimeline citations", () => {
+@@ -1704,6 +1704,7 @@ describe("MessagesTimeline citations", () => {
            liveFollowEnabled={follow.timelineLiveFollowEnabled}
            onIsAtEndChange={follow.onIsAtEndChangeStable}
            onViewportAttach={follow.attachTimelineViewport}
@@ -30,7 +30,7 @@ index d1d90a36..94da5310 100644
          />
        </div>
      );
-@@ -1723,6 +1724,66 @@ describe("MessagesTimeline citations", () => {
+@@ -1783,6 +1784,66 @@ describe("MessagesTimeline citations", () => {
      expect(currentFollow().timelineLiveFollowEnabled).toBe(true);
    });
  
@@ -97,7 +97,7 @@ index d1d90a36..94da5310 100644
    it("releases follow when a diagonal wheel over the minimap scrolls the timeline up", async () => {
      setup();
      const routeThreadKey = `environment-local:thread-wheel-${Math.random().toString(36).slice(2)}`;
-@@ -3076,6 +3137,7 @@ it("keeps the selected minimap turn on assistive activation without pointer coor
+@@ -3136,6 +3197,7 @@ it("keeps the selected minimap turn on assistive activation without pointer coor
          stripMap={new Map()}
          scrollNode={document.body}
          onSelect={onSelect}
@@ -105,7 +105,7 @@ index d1d90a36..94da5310 100644
        />
      </div>,
      { router: false },
-@@ -3121,6 +3183,7 @@ it("restores timeline minimap interactivity after mouse release in a thread pop-
+@@ -3181,6 +3243,7 @@ it("restores timeline minimap interactivity after mouse release in a thread pop-
                stripMap={new Map()}
                scrollNode={popoutWindow.document.body}
                onSelect={vi.fn()}
@@ -114,19 +114,19 @@ index d1d90a36..94da5310 100644
            </div>
          </PortalContainerContext>
 diff --git a/apps/web/src/components/chat/MessagesTimeline.tsx b/apps/web/src/components/chat/MessagesTimeline.tsx
-index 3d9e7188..55c9939f 100644
+index 00d20a3..d992576 100644
 --- a/apps/web/src/components/chat/MessagesTimeline.tsx
 +++ b/apps/web/src/components/chat/MessagesTimeline.tsx
-@@ -27,7 +27,7 @@ import { ChatCanvasTimelineContext } from "./ChatCanvasContext";
+@@ -26,6 +26,8 @@ import { MarkdownFindContext } from "./markdownFindContext";
+ import { ChatCanvasTimelineContext } from "./ChatCanvasContext";
  import { WorkLogBlock, WorkLogRow } from "./WorkLog";
  import { TimelinePendingApprovalRow } from "./TimelinePendingApprovalRow";
- import type { WorktreeSetupSnapshot } from "@t3tools/contracts";
--import { deriveTimelineMinimapItems } from "./timelineMinimapItems";
 +import { deriveTimelineMinimapItems, type TimelineMinimapItem } from "./timelineMinimapItems";
++
+ import type { AssistantCitation } from "@t3tools/contracts/assistantCitations";
  import {
-   type AssistantCitation,
    type EnvironmentId,
-@@ -406,8 +406,12 @@ interface MessagesTimelineProps {
+@@ -406,8 +408,12 @@ interface MessagesTimelineProps {
    activeFindMatch?: ThreadFindMatch | null;
    findNavigationId?: number;
    turnNavigationRef?: Ref<TimelineTurnNavigation>;
@@ -139,7 +139,7 @@ index 3d9e7188..55c9939f 100644
  export interface TimelineTurnNavigation {
    /** Jumps like the minimap arrows; false when there is no turn that way. */
    step(direction: "previous" | "next"): boolean;
-@@ -474,6 +478,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
+@@ -474,6 +480,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
    activeFindMatch = null,
    findNavigationId = 0,
    turnNavigationRef,
@@ -147,7 +147,7 @@ index 3d9e7188..55c9939f 100644
    latestRun,
    announcedRun = null,
    detailBehindShell = false,
-@@ -1093,6 +1098,61 @@ const ConversationTimeline = memo(function ConversationTimeline({
+@@ -1093,6 +1100,61 @@ const ConversationTimeline = memo(function ConversationTimeline({
      size: true,
    };
  
@@ -209,7 +209,7 @@ index 3d9e7188..55c9939f 100644
    const refreshMinimap = useStableCallback(() => {
      const state = listRef.current?.getState?.();
      if (restoringThreadPosition || state?.data !== rows) return;
-@@ -2022,14 +2082,8 @@ const ConversationTimeline = memo(function ConversationTimeline({
+@@ -2022,14 +2084,8 @@ const ConversationTimeline = memo(function ConversationTimeline({
                  hasPersistentGutter={minimapHasPersistentGutter}
                  hitStrip={minimapHitStrip}
                  stripMap={minimapStripMap}
@@ -227,7 +227,7 @@ index 3d9e7188..55c9939f 100644
              ) : null}
            </TooltipScrollDismissArea>
 diff --git a/apps/web/src/components/chat/TimelineMinimap.tsx b/apps/web/src/components/chat/TimelineMinimap.tsx
-index 7376a606..e58434dd 100644
+index 7376a60..e58434d 100644
 --- a/apps/web/src/components/chat/TimelineMinimap.tsx
 +++ b/apps/web/src/components/chat/TimelineMinimap.tsx
 @@ -53,6 +53,7 @@ export function TimelineMinimap({
@@ -294,7 +294,7 @@ index 7376a606..e58434dd 100644
    return (
      <Tooltip>
 diff --git a/apps/web/src/components/chat/useTimelineFollow.ts b/apps/web/src/components/chat/useTimelineFollow.ts
-index cd08194d..8b2e6b19 100644
+index a7936e6..8023412 100644
 --- a/apps/web/src/components/chat/useTimelineFollow.ts
 +++ b/apps/web/src/components/chat/useTimelineFollow.ts
 @@ -514,7 +514,7 @@ export function useTimelineFollow(input: TimelineFollowInput) {

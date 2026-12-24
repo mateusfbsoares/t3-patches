@@ -1,8 +1,8 @@
 diff --git a/apps/web/src/components/ChatView.tsx b/apps/web/src/components/ChatView.tsx
-index 9bcfc06254..1703621aba 100644
+index 3bb91d7..c638b1d 100644
 --- a/apps/web/src/components/ChatView.tsx
 +++ b/apps/web/src/components/ChatView.tsx
-@@ -4434,6 +4434,7 @@ export default function ChatView(props: ChatViewProps) {
+@@ -4495,6 +4495,7 @@ export default function ChatView(props: ChatViewProps) {
                            activeProjectTitle={activeProject?.title ?? null}
                          />
                          <DraftHeroUsage
@@ -11,7 +11,7 @@ index 9bcfc06254..1703621aba 100644
                            providerStatuses={providerStatuses as ServerProvider[]}
                            settings={settings}
 diff --git a/apps/web/src/components/chat/ComposerControlsBar.tsx b/apps/web/src/components/chat/ComposerControlsBar.tsx
-index a155da887a..12c4827c23 100644
+index 4eb5246..87c87ab 100644
 --- a/apps/web/src/components/chat/ComposerControlsBar.tsx
 +++ b/apps/web/src/components/chat/ComposerControlsBar.tsx
 @@ -6,6 +6,8 @@ import { useGT, useMessages } from "gt-react";
@@ -23,7 +23,7 @@ index a155da887a..12c4827c23 100644
  import {
    ComposerFooterModeControls,
    ComposerModelPicker,
-@@ -151,6 +153,7 @@ export function ComposerControlsBar(props: {
+@@ -148,6 +150,7 @@ export function ComposerControlsBar(props: {
    const gt = useGT();
    const m = useMessages();
    const applyThreadModelPick = useApplyThreadModelPick();
@@ -31,7 +31,7 @@ index a155da887a..12c4827c23 100644
    const applyRouteThreadModelPick = useStableCallback(() => applyThreadModelPick(routeThreadRef));
    const traitsInput = resolveComposerTraitsInput({
      provider: selectedProvider,
-@@ -210,7 +213,7 @@ export function ComposerControlsBar(props: {
+@@ -207,7 +210,7 @@ export function ComposerControlsBar(props: {
            ? (activeThreadModelSelection?.model ?? selectedModelForPickerWithCustomFallback)
            : selectedModelForPickerWithCustomFallback
        }
@@ -40,7 +40,7 @@ index a155da887a..12c4827c23 100644
        lockedContinuationGroupKey={lockedContinuationGroupKey}
        instanceEntries={providerInstanceEntries}
        keybindings={keybindings}
-@@ -268,6 +271,14 @@ export function ComposerControlsBar(props: {
+@@ -265,6 +268,14 @@ export function ComposerControlsBar(props: {
      </ComposerControl>
    ) : (
      <>
@@ -56,12 +56,12 @@ index a155da887a..12c4827c23 100644
  
        <>
 diff --git a/apps/web/src/components/chat/DraftHeroUsage.tsx b/apps/web/src/components/chat/DraftHeroUsage.tsx
-index caf92131c2..d4bbb7acbe 100644
+index e82cd11..9664c3f 100644
 --- a/apps/web/src/components/chat/DraftHeroUsage.tsx
 +++ b/apps/web/src/components/chat/DraftHeroUsage.tsx
 @@ -1,4 +1,4 @@
--import type { EnvironmentId } from "@t3tools/contracts";
-+import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
+-import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
++import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
  
  import { getComposerReasoningLabel } from "./composerProviderState";
  import { NewChatUsage } from "./RunUsageLine";
@@ -87,11 +87,13 @@ index caf92131c2..d4bbb7acbe 100644
          driver={selectedProvider}
 diff --git a/apps/web/src/components/chat/ProviderLockButton.tsx b/apps/web/src/components/chat/ProviderLockButton.tsx
 new file mode 100644
-index 0000000000..905e551d5d
+index 0000000..ffff7ec
 --- /dev/null
 +++ b/apps/web/src/components/chat/ProviderLockButton.tsx
-@@ -0,0 +1,48 @@
-+import { PROVIDER_DISPLAY_NAMES, type ProviderDriverKind, type ThreadId } from "@t3tools/contracts";
+@@ -0,0 +1,50 @@
++import type { ThreadId } from "@t3tools/contracts/baseSchemas";
++import { PROVIDER_DISPLAY_NAMES } from "@t3tools/contracts/model";
++import type { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 +import { useGT } from "gt-react";
 +import { LockIcon, LockOpenIcon } from "lucide-react";
 +import type { ComponentProps } from "react";
@@ -140,10 +142,10 @@ index 0000000000..905e551d5d
 +  );
 +}
 diff --git a/apps/web/src/components/chat/RunUsageGrid.tsx b/apps/web/src/components/chat/RunUsageGrid.tsx
-index 1b194fc420..d91439cdb0 100644
+index 0abb942..ecb166b 100644
 --- a/apps/web/src/components/chat/RunUsageGrid.tsx
 +++ b/apps/web/src/components/chat/RunUsageGrid.tsx
-@@ -4,6 +4,8 @@ import {
+@@ -5,6 +5,8 @@ import {
    ArrowDownIcon,
    ArrowUpIcon,
    ChevronRightIcon,
@@ -152,7 +154,7 @@ index 1b194fc420..d91439cdb0 100644
    TicketIcon,
    type LucideIcon,
  } from "lucide-react";
-@@ -16,8 +18,10 @@ import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
+@@ -17,8 +19,10 @@ import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
  export interface RunUsageGridRow {
    readonly driver: string;
    readonly name: string;
@@ -164,7 +166,7 @@ index 1b194fc420..d91439cdb0 100644
    /** The reasoning level a new chat will use. */
    readonly effort?: string | null | undefined;
    readonly session?: LimitCell | undefined;
-@@ -49,77 +53,101 @@ function rowColor(driver: string): string {
+@@ -50,77 +54,101 @@ function rowColor(driver: string): string {
    );
  }
  
@@ -309,7 +311,7 @@ index 1b194fc420..d91439cdb0 100644
            </span>
          );
        })}
-@@ -127,6 +155,83 @@ export function RunUsageGrid({
+@@ -128,6 +156,83 @@ export function RunUsageGrid({
    );
  }
  
@@ -394,16 +396,15 @@ index 1b194fc420..d91439cdb0 100644
  function Limit({ change, left, resetsIn, stale }: LimitCell) {
    const gt = useGT();
 diff --git a/apps/web/src/components/chat/RunUsageLine.tsx b/apps/web/src/components/chat/RunUsageLine.tsx
-index 96c07d3e55..e4dab9982e 100644
+index 106e1da..b334d70 100644
 --- a/apps/web/src/components/chat/RunUsageLine.tsx
 +++ b/apps/web/src/components/chat/RunUsageLine.tsx
-@@ -4,18 +4,25 @@ import type {
-   ProviderInstanceId,
-   RunId,
-   ScopedThreadRef,
-+  ServerProvider,
-+  ThreadId,
- } from "@t3tools/contracts";
+@@ -1,17 +1,23 @@
+-import type { EnvironmentId, RunId } from "@t3tools/contracts/baseSchemas";
++import type { EnvironmentId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+ import type { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
++import type { ServerProvider } from "@t3tools/contracts/server";
  import { useAtomValue } from "@effect/atom-react";
  import { formatDuration } from "@t3tools/shared/usageLimitsCopy";
  import { useGT, useMessages } from "gt-react";
@@ -425,7 +426,7 @@ index 96c07d3e55..e4dab9982e 100644
  import { usableResets, useKnownResets, type KnownResets } from "./resetCredits";
  import {
    formatRunChange,
-@@ -30,8 +37,10 @@ import {
+@@ -26,8 +32,10 @@ import {
    splitLimitChanges,
    type ProviderRow,
  } from "./runUsage.logic";
@@ -436,7 +437,7 @@ index 96c07d3e55..e4dab9982e 100644
  import { TimelineRowCtx } from "./timelineRowContext";
  
  /**
-@@ -44,37 +53,13 @@ export function RunUsageLine({ runId }: { readonly runId: RunId | null }) {
+@@ -40,37 +48,13 @@ export function RunUsageLine({ runId }: { readonly runId: RunId | null }) {
    return <RunUsage threadRef={threadRef} runId={runId} />;
  }
  
@@ -475,7 +476,7 @@ index 96c07d3e55..e4dab9982e 100644
    const cell = (row: ProviderRow, kind: "session" | "weekly", change: string | null) => {
      const value = row[kind];
      const resetsAt = row[`${kind}ResetsAt`];
-@@ -95,17 +80,35 @@ function usePlanText(now: number) {
+@@ -91,17 +75,35 @@ function usePlanText(now: number) {
        }
      );
    };
@@ -512,7 +513,7 @@ index 96c07d3e55..e4dab9982e 100644
    readonly environmentId: EnvironmentId;
    readonly instanceId: ProviderInstanceId;
    readonly driver: ProviderDriverKind;
-@@ -114,6 +117,7 @@ export function NewChatUsage({
+@@ -110,6 +112,7 @@ export function NewChatUsage({
  }) {
    const gt = useGT();
    const providers = useAtomValue(serverEnvironment.providersValueAtom(environmentId));
@@ -520,7 +521,7 @@ index 96c07d3e55..e4dab9982e 100644
    const knownResets = useKnownResets(environmentId);
    const now = Date.parse(`${useNowMinute()}:00Z`);
    const text = usePlanText(now);
-@@ -129,12 +133,14 @@ export function NewChatUsage({
+@@ -125,12 +128,14 @@ export function NewChatUsage({
    const resets = usableResets(knownResets, now);
    return (
      <UsageRows
@@ -536,7 +537,7 @@ index 96c07d3e55..e4dab9982e 100644
          effort: row.own ? effort : null,
          session: text.cell(row, "session", null),
          weekly: text.cell(row, "weekly", null),
-@@ -145,27 +151,190 @@ export function NewChatUsage({
+@@ -141,27 +146,190 @@ export function NewChatUsage({
  }
  
  function UsageRows({
@@ -741,7 +742,7 @@ index 96c07d3e55..e4dab9982e 100644
    );
  }
  
-@@ -179,7 +348,10 @@ function RunUsage({
+@@ -175,7 +343,10 @@ function RunUsage({
    const gt = useGT();
    const locale = useFormattingLocale();
    const thread = useQuietThreadProjection(threadRef);
@@ -752,7 +753,7 @@ index 96c07d3e55..e4dab9982e 100644
    const stored = useRunLimits();
    const knownResets = useKnownResets(threadRef.environmentId);
    const now = Date.parse(`${useNowMinute()}:00Z`);
-@@ -201,22 +373,36 @@ function RunUsage({
+@@ -197,22 +368,36 @@ function RunUsage({
        ({ completedAt, status }) => completedAt !== null && status !== "rolled_back",
      )?.id === runId;
    const resets = newest ? usableResets(knownResets, now) : [];
@@ -792,7 +793,7 @@ index 96c07d3e55..e4dab9982e 100644
      notable: limit.change !== null && limit.change >= NOTABLE_CHANGE,
      change:
        limit.change === null
-@@ -231,56 +417,22 @@ function RunUsage({
+@@ -227,56 +412,22 @@ function RunUsage({
              locale,
            ),
    }));
@@ -853,7 +854,7 @@ index 96c07d3e55..e4dab9982e 100644
            ? { input: atLeast + short(tokens.input), output: atLeast + short(tokens.output) }
            : undefined,
        resets: text.resetFigure(resets, row.driver),
-@@ -290,5 +442,16 @@ function RunUsage({
+@@ -286,5 +437,16 @@ function RunUsage({
    // An older response that used little of the plan has nothing to show.
    if (!gridRows.some(({ session, weekly, tokens }) => session || weekly || tokens)) return null;
  
@@ -873,11 +874,12 @@ index 96c07d3e55..e4dab9982e 100644
  }
 diff --git a/apps/web/src/components/chat/providerLocks.ts b/apps/web/src/components/chat/providerLocks.ts
 new file mode 100644
-index 0000000000..606904d405
+index 0000000..bdffa4d
 --- /dev/null
 +++ b/apps/web/src/components/chat/providerLocks.ts
-@@ -0,0 +1,55 @@
-+import type { ProviderDriverKind, ThreadId } from "@t3tools/contracts";
+@@ -0,0 +1,56 @@
++import type { ThreadId } from "@t3tools/contracts/baseSchemas";
++import type { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 +import { useSyncExternalStore } from "react";
 +
 +const STORAGE_KEY = "t3code:provider-locks:v1";
@@ -933,7 +935,7 @@ index 0000000000..606904d405
 +  );
 +}
 diff --git a/apps/web/src/components/chat/restingComposerControlsMeasurement.ts b/apps/web/src/components/chat/restingComposerControlsMeasurement.ts
-index 474df488a6..6de7be1461 100644
+index 474df48..6de7be1 100644
 --- a/apps/web/src/components/chat/restingComposerControlsMeasurement.ts
 +++ b/apps/web/src/components/chat/restingComposerControlsMeasurement.ts
 @@ -83,6 +83,8 @@ export function measureRestingComposerControls(
@@ -958,10 +960,10 @@ index 474df488a6..6de7be1461 100644
      blockWidths: widths.map((width) => width.natural),
      iconOnlyBlockWidths: widths.map((width) => width.iconOnly),
 diff --git a/apps/web/src/components/chat/runUsage.logic.ts b/apps/web/src/components/chat/runUsage.logic.ts
-index bd85d7e819..fe7a45202f 100644
+index b32c053..7ade35c 100644
 --- a/apps/web/src/components/chat/runUsage.logic.ts
 +++ b/apps/web/src/components/chat/runUsage.logic.ts
-@@ -171,10 +171,12 @@ export function liveProviderRows(
+@@ -168,10 +168,12 @@ export function liveProviderRows(
      readonly name: string;
      readonly instanceId: string;
      readonly model: string;
@@ -976,7 +978,7 @@ index bd85d7e819..fe7a45202f 100644
    const row = (
      { driver, name }: { readonly driver: string; readonly name: string },
      provider: (typeof providers)[number] | undefined,
-@@ -188,7 +190,7 @@ export function liveProviderRows(
+@@ -185,7 +187,7 @@ export function liveProviderRows(
      own: isOwn,
    });
    const listed = COMBINED_PROVIDERS.flatMap((entry): ReadonlyArray<ProviderRow> => {
@@ -985,7 +987,7 @@ index bd85d7e819..fe7a45202f 100644
      const provider = providers.find(
        ({ driver, enabled, usageLimits }) =>
          driver === entry.driver && enabled && usageLimits?.windows.length,
-@@ -196,7 +198,7 @@ export function liveProviderRows(
+@@ -193,7 +195,7 @@ export function liveProviderRows(
      const other = row(entry, provider, entry.driver === "antigravity" ? "gemini-" : "", false);
      return other.session === undefined && other.weekly === undefined ? [] : [other];
    });
@@ -996,12 +998,14 @@ index bd85d7e819..fe7a45202f 100644
  }
 diff --git a/apps/web/src/components/chat/switchProvider.logic.test.ts b/apps/web/src/components/chat/switchProvider.logic.test.ts
 new file mode 100644
-index 0000000000..cd11f56acb
+index 0000000..1693ab7
 --- /dev/null
 +++ b/apps/web/src/components/chat/switchProvider.logic.test.ts
-@@ -0,0 +1,51 @@
+@@ -0,0 +1,53 @@
 +import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-+import { type ModelSelection, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
++import { ThreadId } from "@t3tools/contracts/baseSchemas";
++import type { ModelSelection } from "@t3tools/contracts/modelSelection";
++import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 +import { describe, expect, it } from "vite-plus/test";
 +
 +import { activeThreads, sameSelection } from "./switchProvider.logic";
@@ -1053,18 +1057,16 @@ index 0000000000..cd11f56acb
 +});
 diff --git a/apps/web/src/components/chat/switchProvider.logic.ts b/apps/web/src/components/chat/switchProvider.logic.ts
 new file mode 100644
-index 0000000000..7b045b6adb
+index 0000000..7645bf1
 --- /dev/null
 +++ b/apps/web/src/components/chat/switchProvider.logic.ts
-@@ -0,0 +1,55 @@
+@@ -0,0 +1,53 @@
 +import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 +import { effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
-+import type {
-+  ModelSelection,
-+  ProviderDriverKind,
-+  ServerProvider,
-+  ThreadId,
-+} from "@t3tools/contracts";
++import type { ThreadId } from "@t3tools/contracts/baseSchemas";
++import type { ModelSelection } from "@t3tools/contracts/modelSelection";
++import type { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
++import type { ServerProvider } from "@t3tools/contracts/server";
 +
 +type SwitchableThread = Pick<
 +  EnvironmentThreadShell,
@@ -1114,21 +1116,17 @@ index 0000000000..7b045b6adb
 +}
 diff --git a/apps/web/src/components/chat/useSwitchProvider.ts b/apps/web/src/components/chat/useSwitchProvider.ts
 new file mode 100644
-index 0000000000..448b08bd97
+index 0000000..be68f4f
 --- /dev/null
 +++ b/apps/web/src/components/chat/useSwitchProvider.ts
-@@ -0,0 +1,341 @@
+@@ -0,0 +1,337 @@
 +import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 +import { isReasoningSelect } from "@t3tools/client-runtime/model-traits";
-+import {
-+  PROVIDER_DISPLAY_NAMES,
-+  type EnvironmentId,
-+  type ModelSelection,
-+  type ProviderDriverKind,
-+  type ProviderOptionSelection,
-+  type ServerProvider,
-+  type ThreadId,
-+} from "@t3tools/contracts";
++import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
++import { PROVIDER_DISPLAY_NAMES, type ProviderOptionSelection } from "@t3tools/contracts/model";
++import type { ModelSelection } from "@t3tools/contracts/modelSelection";
++import type { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
++import type { ServerProvider } from "@t3tools/contracts/server";
 +import {
 +  createModelSelection,
 +  getProviderOptionCurrentLabel,
@@ -1460,7 +1458,7 @@ index 0000000000..448b08bd97
 +  };
 +}
 diff --git a/apps/web/src/components/sidebar/SidebarThreadHeader.tsx b/apps/web/src/components/sidebar/SidebarThreadHeader.tsx
-index 995e41f1c7..e78b6a2788 100644
+index 995e41f..e78b6a2 100644
 --- a/apps/web/src/components/sidebar/SidebarThreadHeader.tsx
 +++ b/apps/web/src/components/sidebar/SidebarThreadHeader.tsx
 @@ -10,6 +10,7 @@ import {

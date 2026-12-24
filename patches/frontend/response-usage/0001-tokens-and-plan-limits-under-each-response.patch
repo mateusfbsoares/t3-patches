@@ -1,8 +1,8 @@
 diff --git a/apps/web/src/components/ChatView.tsx b/apps/web/src/components/ChatView.tsx
-index 467f28b4..902f56f1 100644
+index 7d07856..3bb91d7 100644
 --- a/apps/web/src/components/ChatView.tsx
 +++ b/apps/web/src/components/ChatView.tsx
-@@ -367,6 +367,7 @@ import {
+@@ -379,6 +379,7 @@ import {
    type ComposerPromptHistory,
  } from "./chat/composerPromptHistory";
  import { DraftHeroHeadline } from "./chat/DraftHeroHeadline";
@@ -10,7 +10,7 @@ index 467f28b4..902f56f1 100644
  import { ExpandedImageDialogHost, openExpandedImagePreview } from "./chat/ExpandedImageDialog";
  import { pendingDraftWork } from "./chat/pendingDraftWork";
  import {
-@@ -4453,6 +4454,25 @@ export default function ChatView(props: ChatViewProps) {
+@@ -4493,6 +4494,25 @@ export default function ChatView(props: ChatViewProps) {
                            activeProjectRef={activeProjectRef}
                            activeProjectTitle={activeProject?.title ?? null}
                          />
@@ -38,12 +38,13 @@ index 467f28b4..902f56f1 100644
                    ) : null}
 diff --git a/apps/web/src/components/RunUsageCoordinator.tsx b/apps/web/src/components/RunUsageCoordinator.tsx
 new file mode 100644
-index 00000000..1de36dcf
+index 0000000..615bd5c
 --- /dev/null
 +++ b/apps/web/src/components/RunUsageCoordinator.tsx
-@@ -0,0 +1,144 @@
+@@ -0,0 +1,145 @@
 +import { executeAtomQuery, runAtomCommand } from "@t3tools/client-runtime/state/runtime";
-+import { UsageDay, type EnvironmentId } from "@t3tools/contracts";
++import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
++import { UsageDay } from "@t3tools/contracts/usage";
 +import { useEffect, useEffectEvent, useState } from "react";
 +
 +import { appAtomRegistry } from "../rpc/atomRegistry";
@@ -188,11 +189,11 @@ index 00000000..1de36dcf
 +}
 diff --git a/apps/web/src/components/chat/DraftHeroUsage.tsx b/apps/web/src/components/chat/DraftHeroUsage.tsx
 new file mode 100644
-index 00000000..caf92131
+index 0000000..e82cd11
 --- /dev/null
 +++ b/apps/web/src/components/chat/DraftHeroUsage.tsx
 @@ -0,0 +1,43 @@
-+import type { EnvironmentId } from "@t3tools/contracts";
++import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 +
 +import { getComposerReasoningLabel } from "./composerProviderState";
 +import { NewChatUsage } from "./RunUsageLine";
@@ -237,11 +238,12 @@ index 00000000..caf92131
 +}
 diff --git a/apps/web/src/components/chat/RunUsageGrid.tsx b/apps/web/src/components/chat/RunUsageGrid.tsx
 new file mode 100644
-index 00000000..1b194fc4
+index 0000000..0abb942
 --- /dev/null
 +++ b/apps/web/src/components/chat/RunUsageGrid.tsx
-@@ -0,0 +1,167 @@
-+import { PROVIDER_DISPLAY_NAMES, ProviderDriverKind } from "@t3tools/contracts";
+@@ -0,0 +1,168 @@
++import { PROVIDER_DISPLAY_NAMES } from "@t3tools/contracts/model";
++import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 +import { useGT } from "gt-react";
 +import {
 +  ArrowDownIcon,
@@ -410,17 +412,13 @@ index 00000000..1b194fc4
 +}
 diff --git a/apps/web/src/components/chat/RunUsageLine.tsx b/apps/web/src/components/chat/RunUsageLine.tsx
 new file mode 100644
-index 00000000..96c07d3e
+index 0000000..106e1da
 --- /dev/null
 +++ b/apps/web/src/components/chat/RunUsageLine.tsx
-@@ -0,0 +1,294 @@
-+import type {
-+  EnvironmentId,
-+  ProviderDriverKind,
-+  ProviderInstanceId,
-+  RunId,
-+  ScopedThreadRef,
-+} from "@t3tools/contracts";
+@@ -0,0 +1,290 @@
++import type { EnvironmentId, RunId } from "@t3tools/contracts/baseSchemas";
++import type { ScopedThreadRef } from "@t3tools/contracts/environment";
++import type { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 +import { useAtomValue } from "@effect/atom-react";
 +import { formatDuration } from "@t3tools/shared/usageLimitsCopy";
 +import { useGT, useMessages } from "gt-react";
@@ -709,10 +707,10 @@ index 00000000..96c07d3e
 +  return <UsageRows rows={gridRows} ownLabel={gt`Used for this response`} details={details} />;
 +}
 diff --git a/apps/web/src/components/chat/TimelineAssistantRows.tsx b/apps/web/src/components/chat/TimelineAssistantRows.tsx
-index 16b27a21..4694c11d 100644
+index 2d6360d..52386d0 100644
 --- a/apps/web/src/components/chat/TimelineAssistantRows.tsx
 +++ b/apps/web/src/components/chat/TimelineAssistantRows.tsx
-@@ -24,6 +24,7 @@ import { ProposedPlanCard } from "./ProposedPlanCard";
+@@ -25,6 +25,7 @@ import { ThreadFindTimelineContext } from "./ThreadFindProvider";
  import { HtmlRenderFrame } from "./HtmlRenderFrame";
  import { McpAppFrame } from "./McpAppFrame";
  import { readResponseSubagents, useAssistantMessageText } from "../../state/entities";
@@ -720,7 +718,7 @@ index 16b27a21..4694c11d 100644
  import { MessageCopyButton } from "./MessageCopyButton";
  import { AssistantCitationSource } from "./AssistantCitationSource";
  import { resolveAssistantMessageCopyState } from "./MessagesTimeline.logic";
-@@ -126,6 +127,7 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
+@@ -127,6 +128,7 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
              copyStreaming={row.assistantCopyStreaming}
            />
          ) : null}
@@ -728,7 +726,7 @@ index 16b27a21..4694c11d 100644
        </div>
      </>
    );
-@@ -252,6 +254,7 @@ export function AssistantMetaTimelineRow({
+@@ -253,6 +255,7 @@ export function AssistantMetaTimelineRow({
          copyStreaming={row.assistantCopyStreaming}
          alwaysVisible
        />
@@ -737,11 +735,11 @@ index 16b27a21..4694c11d 100644
    );
  }
 diff --git a/apps/web/src/components/chat/composerProviderState.tsx b/apps/web/src/components/chat/composerProviderState.tsx
-index 805fd612..c10c5b95 100644
+index fb57dd3..0576522 100644
 --- a/apps/web/src/components/chat/composerProviderState.tsx
 +++ b/apps/web/src/components/chat/composerProviderState.tsx
-@@ -10,12 +10,14 @@ import {
- } from "@t3tools/contracts";
+@@ -6,12 +6,14 @@ import type { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/
+ import type { ServerProviderModel } from "@t3tools/contracts/server";
  import {
    buildExplicitProviderOptionSelectionsFromDescriptors,
 +  getProviderOptionCurrentLabel,
@@ -755,7 +753,7 @@ index 805fd612..c10c5b95 100644
  
  import type { DraftId } from "../../composerDraftStore";
  import { getProviderModelCapabilities, keepsUnavailableModelOptions } from "../../providerModels";
-@@ -135,6 +137,26 @@ export function getComposerProviderState(input: ComposerProviderStateInput): Com
+@@ -131,6 +133,26 @@ export function getComposerProviderState(input: ComposerProviderStateInput): Com
    };
  }
  
@@ -784,11 +782,12 @@ index 805fd612..c10c5b95 100644
    input: {
 diff --git a/apps/web/src/components/chat/composerReasoningLabel.test.ts b/apps/web/src/components/chat/composerReasoningLabel.test.ts
 new file mode 100644
-index 00000000..f3b4ed68
+index 0000000..7554abd
 --- /dev/null
 +++ b/apps/web/src/components/chat/composerReasoningLabel.test.ts
-@@ -0,0 +1,32 @@
-+import { ProviderDriverKind, type ServerProviderModel } from "@t3tools/contracts";
+@@ -0,0 +1,33 @@
++import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
++import type { ServerProviderModel } from "@t3tools/contracts/server";
 +import { expect, it } from "vite-plus/test";
 +
 +import { getComposerReasoningLabel } from "./composerProviderState";
@@ -822,12 +821,12 @@ index 00000000..f3b4ed68
 +});
 diff --git a/apps/web/src/components/chat/resetCredits.test.ts b/apps/web/src/components/chat/resetCredits.test.ts
 new file mode 100644
-index 00000000..7ee71670
+index 0000000..6ab4d0b
 --- /dev/null
 +++ b/apps/web/src/components/chat/resetCredits.test.ts
 @@ -0,0 +1,48 @@
 +import { describe, expect, it } from "vite-plus/test";
-+import type { ServerProvider } from "@t3tools/contracts";
++import type { ServerProvider } from "@t3tools/contracts/server";
 +
 +import { rememberResets, usableResets } from "./resetCredits";
 +
@@ -876,12 +875,13 @@ index 00000000..7ee71670
 +});
 diff --git a/apps/web/src/components/chat/resetCredits.ts b/apps/web/src/components/chat/resetCredits.ts
 new file mode 100644
-index 00000000..b732b3ef
+index 0000000..d4fc68a
 --- /dev/null
 +++ b/apps/web/src/components/chat/resetCredits.ts
-@@ -0,0 +1,100 @@
+@@ -0,0 +1,101 @@
 +import { useSyncExternalStore } from "react";
-+import type { EnvironmentId, ServerProvider } from "@t3tools/contracts";
++import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
++import type { ServerProvider } from "@t3tools/contracts/server";
 +
 +import { COMBINED_PROVIDERS } from "./runUsage.logic";
 +
@@ -982,12 +982,13 @@ index 00000000..b732b3ef
 +}
 diff --git a/apps/web/src/components/chat/runUsage.logic.test.ts b/apps/web/src/components/chat/runUsage.logic.test.ts
 new file mode 100644
-index 00000000..99ca86d7
+index 0000000..f79a154
 --- /dev/null
 +++ b/apps/web/src/components/chat/runUsage.logic.test.ts
-@@ -0,0 +1,269 @@
+@@ -0,0 +1,270 @@
 +import { describe, expect, it } from "vite-plus/test";
-+import { RunAttemptId, RunId, type ServerProvider } from "@t3tools/contracts";
++import { RunAttemptId, RunId } from "@t3tools/contracts/baseSchemas";
++import type { ServerProvider } from "@t3tools/contracts/server";
 +
 +import {
 +  formatRunChange,
@@ -1257,17 +1258,14 @@ index 00000000..99ca86d7
 +});
 diff --git a/apps/web/src/components/chat/runUsage.logic.ts b/apps/web/src/components/chat/runUsage.logic.ts
 new file mode 100644
-index 00000000..bd85d7e8
+index 0000000..b32c053
 --- /dev/null
 +++ b/apps/web/src/components/chat/runUsage.logic.ts
-@@ -0,0 +1,422 @@
-+import type {
-+  OrchestrationV2ProviderTurn,
-+  OrchestrationV2RunAttempt,
-+  RunId,
-+  ServerProvider,
-+  UsageBucket,
-+} from "@t3tools/contracts";
+@@ -0,0 +1,419 @@
++import type { RunId } from "@t3tools/contracts/baseSchemas";
++import type { OrchestrationV2ProviderTurn, OrchestrationV2RunAttempt } from "@t3tools/contracts/orchestrationV2";
++import type { ServerProvider } from "@t3tools/contracts/server";
++import type { UsageBucket } from "@t3tools/contracts/usage";
 +import { planUsageWindows, windowLimitsModel } from "@t3tools/shared/usageLimits";
 +
 +/** One plan window as the provider reported it, trimmed to what a finished run needs. */
@@ -1685,12 +1683,12 @@ index 00000000..bd85d7e8
 +}
 diff --git a/apps/web/src/components/chat/runUsageStore.ts b/apps/web/src/components/chat/runUsageStore.ts
 new file mode 100644
-index 00000000..bf3f0198
+index 0000000..a046016
 --- /dev/null
 +++ b/apps/web/src/components/chat/runUsageStore.ts
 @@ -0,0 +1,73 @@
 +import { useSyncExternalStore } from "react";
-+import type { RunId } from "@t3tools/contracts";
++import type { RunId } from "@t3tools/contracts/baseSchemas";
 +import type { RunLimitReadings } from "./runUsage.logic";
 +
 +const STORAGE_KEY = "t3code:run-limit-readings:v1";
@@ -1764,14 +1762,15 @@ index 00000000..bf3f0198
 +}
 diff --git a/apps/web/src/components/chat/runUsageTracker.test.ts b/apps/web/src/components/chat/runUsageTracker.test.ts
 new file mode 100644
-index 00000000..0c5c4d56
+index 0000000..72ea4ac
 --- /dev/null
 +++ b/apps/web/src/components/chat/runUsageTracker.test.ts
-@@ -0,0 +1,162 @@
+@@ -0,0 +1,163 @@
 +import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 +import * as DateTime from "effect/DateTime";
 +import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
-+import { ProviderDriverKind, RunId } from "@t3tools/contracts";
++import { RunId } from "@t3tools/contracts/baseSchemas";
++import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 +
 +import { runLimitChanges, splitLimitChanges } from "./runUsage.logic";
 +import { readRunLimits } from "./runUsageStore";
@@ -1932,19 +1931,15 @@ index 00000000..0c5c4d56
 +});
 diff --git a/apps/web/src/components/chat/runUsageTracker.ts b/apps/web/src/components/chat/runUsageTracker.ts
 new file mode 100644
-index 00000000..83fdca49
+index 0000000..608b2aa
 --- /dev/null
 +++ b/apps/web/src/components/chat/runUsageTracker.ts
-@@ -0,0 +1,218 @@
+@@ -0,0 +1,214 @@
 +import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
-+import {
-+  ORCHESTRATION_V2_HANDOFF_BLOCKING_RUN_STATUSES,
-+  type EnvironmentId,
-+  type ProviderInstanceId,
-+  type RunId,
-+  type ThreadId,
-+  type ServerProvider,
-+} from "@t3tools/contracts";
++import type { EnvironmentId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
++import { ORCHESTRATION_V2_HANDOFF_BLOCKING_RUN_STATUSES } from "@t3tools/contracts/orchestrationV2";
++import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
++import type { ServerProvider } from "@t3tools/contracts/server";
 +
 +import {
 +  limitsReadGapMs,
@@ -2155,10 +2150,10 @@ index 00000000..83fdca49
 +  };
 +}
 diff --git a/apps/web/src/routes/__root.tsx b/apps/web/src/routes/__root.tsx
-index d449b388..8e389488 100644
+index fc9a6a4..9da3cb9 100644
 --- a/apps/web/src/routes/__root.tsx
 +++ b/apps/web/src/routes/__root.tsx
-@@ -36,6 +36,7 @@ import { SshPasswordPromptDialog } from "../components/desktop/SshPasswordPrompt
+@@ -37,6 +37,7 @@ import { SshPasswordPromptDialog } from "../components/desktop/SshPasswordPrompt
  import { SnapShotCoordinator } from "../components/desktop/SnapShotCoordinator";
  import { DesktopAppActivationCoordinator } from "../components/desktop/DesktopAppActivationCoordinator";
  import { DesktopWebLinkCoordinator } from "../components/desktop/DesktopWebLinkCoordinator";
@@ -2166,7 +2161,7 @@ index d449b388..8e389488 100644
  import { RunningThreadKeepAlive } from "../components/desktop/RunningThreadKeepAlive";
  import { ReopenClosedViewShortcut } from "../components/ReopenClosedViewShortcut";
  import { isShellLessPage } from "../components/sidebar/mainAppLocation";
-@@ -206,6 +207,7 @@ function RootRouteBranch() {
+@@ -209,6 +210,7 @@ function RootRouteBranch() {
          <DesktopWebLinkCoordinator />
        ) : null}
        {isElectron ? <RunningThreadKeepAlive /> : null}

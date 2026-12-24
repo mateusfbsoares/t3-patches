@@ -1,8 +1,8 @@
 diff --git a/apps/server/src/keybindings.test.ts b/apps/server/src/keybindings.test.ts
-index 2b7e190fda..258994227c 100644
+index e0291d8..c15b483 100644
 --- a/apps/server/src/keybindings.test.ts
 +++ b/apps/server/src/keybindings.test.ts
-@@ -268,10 +268,18 @@ it.layer(NodeServices.layer)("keybindings", (it) => {
+@@ -271,10 +271,18 @@ it.layer(NodeServices.layer)("keybindings", (it) => {
        yield* keybindings.syncDefaultKeybindingsOnStartup;
        const persisted = yield* readKeybindingsConfig(keybindingsConfigPath);
        assert.deepEqual(
@@ -25,7 +25,7 @@ index 2b7e190fda..258994227c 100644
        );
        assert.deepEqual(
 diff --git a/apps/web/src/components/ChatView.tsx b/apps/web/src/components/ChatView.tsx
-index efa637318e..ccd3dd175f 100644
+index e55681e..7d07856 100644
 --- a/apps/web/src/components/ChatView.tsx
 +++ b/apps/web/src/components/ChatView.tsx
 @@ -12,7 +12,7 @@ import {
@@ -37,7 +37,7 @@ index efa637318e..ccd3dd175f 100644
  import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
  import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
  import { queuedRunEditBlockedReason } from "@t3tools/client-runtime/queued-run-edit";
-@@ -3367,6 +3367,15 @@ export default function ChatView(props: ChatViewProps) {
+@@ -3400,6 +3400,15 @@ export default function ChatView(props: ChatViewProps) {
          if (!activeRightPanelSurface) return false;
          if (!event.repeat) closeActiveRightPanelSurfaceStable();
        },
@@ -55,11 +55,11 @@ index efa637318e..ccd3dd175f 100644
        },
 diff --git a/apps/web/src/components/chat/panelFocusShortcuts.browser.test.tsx b/apps/web/src/components/chat/panelFocusShortcuts.browser.test.tsx
 new file mode 100644
-index 0000000000..9ae7fabc82
+index 0000000..afaede0
 --- /dev/null
 +++ b/apps/web/src/components/chat/panelFocusShortcuts.browser.test.tsx
 @@ -0,0 +1,155 @@
-+import { ThreadId } from "@t3tools/contracts";
++import { ThreadId } from "@t3tools/contracts/baseSchemas";
 +import {
 +  compileResolvedKeybindingsConfig,
 +  mergeWithDefaultKeybindings,
@@ -215,7 +215,7 @@ index 0000000000..9ae7fabc82
 +  expect(ran).toEqual(["nextTab", "previousTab"]);
 +});
 diff --git a/apps/web/src/components/chat/useChatShortcuts.ts b/apps/web/src/components/chat/useChatShortcuts.ts
-index 09bb3b3e8c..281d614ee2 100644
+index 524cfac..ac54b2c 100644
 --- a/apps/web/src/components/chat/useChatShortcuts.ts
 +++ b/apps/web/src/components/chat/useChatShortcuts.ts
 @@ -40,6 +40,10 @@ export type ChatShortcutCommands = Partial<Record<KeybindingCommand, ChatShortcu
@@ -230,10 +230,10 @@ index 09bb3b3e8c..281d614ee2 100644
    "rightPanel.close",
    "rightPanel.toggleMaximized",
 diff --git a/apps/web/src/components/chat/useRightPanelActions.ts b/apps/web/src/components/chat/useRightPanelActions.ts
-index 7bb0524c32..c539387a6d 100644
+index 7f0bce5..581fb6e 100644
 --- a/apps/web/src/components/chat/useRightPanelActions.ts
 +++ b/apps/web/src/components/chat/useRightPanelActions.ts
-@@ -350,11 +350,59 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
+@@ -357,11 +357,59 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
      [embedded, togglePreviewPanelStable, view],
    );
  
@@ -294,7 +294,7 @@ index 7bb0524c32..c539387a6d 100644
      "diff.toggle": () => onToggleDiff(),
    } satisfies ChatShortcutCommands;
 diff --git a/apps/web/src/components/settings/KeybindingsSettings.logic.ts b/apps/web/src/components/settings/KeybindingsSettings.logic.ts
-index 937d91b14d..3cdae2c487 100644
+index 54efe73..864c8dc 100644
 --- a/apps/web/src/components/settings/KeybindingsSettings.logic.ts
 +++ b/apps/web/src/components/settings/KeybindingsSettings.logic.ts
 @@ -565,6 +565,7 @@ export function buildKeybindingCommandOptions(
@@ -316,7 +316,7 @@ index 937d91b14d..3cdae2c487 100644
    "diff.toggle": msg("Diff: Toggle"),
    "preview.toggle": msg("Preview: Toggle"),
 diff --git a/apps/web/src/keybindings.ts b/apps/web/src/keybindings.ts
-index 869c08e87f..d0945079c4 100644
+index 7c9e8a5..d9ded94 100644
 --- a/apps/web/src/keybindings.ts
 +++ b/apps/web/src/keybindings.ts
 @@ -26,6 +26,8 @@ import {
@@ -349,7 +349,7 @@ index 869c08e87f..d0945079c4 100644
    };
 diff --git a/apps/web/src/lib/rightPanelFocus.ts b/apps/web/src/lib/rightPanelFocus.ts
 new file mode 100644
-index 0000000000..0e694b92e7
+index 0000000..0e694b9
 --- /dev/null
 +++ b/apps/web/src/lib/rightPanelFocus.ts
 @@ -0,0 +1,10 @@
@@ -365,7 +365,7 @@ index 0000000000..0e694b92e7
 +}
 diff --git a/apps/web/src/lib/threadSidebarOpen.ts b/apps/web/src/lib/threadSidebarOpen.ts
 new file mode 100644
-index 0000000000..800fec0b1f
+index 0000000..800fec0
 --- /dev/null
 +++ b/apps/web/src/lib/threadSidebarOpen.ts
 @@ -0,0 +1,15 @@
@@ -385,7 +385,7 @@ index 0000000000..800fec0b1f
 +  return sidebar.getAttribute("data-state") === "expanded";
 +}
 diff --git a/packages/contracts/src/keybindings.ts b/packages/contracts/src/keybindings.ts
-index 1b5636653f..5fa2844950 100644
+index 1b56366..5fa2844 100644
 --- a/packages/contracts/src/keybindings.ts
 +++ b/packages/contracts/src/keybindings.ts
 @@ -64,6 +64,7 @@ const MODEL_PICKER_KEYBINDING_COMMANDS = [
@@ -407,7 +407,7 @@ index 1b5636653f..5fa2844950 100644
    "pullRequest.copyNumber",
    "diff.toggle",
 diff --git a/packages/shared/src/keybindings.ts b/packages/shared/src/keybindings.ts
-index 093c9ea23a..7abfdf21e9 100644
+index 00b5ebb..a6fd3d2 100644
 --- a/packages/shared/src/keybindings.ts
 +++ b/packages/shared/src/keybindings.ts
 @@ -163,8 +163,24 @@ export const DEFAULT_KEYBINDINGS: ReadonlyArray<KeybindingRule> = [

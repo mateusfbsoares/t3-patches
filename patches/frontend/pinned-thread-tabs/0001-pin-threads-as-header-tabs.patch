@@ -1,5 +1,5 @@
 diff --git a/apps/web/src/components/Sidebar.browser.test.tsx b/apps/web/src/components/Sidebar.browser.test.tsx
-index a71e333c..db3f81cb 100644
+index 135c59a..7cf8fe2 100644
 --- a/apps/web/src/components/Sidebar.browser.test.tsx
 +++ b/apps/web/src/components/Sidebar.browser.test.tsx
 @@ -1,3 +1,4 @@
@@ -7,7 +7,7 @@ index a71e333c..db3f81cb 100644
  import appCss from "../index.css?inline";
  import {
    createMemoryHistory,
-@@ -95,7 +96,7 @@ vi.mock("../commandPaletteBus", () => ({
+@@ -90,7 +91,7 @@ vi.mock("../commandPaletteBus", () => ({
    isCommandPaletteOpen: () => false,
  }));
  vi.mock("./sidebar/SidebarChrome", () => ({
@@ -16,7 +16,7 @@ index a71e333c..db3f81cb 100644
    SidebarChromeFooter: () => null,
  }));
  
-@@ -722,6 +723,7 @@ describe("sidebar render isolation", () => {
+@@ -717,6 +718,7 @@ describe("sidebar render isolation", () => {
          <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
        </SidebarProvider>,
      );
@@ -25,7 +25,7 @@ index a71e333c..db3f81cb 100644
      const search = screen.getByRole("combobox", { name: "Search threads" });
      await userEvent.fill(search, "Threa");
 diff --git a/apps/web/src/components/Sidebar.search.browser.test.tsx b/apps/web/src/components/Sidebar.search.browser.test.tsx
-index 3bf7155a..c7730ff6 100644
+index 3bf7155..c7730ff 100644
 --- a/apps/web/src/components/Sidebar.search.browser.test.tsx
 +++ b/apps/web/src/components/Sidebar.search.browser.test.tsx
 @@ -48,6 +48,8 @@ async function openSearchApp(history: ReadonlyArray<string> = []) {
@@ -56,10 +56,10 @@ index 3bf7155a..c7730ff6 100644
    await expect.element(search).toHaveFocus();
    await expect.element(search).toHaveValue("");
 diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
-index 56d1f1f8..c866097b 100644
+index a07e9de..1ce527b 100644
 --- a/apps/web/src/components/Sidebar.tsx
 +++ b/apps/web/src/components/Sidebar.tsx
-@@ -207,6 +207,7 @@ import {
+@@ -204,6 +204,7 @@ import {
    threadActionRequiresOperate,
  } from "./threadActionMenu.logic";
  import { closeThreadPopout, isThreadPoppedOut, threadPopoutsSupported } from "../threadPopoutStore";
@@ -67,7 +67,7 @@ index 56d1f1f8..c866097b 100644
  import { popOutThread } from "../threadPopoutActions";
  import {
    applySidebarThreadDrop,
-@@ -278,7 +279,7 @@ import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrom
+@@ -275,7 +276,7 @@ import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrom
  import { isSidebarUtilityPage } from "./sidebar/mainAppLocation";
  import { onNavigationBlocked } from "../lib/navigationBlockers";
  import { restoreFocusOnThreadReenter } from "../lib/terminalFocus";
@@ -76,7 +76,7 @@ index 56d1f1f8..c866097b 100644
  import { SidebarProjectScopeMenu } from "./sidebar/SidebarProjectScopeMenu";
  import {
    composerDraftHasUserContent,
-@@ -1149,6 +1150,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -1146,6 +1147,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
    const clearSearchHistoryRef = useRef<HTMLButtonElement>(null);
    const projectScopeTriggerRef = useRef<HTMLButtonElement>(null);
    const [searchFocused, setSearchFocused] = useState(false);
@@ -85,7 +85,7 @@ index 56d1f1f8..c866097b 100644
    const [threadSearchQuery, setThreadSearchQuery] = useState("");
    const recentSearches = useSearchQueryHistoryStore((state) => state.queries);
    const [searchHighlight] = useState(createSearchHighlight);
-@@ -3425,6 +3428,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -3422,6 +3425,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                    : {}),
                  branch: thread.branch ?? null,
                  isPinned,
@@ -93,7 +93,7 @@ index 56d1f1f8..c866097b 100644
                  isSettled,
                  isSnoozed,
                  canSnoozeNow: canSnooze(thread, { now: new Date().toISOString() }),
-@@ -3508,6 +3512,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -3505,6 +3509,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
            case "unpin":
              attemptUnpin(threadRef);
              return;
@@ -106,7 +106,7 @@ index 56d1f1f8..c866097b 100644
            case "turn-into-project": {
              const result = await turnThreadIntoProject(threadRef);
              if (result._tag === "Success") {
-@@ -3770,7 +3780,42 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -3767,7 +3777,42 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
    const newThreadInProjectShortcutLabel = shortcutLabelForCommand(keybindings, "chat.newLocal");
    return (
      <SidebarFolderDrop>
@@ -150,7 +150,7 @@ index 56d1f1f8..c866097b 100644
        <SidebarContent
          ref={sidebarContentRef}
          className={cn(
-@@ -3795,35 +3840,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -3792,35 +3837,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                  return;
                }
                setSearchFocused(false);
@@ -190,14 +190,14 @@ index 56d1f1f8..c866097b 100644
                onSearchQueryChange={changeThreadSearch}
 diff --git a/apps/web/src/components/sidebar/PinnedThreadTabs.browser.test.tsx b/apps/web/src/components/sidebar/PinnedThreadTabs.browser.test.tsx
 new file mode 100644
-index 00000000..0d88fb3c
+index 0000000..ddc9831
 --- /dev/null
 +++ b/apps/web/src/components/sidebar/PinnedThreadTabs.browser.test.tsx
 @@ -0,0 +1,64 @@
 +import "~/index.css";
 +
 +import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-+import { EnvironmentId, ThreadId } from "@t3tools/contracts";
++import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 +import { expect, it, vi } from "vite-plus/test";
 +import { page } from "vite-plus/test/browser";
 +
@@ -260,11 +260,11 @@ index 00000000..0d88fb3c
 +});
 diff --git a/apps/web/src/components/sidebar/PinnedThreadTabs.tsx b/apps/web/src/components/sidebar/PinnedThreadTabs.tsx
 new file mode 100644
-index 00000000..31d5792c
+index 0000000..ffc6539
 --- /dev/null
 +++ b/apps/web/src/components/sidebar/PinnedThreadTabs.tsx
 @@ -0,0 +1,251 @@
-+import type { ScopedThreadRef } from "@t3tools/contracts";
++import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 +import { useParams, useRouter } from "@tanstack/react-router";
 +import { useGT } from "gt-react";
 +import { PinIcon, XIcon } from "lucide-react";
@@ -516,7 +516,7 @@ index 00000000..31d5792c
 +  );
 +}
 diff --git a/apps/web/src/components/sidebar/SidebarChrome.tsx b/apps/web/src/components/sidebar/SidebarChrome.tsx
-index a98b2330..553e27a4 100644
+index 504f586..bb7a4d2 100644
 --- a/apps/web/src/components/sidebar/SidebarChrome.tsx
 +++ b/apps/web/src/components/sidebar/SidebarChrome.tsx
 @@ -3,6 +3,7 @@ import type { ReactNode } from "react";
@@ -610,7 +610,7 @@ index a98b2330..553e27a4 100644
    );
  });
 diff --git a/apps/web/src/components/sidebar/SidebarThreadHeader.tsx b/apps/web/src/components/sidebar/SidebarThreadHeader.tsx
-index 71e24284..995e41f1 100644
+index 71e2428..995e41f 100644
 --- a/apps/web/src/components/sidebar/SidebarThreadHeader.tsx
 +++ b/apps/web/src/components/sidebar/SidebarThreadHeader.tsx
 @@ -20,7 +20,7 @@ import {
@@ -805,10 +805,10 @@ index 71e24284..995e41f1 100644
        aria-label={gt`Search threads`}
        role="combobox"
 diff --git a/apps/web/src/components/threadActionMenu.logic.ts b/apps/web/src/components/threadActionMenu.logic.ts
-index 67aee61e..56f7a4b5 100644
+index 3a8301a..75aa232 100644
 --- a/apps/web/src/components/threadActionMenu.logic.ts
 +++ b/apps/web/src/components/threadActionMenu.logic.ts
-@@ -12,6 +12,8 @@ export type ThreadActionMenuId =
+@@ -14,6 +14,8 @@ export type ThreadActionMenuId =
    | "project-settings"
    | "pin"
    | "unpin"
@@ -817,7 +817,7 @@ index 67aee61e..56f7a4b5 100644
    | "settle"
    | "unsettle"
    | "auto-settle"
-@@ -116,6 +118,7 @@ export interface ThreadActionMenuState {
+@@ -118,6 +120,7 @@ export interface ThreadActionMenuState {
    readonly groups?: ReadonlyArray<ThreadGroup>;
    readonly branch: string | null;
    readonly isPinned: boolean;
@@ -825,7 +825,7 @@ index 67aee61e..56f7a4b5 100644
    readonly isSettled: boolean;
    readonly autoSettleEnabled: boolean;
    readonly isSnoozed: boolean;
-@@ -167,6 +170,8 @@ export function threadActionRequiresOperate(action: ThreadActionMenuId): boolean
+@@ -169,6 +172,8 @@ export function threadActionRequiresOperate(action: ThreadActionMenuId): boolean
      "organize",
      "hand-off",
      "popout",
@@ -834,7 +834,7 @@ index 67aee61e..56f7a4b5 100644
      "new-thread-on-branch",
      "project-settings",
      "mark-unread",
-@@ -384,6 +389,19 @@ export function buildSidebarThreadMenuItems(
+@@ -386,6 +391,19 @@ export function buildSidebarThreadMenuItems(
              : { id: "pin" as const, label: resolve(msg({ context: "verb, pin the thread" })`Pin`) },
          ]
        : []),
@@ -854,7 +854,7 @@ index 67aee61e..56f7a4b5 100644
      ...(state.supports.snooze
        ? [
            state.isSnoozed
-@@ -576,6 +594,13 @@ export function buildThreadActionMenuItems(
+@@ -578,6 +596,13 @@ export function buildThreadActionMenuItems(
              : { id: "pin" as const, label: resolve(msg("Pin thread")), icon: "pin" },
          ]
        : []),
@@ -869,10 +869,10 @@ index 67aee61e..56f7a4b5 100644
        ? [
            state.isSettled
 diff --git a/apps/web/src/hooks/useThreadActionMenu.ts b/apps/web/src/hooks/useThreadActionMenu.ts
-index 96743021..a0193af4 100644
+index ceb0a18..de125d3 100644
 --- a/apps/web/src/hooks/useThreadActionMenu.ts
 +++ b/apps/web/src/hooks/useThreadActionMenu.ts
-@@ -38,6 +38,7 @@ import { stackedThreadToast, toastManager } from "../components/ui/toast";
+@@ -36,6 +36,7 @@ import { stackedThreadToast, toastManager } from "../components/ui/toast";
  import { copyThreadReference } from "../lib/copyThreadReference";
  import { popOutThread } from "../threadPopoutActions";
  import { closeThreadPopout, isThreadPoppedOut, threadPopoutsSupported } from "../threadPopoutStore";
@@ -880,7 +880,7 @@ index 96743021..a0193af4 100644
  import { buildThreadRouteParams } from "../threadRoutes";
  import { threadChipCopyTarget } from "@t3tools/client-runtime/thread-reference";
  import { threadCanStartHandoff } from "@t3tools/client-runtime/state/peerLinks";
-@@ -161,6 +162,7 @@ export function useThreadActionMenu(input: {
+@@ -159,6 +160,7 @@ export function useThreadActionMenu(input: {
          ...(groups ? { grouped: !!thread.group, groups } : {}),
          branch: thread.branch ?? null,
          isPinned: thread.pinnedAt != null,
@@ -888,7 +888,7 @@ index 96743021..a0193af4 100644
          isSettled: supports.settlement && thread.settledOverride === "settled",
          autoSettleEnabled: thread.autoSettleDisabledAt == null,
          isSnoozed: supports.snooze && effectiveSnoozed(thread, { now: now.toISOString() }),
-@@ -307,6 +309,12 @@ export function useThreadActionMenu(input: {
+@@ -305,6 +307,12 @@ export function useThreadActionMenu(input: {
            );
            return;
          }
@@ -903,12 +903,12 @@ index 96743021..a0193af4 100644
            await reportFailure(m(msg("Failed to update auto-settle")), () =>
 diff --git a/apps/web/src/pinnedThreadTabsStore.test.ts b/apps/web/src/pinnedThreadTabsStore.test.ts
 new file mode 100644
-index 00000000..e70e71ee
+index 0000000..73deb57
 --- /dev/null
 +++ b/apps/web/src/pinnedThreadTabsStore.test.ts
 @@ -0,0 +1,67 @@
 +import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-+import { EnvironmentId, ThreadId } from "@t3tools/contracts";
++import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 +import { beforeEach, describe, expect, it } from "vite-plus/test";
 +
 +import {
@@ -976,12 +976,13 @@ index 00000000..e70e71ee
 +});
 diff --git a/apps/web/src/pinnedThreadTabsStore.ts b/apps/web/src/pinnedThreadTabsStore.ts
 new file mode 100644
-index 00000000..22b80207
+index 0000000..e813303
 --- /dev/null
 +++ b/apps/web/src/pinnedThreadTabsStore.ts
-@@ -0,0 +1,97 @@
+@@ -0,0 +1,98 @@
 +import { scopedThreadKey } from "@t3tools/client-runtime/environment";
-+import { EnvironmentId, ThreadId, type ScopedThreadRef } from "@t3tools/contracts";
++import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
++import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 +import { create } from "zustand";
 +
 +const STORAGE_KEY = "t3code:pinned-thread-tabs:v1";

@@ -1,9 +1,9 @@
 diff --git a/apps/web/src/components/Sidebar.shortcuts.browser.test.tsx b/apps/web/src/components/Sidebar.shortcuts.browser.test.tsx
-index c313b04104..70d2a62677 100644
+index c313b04..7e26de1 100644
 --- a/apps/web/src/components/Sidebar.shortcuts.browser.test.tsx
 +++ b/apps/web/src/components/Sidebar.shortcuts.browser.test.tsx
 @@ -1,12 +1,17 @@
-+import { WS_METHODS } from "@t3tools/contracts";
++import { WS_METHODS } from "@t3tools/contracts/rpc";
  import type * as Context from "effect/Context";
 +import * as Effect from "effect/Effect";
  import { expect, it, vi } from "vite-plus/test";
@@ -63,23 +63,20 @@ index c313b04104..70d2a62677 100644
 +  expect(dispatchedCommands().map((command) => command.type)).not.toContain("thread.unsettle");
 +});
 diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
-index 221188505c..1c64669f9f 100644
+index 1ce527b..36ff405 100644
 --- a/apps/web/src/components/Sidebar.tsx
 +++ b/apps/web/src/components/Sidebar.tsx
-@@ -2,7 +2,11 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
- import { type M, msg, T, useGT, useMessages, plural, part } from "gt-react";
- import { useSearchQueryHistoryStore } from "../searchQueryHistoryStore";
- import { attachSidebarTree } from "../lib/sidebarTree";
--import { type EnvironmentId, type ScopedProjectRef } from "@t3tools/contracts";
-+import {
-+  type EnvironmentId,
-+  isListedThreadLineage,
-+  type ScopedProjectRef,
-+} from "@t3tools/contracts";
+@@ -6,7 +6,8 @@ import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+ import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+ import type { ScopedProjectRef, ScopedThreadRef } from "@t3tools/contracts/environment";
+ import type { ContextMenuSource } from "@t3tools/contracts/ipc";
+-import type { ThreadGroup } from "@t3tools/contracts/orchestrationV2";
++import { isListedThreadLineage, type ThreadGroup } from "@t3tools/contracts/orchestrationV2";
++
  import {
    dropThreadContext,
    endThreadContextDrag,
-@@ -146,6 +150,7 @@ import {
+@@ -143,6 +144,7 @@ import {
    useThreadActions,
  } from "../hooks/useThreadActions";
  import { useHandleNewThread } from "../hooks/useHandleNewThread";
@@ -87,7 +84,7 @@ index 221188505c..1c64669f9f 100644
  import { useProjectPin } from "../hooks/useProjectGroupUpdate";
  import { useSidebarProjectGroups } from "../hooks/useSidebarProjectGroups";
  import { isCommandPaletteOpen, openCommandPalette } from "../commandPaletteBus";
-@@ -1951,6 +1956,41 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -1950,6 +1952,41 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
      };
    };
  
@@ -129,7 +126,7 @@ index 221188505c..1c64669f9f 100644
    const attemptSettle = (
      threadRef: ScopedThreadRef,
      opts: { coSettlingKeys?: ReadonlySet<string> } = {},
-@@ -1993,8 +2033,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -1992,8 +2029,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
      })();
    };
    const attemptSettleStable = useStableCallback(attemptSettle);
@@ -144,10 +141,10 @@ index 221188505c..1c64669f9f 100644
    const planNextThreadStable = useStableCallback(
      (threadRef: ScopedThreadRef) =>
 diff --git a/apps/web/src/components/chat/useThreadLifecycle.tsx b/apps/web/src/components/chat/useThreadLifecycle.tsx
-index 9971d023a9..53b7e3af73 100644
+index e321336..1387d55 100644
 --- a/apps/web/src/components/chat/useThreadLifecycle.tsx
 +++ b/apps/web/src/components/chat/useThreadLifecycle.tsx
-@@ -777,13 +777,9 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
+@@ -783,13 +783,9 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
        if (eventDocument(event).querySelector(TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR) !== null)
          return false;
        if (!threadTriagePermitted(environmentId)) return false;
@@ -164,10 +161,10 @@ index 9971d023a9..53b7e3af73 100644
          toastThreadActionFailure(messages(msg("Failed to settle thread"))),
        );
 diff --git a/apps/web/src/components/threadActionMenu.logic.ts b/apps/web/src/components/threadActionMenu.logic.ts
-index 56f7a4b56e..695cad61e5 100644
+index 75aa232..7a6b4b3 100644
 --- a/apps/web/src/components/threadActionMenu.logic.ts
 +++ b/apps/web/src/components/threadActionMenu.logic.ts
-@@ -260,7 +260,6 @@ export function buildGroupMenuItems(
+@@ -262,7 +262,6 @@ export function buildGroupMenuItems(
  export const THREAD_ACTION_SHORTCUTS: Partial<Record<ThreadActionMenuId, KeybindingCommand>> = {
    popout: "thread.popout",
    settle: "thread.settle",
@@ -176,7 +173,7 @@ index 56f7a4b56e..695cad61e5 100644
    unpin: "thread.pin",
    "regenerate-title": "thread.regenerateTitle",
 diff --git a/apps/web/src/settleAndAdvance.ts b/apps/web/src/settleAndAdvance.ts
-index f529771fbd..72c0bb7895 100644
+index c7d7285..400e0df 100644
 --- a/apps/web/src/settleAndAdvance.ts
 +++ b/apps/web/src/settleAndAdvance.ts
 @@ -11,7 +11,7 @@ export function registerSettleAndAdvance(handler: SettleAndAdvance): () => void
@@ -189,10 +186,10 @@ index f529771fbd..72c0bb7895 100644
    if (!registeredSettleAndAdvance) return false;
    registeredSettleAndAdvance(threadRef);
 diff --git a/apps/web/test/fakeEnvironment.ts b/apps/web/test/fakeEnvironment.ts
-index ac5112c65f..3cc2c21969 100644
+index e0433e5..b0e1400 100644
 --- a/apps/web/test/fakeEnvironment.ts
 +++ b/apps/web/test/fakeEnvironment.ts
-@@ -239,6 +239,7 @@ export interface FakeThread {
+@@ -243,6 +243,7 @@ export interface FakeThread {
    readonly providerSubagentOf?: ThreadId;
    /** Makes this an older settled thread the shell leaves out; only its family read returns it. */
    readonly olderSettled?: true;
@@ -200,7 +197,7 @@ index ac5112c65f..3cc2c21969 100644
    /** Makes this a thread whose snooze has ended, which the sidebar marks Woke until it is visited. */
    readonly woke?: true;
    /** Makes this a thread deleted on the server: the shell leaves it out and its detail says so. */
-@@ -328,8 +329,8 @@ function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
+@@ -332,8 +333,8 @@ function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
      createdAt: AT,
      updatedAt: AT,
      archivedAt: null,

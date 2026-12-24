@@ -1,8 +1,8 @@
 diff --git a/apps/web/src/components/ComposerPromptEditorTiptap.tsx b/apps/web/src/components/ComposerPromptEditorTiptap.tsx
-index a773b894..340f7ab3 100644
+index e2cb644..8e568ba 100644
 --- a/apps/web/src/components/ComposerPromptEditorTiptap.tsx
 +++ b/apps/web/src/components/ComposerPromptEditorTiptap.tsx
-@@ -257,6 +257,8 @@ export interface ComposerPromptEditorProps {
+@@ -260,6 +260,8 @@ export interface ComposerPromptEditorProps {
    ) => void;
    onVisibleSelectionChange?: () => void;
    onCommandKeyDown?: (key: string, event: KeyboardEvent, isTaskItem?: boolean) => boolean;
@@ -11,7 +11,7 @@ index a773b894..340f7ab3 100644
    onPageScrollKeyDown?: (key: TimelineScrollKey, repeat: boolean) => boolean;
    onPageScrollKeyUp?: (key: string) => void;
    onPageScrollRelease?: () => void;
-@@ -1387,6 +1389,7 @@ function ComposerPromptEditorTiptapInner(
+@@ -1388,6 +1390,7 @@ function ComposerPromptEditorTiptapInner(
      onChange,
      onVisibleSelectionChange,
      onCommandKeyDown,
@@ -19,7 +19,7 @@ index a773b894..340f7ab3 100644
      onPageScrollKeyDown,
      onPageScrollKeyUp,
      onPageScrollRelease,
-@@ -1409,6 +1412,7 @@ function ComposerPromptEditorTiptapInner(
+@@ -1410,6 +1413,7 @@ function ComposerPromptEditorTiptapInner(
      onChange,
      onVisibleSelectionChange,
      onCommandKeyDown,
@@ -27,7 +27,7 @@ index a773b894..340f7ab3 100644
      onPageScrollKeyDown,
      onPageScrollRelease,
      isPathQueryActive,
-@@ -1958,6 +1962,21 @@ function ComposerPromptEditorTiptapInner(
+@@ -1961,6 +1965,21 @@ function ComposerPromptEditorTiptapInner(
                view.dispatch(tr),
              );
            }
@@ -49,7 +49,7 @@ index a773b894..340f7ab3 100644
            if (
              event.key === "Enter" &&
              richText &&
-@@ -1984,14 +2003,6 @@ function ComposerPromptEditorTiptapInner(
+@@ -1987,14 +2006,6 @@ function ComposerPromptEditorTiptapInner(
            }
            const handler = readCallbacks().onCommandKeyDown;
            if (event.key === "Enter") {
@@ -65,18 +65,18 @@ index a773b894..340f7ab3 100644
              const isTaskItem = richText && (instance?.isActive("taskItem") ?? false);
              const isListItem = richText && (instance?.isActive("listItem") ?? false);
 diff --git a/apps/web/src/components/chat/ChatComposer.tsx b/apps/web/src/components/chat/ChatComposer.tsx
-index 4e2aab80..dfb3b8cc 100644
+index a41dfee..cf6a285 100644
 --- a/apps/web/src/components/chat/ChatComposer.tsx
 +++ b/apps/web/src/components/chat/ChatComposer.tsx
-@@ -123,6 +123,7 @@ import {
-   composerSubmissionIntentForKey,
+@@ -137,6 +137,7 @@ import {
+   sendAndNextChordMeanings,
    composerStateAtPromptEnd,
    detectComposerTrigger,
 +  enterFinishesDictation,
    expandCollapsedComposerCursor,
    formatAssistantCitationForComposer,
    isPathSuggestionCurrent,
-@@ -3118,9 +3119,33 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+@@ -3205,9 +3206,33 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
      submitComposerRef.current = (mode, intent, options) =>
        submitComposerStable(undefined, mode, intent, options);
    }, [submitComposerStable]);
@@ -110,15 +110,15 @@ index 4e2aab80..dfb3b8cc 100644
        const intent = composerSubmissionIntentForKey({
          event,
          keybindings,
-@@ -3144,6 +3169,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+@@ -3231,6 +3256,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
            activeTurnDefault: followUpBehavior,
          }),
-         intent,
+         intent === "next" && readSendAndNextChord(event).staysInThread ? "foreground" : intent,
 +        { fromShortcut: true },
        );
      },
    });
-@@ -3281,6 +3307,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+@@ -3380,6 +3406,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
        cancelHeldSend();
        return true;
      }
@@ -126,7 +126,7 @@ index 4e2aab80..dfb3b8cc 100644
      return composerCommandKeyHandler({
        keybindings,
        getShortcutContext,
-@@ -3878,6 +3905,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+@@ -3979,6 +4006,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
    };
  
    const onComposerCommandKeyStable = useStableCallback(onComposerCommandKey);
@@ -134,7 +134,7 @@ index 4e2aab80..dfb3b8cc 100644
    const isPathQueryActiveStable = useStableCallback(
      () => resolveActiveComposerTrigger().trigger?.kind === "path",
    );
-@@ -5316,6 +5344,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+@@ -5431,6 +5459,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                      className={cn(showMobilePendingAnswerActions && "max-sm:pb-12")}
                      onChange={onPromptChangeStable}
                      onCommandKeyDown={onComposerCommandKeyStable}
@@ -143,18 +143,18 @@ index 4e2aab80..dfb3b8cc 100644
                      onPageScrollKeyUp={onPageScrollKeyUp}
                      onPageScrollRelease={onPageScrollRelease}
 diff --git a/apps/web/src/composer-logic.test.ts b/apps/web/src/composer-logic.test.ts
-index 04f9399a..67053e91 100644
+index 1c36b3c..dd6377a 100644
 --- a/apps/web/src/composer-logic.test.ts
 +++ b/apps/web/src/composer-logic.test.ts
-@@ -13,6 +13,7 @@ import {
-   composerSubmissionIntentForKey,
+@@ -15,6 +15,7 @@ import {
+   sendAndNextChordMeanings,
    composerStateAtPromptEnd,
    detectComposerTrigger,
 +  enterFinishesDictation,
    expandCollapsedComposerCursor,
  } from "./composer-logic";
  import { carryDisplacedCustomAnswerIntoPrompt } from "./pendingUserInput";
-@@ -215,6 +216,79 @@ describe("composerSubmissionIntentForKey", () => {
+@@ -243,6 +244,79 @@ describe("composerSubmissionIntentForKey", () => {
    });
  });
  
@@ -235,19 +235,19 @@ index 04f9399a..67053e91 100644
    it.each(["\u3000"])("detects completion after Unicode space %j", (space) => {
      for (const [token, kind, query] of [
 diff --git a/apps/web/src/composer-logic.ts b/apps/web/src/composer-logic.ts
-index 6776e059..d31807c3 100644
+index d72eb88..9e2570b 100644
 --- a/apps/web/src/composer-logic.ts
 +++ b/apps/web/src/composer-logic.ts
-@@ -7,6 +7,7 @@ import type {
- } from "@t3tools/contracts";
+@@ -5,6 +5,7 @@ import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+ import type { ResolvedKeybindingsConfig } from "@t3tools/contracts/keybindings";
  import { composerRequiresModifier } from "@t3tools/client-runtime/composer-shortcut-context";
  import type { ComposerPathSearchTarget } from "@t3tools/client-runtime/state/threads";
 +import type { VoiceInputPhase } from "@t3tools/client-runtime/voice-input";
  import {
    serializeAssistantCitation,
    withAssistantCitationComment,
-@@ -50,6 +51,35 @@ export function formatAssistantCitationForComposer(citation: AssistantCitation,
-   return `${serializeAssistantCitation(withAssistantCitationComment(citation, comment))} `;
+@@ -70,6 +71,35 @@ export function sendAndNextChordMeanings(
+   };
  }
  
 +/**

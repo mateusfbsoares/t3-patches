@@ -1,16 +1,17 @@
 diff --git a/apps/web/src/components/chat/TimelineAssistantRows.tsx b/apps/web/src/components/chat/TimelineAssistantRows.tsx
+index 97826c4..2d6360d 100644
 --- a/apps/web/src/components/chat/TimelineAssistantRows.tsx
 +++ b/apps/web/src/components/chat/TimelineAssistantRows.tsx
-@@ -276,37 +276,7 @@
+@@ -276,37 +276,7 @@ function AssistantMessageMeta({
    const m = useMessages();
-
+ 
    return (
 -    <div
 -      className={cn(
 -        "flex items-center gap-2 text-xs tabular-nums transition-opacity duration-200",
 -        alwaysVisible
 -          ? "opacity-100"
--          : "opacity-0 pointer-coarse:opacity-100 focus-within:opacity-100 group-hover/assistant:opacity-100",
+-          : "opacity-0 pointer-coarse:opacity-100 focus-within:opacity-100 group-hover/assistant:opacity-100 has-[[aria-describedby]]:opacity-100",
 -        className,
 -      )}
 -    >
@@ -40,7 +41,7 @@ diff --git a/apps/web/src/components/chat/TimelineAssistantRows.tsx b/apps/web/s
        {!message.streaming && (
          <SharedTooltipTrigger
            render={<p className="text-muted-foreground text-xs tabular-nums" />}
-@@ -315,6 +285,38 @@
+@@ -315,6 +285,38 @@ function AssistantMessageMeta({
            {formatDayAwareTimestamp(message.updatedAt, ctx.timestampFormat, undefined, undefined, m)}
          </SharedTooltipTrigger>
        )}
@@ -55,7 +56,7 @@ diff --git a/apps/web/src/components/chat/TimelineAssistantRows.tsx b/apps/web/s
 +          <AssistantStatusBadge status={projectedItem.item.status} />
 +        </span>
 +      ) : null}
-+      <div className="flex items-center gap-2 opacity-0 empty:hidden transition-opacity duration-200 pointer-coarse:opacity-100 focus-within:opacity-100 group-hover/assistant:opacity-100">
++      <div className="flex items-center gap-2 opacity-0 empty:hidden transition-opacity duration-200 pointer-coarse:opacity-100 focus-within:opacity-100 group-hover/assistant:opacity-100 has-[[aria-describedby]]:opacity-100">
 +        <AssistantCopyButton
 +          message={message}
 +          showCopyButton={showCopyButton}
@@ -80,13 +81,14 @@ diff --git a/apps/web/src/components/chat/TimelineAssistantRows.tsx b/apps/web/s
    );
  }
 diff --git a/apps/web/src/components/chat/TimelineUserMessageRow.tsx b/apps/web/src/components/chat/TimelineUserMessageRow.tsx
+index a588420..bf83d5b 100644
 --- a/apps/web/src/components/chat/TimelineUserMessageRow.tsx
 +++ b/apps/web/src/components/chat/TimelineUserMessageRow.tsx
-@@ -536,23 +536,21 @@
+@@ -537,23 +537,21 @@ function AutomationMessageRow({
        </div>
        {note ? <div className="flex max-w-full justify-end pe-1">{note}</div> : null}
        {expanded ? (
--        <div className="flex w-full max-w-[80%] items-center justify-end pe-1 text-xs tabular-nums opacity-0 transition-opacity duration-200 pointer-coarse:opacity-100 focus-within:opacity-100 group-hover:opacity-100">
+-        <div className={cn("flex w-full max-w-[80%] justify-end pe-1", ACTIONS_REVEAL_CLASS_NAME)}>
 +        <div className="flex w-full max-w-[80%] items-center justify-end pe-1 text-xs tabular-nums">
            <div className="flex shrink-0 items-center gap-2">
              {scheduledTaskId ? (
@@ -112,7 +114,7 @@ diff --git a/apps/web/src/components/chat/TimelineUserMessageRow.tsx b/apps/web/
                {typeof revertTurnCount === "number" && (
                  <RevertUserMessageButton turnCount={revertTurnCount} messageId={row.message.id} />
                )}
-@@ -566,6 +564,11 @@
+@@ -567,6 +565,11 @@ function AutomationMessageRow({
                  />
                )}
              </div>
@@ -124,33 +126,33 @@ diff --git a/apps/web/src/components/chat/TimelineUserMessageRow.tsx b/apps/web/
            </div>
          </div>
        ) : null}
-@@ -1091,19 +1094,13 @@
+@@ -1094,19 +1097,13 @@ function UserTimelineRow({
          floatActions ? "flex-wrap" : "shrink-0",
        )}
      >
 -      <SharedTooltipTrigger
 -        render={<p className="text-muted-foreground text-xs tabular-nums" />}
 -        label={formatChatTimestampTooltip(row.message.createdAt, ctx.timestampFormat, m)}
-+      <div
-+        className={cn(
-+          "flex items-center gap-0.5",
-+          floatActions && "flex-wrap justify-end",
-+          ACTIONS_REVEAL_CLASS_NAME,
-+        )}
-       >
+-      >
 -        {formatDayAwareTimestamp(
 -          row.message.createdAt,
 -          ctx.timestampFormat,
 -          undefined,
 -          undefined,
 -          m,
--        )}
++      <div
++        className={cn(
++          "flex items-center gap-0.5",
++          floatActions && "flex-wrap justify-end",
++          ACTIONS_REVEAL_CLASS_NAME,
+         )}
 -      </SharedTooltipTrigger>
 -      <div className={cn("flex items-center gap-0.5", floatActions && "flex-wrap justify-end")}>
++      >
          {typeof revertTurnCount === "number" && (
            <RevertUserMessageButton turnCount={revertTurnCount} messageId={row.message.id} />
          )}
-@@ -1129,6 +1126,18 @@
+@@ -1132,6 +1129,18 @@ function UserTimelineRow({
            />
          )}
        </div>
@@ -169,7 +171,7 @@ diff --git a/apps/web/src/components/chat/TimelineUserMessageRow.tsx b/apps/web/
      </div>
    );
    const footerActions =
-@@ -1138,7 +1147,6 @@
+@@ -1141,7 +1150,6 @@ function UserTimelineRow({
            "flex justify-end",
            note ? "max-w-full shrink-0" : "w-full max-w-[80%] pe-1",
            floatActions && "@min-[37rem]:hidden",
@@ -177,7 +179,7 @@ diff --git a/apps/web/src/components/chat/TimelineUserMessageRow.tsx b/apps/web/
          )}
        >
          {messageActions}
-@@ -1373,10 +1381,7 @@
+@@ -1376,10 +1384,7 @@ function UserTimelineRow({
          ) : null}
          {floatActions ? (
            <div
@@ -189,12 +191,12 @@ diff --git a/apps/web/src/components/chat/TimelineUserMessageRow.tsx b/apps/web/
            >
              {messageActions}
            </div>
-@@ -1395,7 +1400,7 @@
- }
-
+@@ -1426,7 +1431,7 @@ function UserTimelineRow({
+ 
+ // An open tooltip sets aria-describedby on its trigger; hovering its portaled popup ends group-hover.
  const ACTIONS_REVEAL_CLASS_NAME =
--  "items-center text-xs tabular-nums opacity-0 transition-opacity duration-200 pointer-coarse:opacity-100 focus-within:opacity-100 group-hover:opacity-100";
-+  "opacity-0 transition-opacity duration-200 pointer-coarse:opacity-100 focus-within:opacity-100 group-hover:opacity-100";
-
+-  "items-center text-xs tabular-nums opacity-0 transition-opacity duration-200 pointer-coarse:opacity-100 focus-within:opacity-100 group-hover:opacity-100 has-[[aria-describedby]]:opacity-100";
++  "opacity-0 transition-opacity duration-200 pointer-coarse:opacity-100 focus-within:opacity-100 group-hover:opacity-100 has-[[aria-describedby]]:opacity-100";
+ 
  function UserMessageDeliveryMarker({ row }: { row: Extract<TimelineRow, { kind: "message" }> }) {
    const gt = useGT();

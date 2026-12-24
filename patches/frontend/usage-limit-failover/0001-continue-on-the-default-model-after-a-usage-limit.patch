@@ -1,12 +1,12 @@
 diff --git a/apps/web/src/components/LimitFailoverCoordinator.tsx b/apps/web/src/components/LimitFailoverCoordinator.tsx
 new file mode 100644
-index 0000000000..2d2d9848bc
+index 0000000..1b46c5c
 --- /dev/null
 +++ b/apps/web/src/components/LimitFailoverCoordinator.tsx
 @@ -0,0 +1,135 @@
 +import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 +import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-+import { PROVIDER_DISPLAY_NAMES } from "@t3tools/contracts";
++import { PROVIDER_DISPLAY_NAMES } from "@t3tools/contracts/model";
 +import { useGT } from "gt-react";
 +import { useEffect, useEffectEvent } from "react";
 +
@@ -141,17 +141,15 @@ index 0000000000..2d2d9848bc
 +}
 diff --git a/apps/web/src/components/chat/limitFailover.logic.test.ts b/apps/web/src/components/chat/limitFailover.logic.test.ts
 new file mode 100644
-index 0000000000..b54db1249b
+index 0000000..5ca913c
 --- /dev/null
 +++ b/apps/web/src/components/chat/limitFailover.logic.test.ts
-@@ -0,0 +1,91 @@
+@@ -0,0 +1,89 @@
 +import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-+import {
-+  ProviderInstanceId,
-+  RunId,
-+  type ServerProvider,
-+  type ServerSettings,
-+} from "@t3tools/contracts";
++import { RunId } from "@t3tools/contracts/baseSchemas";
++import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
++import type { ServerProvider } from "@t3tools/contracts/server";
++import type { ServerSettings } from "@t3tools/contracts/settings";
 +import { describe, expect, it } from "vite-plus/test";
 +
 +import { limitFailoverSelection, rememberHandled } from "./limitFailover.logic";
@@ -238,18 +236,14 @@ index 0000000000..b54db1249b
 +});
 diff --git a/apps/web/src/components/chat/limitFailover.logic.ts b/apps/web/src/components/chat/limitFailover.logic.ts
 new file mode 100644
-index 0000000000..7aa5781772
+index 0000000..cf1eccb
 --- /dev/null
 +++ b/apps/web/src/components/chat/limitFailover.logic.ts
-@@ -0,0 +1,64 @@
+@@ -0,0 +1,60 @@
 +import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-+import {
-+  isProviderAvailable,
-+  resolveProjectProviderInstanceEnabled,
-+  type ModelSelection,
-+  type ServerProvider,
-+  type ServerSettings,
-+} from "@t3tools/contracts";
++import type { ModelSelection } from "@t3tools/contracts/modelSelection";
++import { isProviderAvailable, type ServerProvider } from "@t3tools/contracts/server";
++import { resolveProjectProviderInstanceEnabled, type ServerSettings } from "@t3tools/contracts/settings";
 +import { exhaustedUsageWindow } from "@t3tools/shared/usageLimits";
 +
 +/** Usage-limit stops already continued elsewhere, newest last, so a reload never repeats one. */
@@ -307,7 +301,7 @@ index 0000000000..7aa5781772
 +  return [...handled.filter((id) => id !== runId), runId].slice(-HANDLED_LIMIT);
 +}
 diff --git a/apps/web/src/routes/__root.tsx b/apps/web/src/routes/__root.tsx
-index 0b85f70085..2c12d895b0 100644
+index 9da3cb9..38a3b10 100644
 --- a/apps/web/src/routes/__root.tsx
 +++ b/apps/web/src/routes/__root.tsx
 @@ -37,6 +37,7 @@ import { SshPasswordPromptDialog } from "../components/desktop/SshPasswordPrompt

@@ -1,8 +1,8 @@
 diff --git a/apps/web/src/components/ChatView.browser.test.tsx b/apps/web/src/components/ChatView.browser.test.tsx
-index 22cd04ba54..915ee8c29b 100644
+index 1f8feef..312c0a4 100644
 --- a/apps/web/src/components/ChatView.browser.test.tsx
 +++ b/apps/web/src/components/ChatView.browser.test.tsx
-@@ -188,6 +188,27 @@ it.each(["start", "peekFormattedContext"] as const)("patch gate survives %s fail
+@@ -195,6 +195,27 @@ it.each(["start", "peekFormattedContext"] as const)("patch gate survives %s fail
    expect(incident).not.toContain("private diagnostic sentinel");
  });
  
@@ -30,7 +30,7 @@ index 22cd04ba54..915ee8c29b 100644
  it("a new draft does not load its reserved thread before the server lists it", async () => {
    using _environment = installFakeEnvironment([]);
    using fetchSpy = vi.spyOn(globalThis, "fetch");
-@@ -1442,6 +1463,8 @@ it("sends a Codex follow-up on a cold Claude thread without compacting first", a
+@@ -1456,6 +1477,8 @@ it("sends a Codex follow-up on a cold Claude thread without compacting first", a
      acceptCommands: true,
      providers: [CLAUDE_PROVIDER, CODEX_PROVIDER],
    });
@@ -40,10 +40,10 @@ index 22cd04ba54..915ee8c29b 100644
    await expect.element(page.getByText(`Answer 2 for ${thread.id}.`)).toBeVisible();
    const compactAndSend = page.getByRole("button", { name: "Compact and send" });
 diff --git a/apps/web/src/components/chat/TimelineUserMessageRow.logic.ts b/apps/web/src/components/chat/TimelineUserMessageRow.logic.ts
-index c93ca131d0..bd7933705a 100644
+index 451b820..1db3b50 100644
 --- a/apps/web/src/components/chat/TimelineUserMessageRow.logic.ts
 +++ b/apps/web/src/components/chat/TimelineUserMessageRow.logic.ts
-@@ -3,11 +3,13 @@ import type { ComposerContextRecord, KnownComposerContextRecord } from "@t3tools
+@@ -6,11 +6,13 @@ import type {
  import { mSource, msg } from "gt-react";
  import type { MessageResolver } from "~/i18n/messages";
  import { asKnownContextRecord } from "~/lib/composerContextRecords";
@@ -58,10 +58,10 @@ index c93ca131d0..bd7933705a 100644
  }
  
 diff --git a/apps/web/src/components/chat/chatViewSend.ts b/apps/web/src/components/chat/chatViewSend.ts
-index a3cb2d6841..c81be625aa 100644
+index d7f35d2..0eee4d7 100644
 --- a/apps/web/src/components/chat/chatViewSend.ts
 +++ b/apps/web/src/components/chat/chatViewSend.ts
-@@ -59,6 +59,9 @@ import {
+@@ -55,6 +55,9 @@ import {
    terminalContextDraftFromRecord,
    terminalContextReference,
  } from "../../lib/composerContextRecords";
@@ -71,7 +71,7 @@ index a3cb2d6841..c81be625aa 100644
  import type { TerminalContextDraft } from "../../lib/terminalContext";
  import type { ReviewCommentContext } from "../../reviewCommentContext";
  import { formatInlineContextReference } from "@t3tools/client-runtime/composer-editor/inline-context-references";
-@@ -408,7 +411,10 @@ export function restoreComposerDraft(
+@@ -404,7 +407,10 @@ export function restoreComposerDraft(
    );
    store.setReplyTo(draftTarget, current?.replyTo ?? snapshot.replyTo);
    store.addImages(draftTarget, images);
@@ -83,7 +83,7 @@ index a3cb2d6841..c81be625aa 100644
    store.setTerminalContexts(
      draftTarget,
      withRestored(current?.terminalContexts, snapshot.terminalContexts, (context) => context.id),
-@@ -502,33 +508,42 @@ export function prepareTurnAttachments(input: {
+@@ -498,33 +504,42 @@ export function prepareTurnAttachments(input: {
    readonly draftTarget: ComposerThreadTarget;
  }) {
    const { environmentId, usesAttachmentUploads, draftTarget } = input;
@@ -155,18 +155,18 @@ index a3cb2d6841..c81be625aa 100644
 +  ).then((prepared) => prepared.filter((attachment) => attachment !== null));
  }
 diff --git a/apps/web/src/components/chat/useComposerSend.ts b/apps/web/src/components/chat/useComposerSend.ts
-index 10408bb627..d1a7111023 100644
+index 84722b6..97f631d 100644
 --- a/apps/web/src/components/chat/useComposerSend.ts
 +++ b/apps/web/src/components/chat/useComposerSend.ts
-@@ -39,6 +39,7 @@ import {
-   type ThreadId,
-   ProviderInteractionMode,
-   RuntimeMode,
-+  PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
- } from "@t3tools/contracts";
- import { wasBootstrapThreadDeleted, wasLaunchThreadIdTaken } from "@t3tools/client-runtime/errors";
- import {
-@@ -77,12 +78,16 @@ import {
+@@ -33,6 +33,7 @@ import type {
+   ResponseContextRecord,
+   ThreadContextRecord,
+ } from "@t3tools/contracts/composerContext";
++import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@t3tools/contracts/chatAttachment";
+ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+ import type { PreviewAnnotationPayload } from "@t3tools/contracts/ipc";
+ import { DEFAULT_MODEL } from "@t3tools/contracts/model";
+@@ -75,12 +76,16 @@ import {
    COMPOSER_CONTEXT_CLIPBOARD_MIME,
    encodeComposerContextFragment,
  } from "@t3tools/shared/composerContextClipboard";
@@ -185,7 +185,7 @@ index 10408bb627..d1a7111023 100644
  import { buildThreadRouteParams } from "../../threadRoutes";
  import {
    beginBackgroundDraftSubmissionByRef,
-@@ -1065,10 +1070,21 @@ export function useComposerSend(input: ComposerSendInput) {
+@@ -1063,10 +1068,21 @@ export function useComposerSend(input: ComposerSendInput) {
        return;
      }
      const threadIdForSend = activeThread.id;
@@ -208,7 +208,7 @@ index 10408bb627..d1a7111023 100644
        terminalContexts: composerTerminalContexts,
        sendableTerminalContexts: sendableComposerTerminalContexts,
        previewAnnotations: composerPreviewAnnotations,
-@@ -1213,28 +1229,24 @@ export function useComposerSend(input: ComposerSendInput) {
+@@ -1211,28 +1227,24 @@ export function useComposerSend(input: ComposerSendInput) {
          threadContexts: composerThreadContextsSnapshot,
          environmentContexts: composerEnvironmentContextsSnapshot,
          replyTo,
@@ -249,7 +249,7 @@ index 10408bb627..d1a7111023 100644
      if (
        isCurrentRouteThread() &&
        composerRef.current?.validateProviderInput(outgoingMessageText) === false
-@@ -1258,16 +1270,12 @@ export function useComposerSend(input: ComposerSendInput) {
+@@ -1256,16 +1268,12 @@ export function useComposerSend(input: ComposerSendInput) {
          setThreadError(threadIdForSend, resolved.error);
          return;
        }
@@ -268,7 +268,7 @@ index 10408bb627..d1a7111023 100644
      }
  
      const draftBeforePreparation = useComposerDraftStore
-@@ -1365,7 +1373,12 @@ export function useComposerSend(input: ComposerSendInput) {
+@@ -1363,7 +1371,12 @@ export function useComposerSend(input: ComposerSendInput) {
        }
        const uploadBlockReason =
          readLiveAttachmentCapabilities().fileBlockReason ??
@@ -282,7 +282,7 @@ index 10408bb627..d1a7111023 100644
            ? m(msg("Retry or remove failed uploads before sending."))
            : null);
        if (uploadBlockReason !== null) {
-@@ -1890,6 +1903,7 @@ export function useComposerSend(input: ComposerSendInput) {
+@@ -1888,6 +1901,7 @@ export function useComposerSend(input: ComposerSendInput) {
          const failedFiles = new Map<string, File>();
          const standaloneReferences: string[] = [];
          for (const attachment of composerAttachmentsSnapshot) {
@@ -290,7 +290,7 @@ index 10408bb627..d1a7111023 100644
            const record = copyableAttachmentContextRecord(
              attachment,
              readAttachmentUpload(attachment.id),
-@@ -1983,7 +1997,7 @@ export function useComposerSend(input: ComposerSendInput) {
+@@ -1981,7 +1995,7 @@ export function useComposerSend(input: ComposerSendInput) {
          );
          if (writeToEditor(sendSnapshot.draftText, { cursor, detectTrigger: true })) {
            composerImagesRef.current = retryComposerImages;
@@ -300,7 +300,7 @@ index 10408bb627..d1a7111023 100644
          }
        }
 diff --git a/apps/web/src/lib/uiContextTracker.test.ts b/apps/web/src/lib/uiContextTracker.test.ts
-index 1affdfdcc7..1f46307703 100644
+index 1affdfd..1f46307 100644
 --- a/apps/web/src/lib/uiContextTracker.test.ts
 +++ b/apps/web/src/lib/uiContextTracker.test.ts
 @@ -1,7 +1,8 @@
@@ -363,7 +363,7 @@ index 1affdfdcc7..1f46307703 100644
      expect(stripped.text).toBe("Move this button here");
      expect(stripped.uiContext).toBe("Window: 2.0s (started by typing)");
 diff --git a/apps/web/src/lib/uiContextTracker.ts b/apps/web/src/lib/uiContextTracker.ts
-index c428449b32..046e433da1 100644
+index c428449..046e433 100644
 --- a/apps/web/src/lib/uiContextTracker.ts
 +++ b/apps/web/src/lib/uiContextTracker.ts
 @@ -1,12 +1,13 @@

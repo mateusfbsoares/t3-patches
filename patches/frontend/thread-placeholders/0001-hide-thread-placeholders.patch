@@ -1,5 +1,5 @@
 diff --git a/apps/web/src/components/CommandPalette.logic.ts b/apps/web/src/components/CommandPalette.logic.ts
-index 4a11974d..57eff7ac 100644
+index f9132e4..d13b748 100644
 --- a/apps/web/src/components/CommandPalette.logic.ts
 +++ b/apps/web/src/components/CommandPalette.logic.ts
 @@ -1,3 +1,4 @@
@@ -17,7 +17,7 @@ index 4a11974d..57eff7ac 100644
    return visibleThreads.map((thread) => {
      const project = input.projectByKey.get(`${thread.environmentId}:${thread.projectId}`);
 diff --git a/apps/web/src/components/CommandPalette.tsx b/apps/web/src/components/CommandPalette.tsx
-index b6b8b617..35db5e10 100644
+index 8e12252..bf1065f 100644
 --- a/apps/web/src/components/CommandPalette.tsx
 +++ b/apps/web/src/components/CommandPalette.tsx
 @@ -1,3 +1,4 @@
@@ -25,7 +25,7 @@ index b6b8b617..35db5e10 100644
  import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
  import { msg, T, useGT, useMessages, Var } from "gt-react";
  import { type MessageResolver } from "../i18n/messages";
-@@ -1089,7 +1090,10 @@ function OpenCommandPaletteDialog(props: {
+@@ -1088,7 +1089,10 @@ function OpenCommandPaletteDialog(props: {
      const now = new Date().toISOString();
      // Exclude subagents, delegated tasks, side chats, workflow steps, and departed copies so opening a project lands on a top-level thread.
      const openableThreads = filterSearchableThreads(readVisibleThreadShells()).filter(
@@ -37,7 +37,7 @@ index b6b8b617..35db5e10 100644
      );
      const latestThread = groupedProjectKeys
        ? (sortThreads(
-@@ -2469,7 +2473,7 @@ function OpenCommandPaletteDialog(props: {
+@@ -2468,7 +2472,7 @@ function OpenCommandPaletteDialog(props: {
        }
        const latestThread = getLatestThreadForProject(
          filterSearchableThreads(readVisibleThreadShells()).filter(
@@ -47,10 +47,10 @@ index b6b8b617..35db5e10 100644
          existing.id,
          clientSettings.sidebarThreadSortOrder,
 diff --git a/apps/web/src/components/Sidebar.browser.test.tsx b/apps/web/src/components/Sidebar.browser.test.tsx
-index a696de9c..9824a899 100644
+index 5ea9de4..5e88d3f 100644
 --- a/apps/web/src/components/Sidebar.browser.test.tsx
 +++ b/apps/web/src/components/Sidebar.browser.test.tsx
-@@ -1644,6 +1644,47 @@ describe("sidebar thread group collapse", () => {
+@@ -1639,6 +1639,47 @@ describe("sidebar thread group collapse", () => {
  });
  
  describe("sidebar thread group rows", () => {
@@ -99,7 +99,7 @@ index a696de9c..9824a899 100644
    it("hides the project icon on a grouped row when the layout hides it", async () => {
      const previousSettings = getClientSettings();
 diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
-index b439ee11..6a533282 100644
+index 013d8a7..3649ab0 100644
 --- a/apps/web/src/components/Sidebar.tsx
 +++ b/apps/web/src/components/Sidebar.tsx
 @@ -1,3 +1,4 @@
@@ -107,7 +107,7 @@ index b439ee11..6a533282 100644
  import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
  import { type M, msg, T, useGT, useMessages, plural, part } from "gt-react";
  import { useSearchQueryHistoryStore } from "../searchQueryHistoryStore";
-@@ -612,10 +613,18 @@ function useSidebarThreads(input: {
+@@ -608,10 +609,18 @@ function useSidebarThreads(input: {
      clockKey: `${snoozeWakeClock}:${inboxReturnsVersion}`,
    });
  
@@ -128,7 +128,7 @@ index b439ee11..6a533282 100644
    // Older settled threads load in pages; the shelf lists them only as far as they are loaded.
    const olderSettledShelf = useOlderSettledShelf({
      scopes: resolveOlderSettledScopes({
-@@ -653,7 +662,7 @@ function useSidebarThreads(input: {
+@@ -649,7 +658,7 @@ function useSidebarThreads(input: {
    const projectFolders =
      folderGroups === null
        ? null
@@ -137,7 +137,7 @@ index b439ee11..6a533282 100644
            const collapsed = !resolveProjectExpanded(
              projectExpandedById,
              sidebarFolderExpansionKeys(folder.group),
-@@ -706,14 +715,18 @@ function useSidebarThreads(input: {
+@@ -700,14 +709,18 @@ function useSidebarThreads(input: {
      threads,
      searchableThreads:
        optimisticDrop === null
@@ -158,7 +158,7 @@ index b439ee11..6a533282 100644
      settledVisibleCount,
      settledCount,
      olderSettledShelf,
-@@ -742,7 +755,7 @@ function useSidebarThreads(input: {
+@@ -736,7 +749,7 @@ function useSidebarThreads(input: {
      renderedSettledThreads,
      visibleSnoozedThreads,
      visibleWorkingThreads,
@@ -167,7 +167,7 @@ index b439ee11..6a533282 100644
      threadByKey: new Map(orderedThreads.map((thread) => [threadShellKey(thread), thread] as const)),
      settledThreadKeys: new Set(settledThreads.map(threadShellKey)),
      snoozedThreadKeys: new Set(snoozedThreads.map(threadShellKey)),
-@@ -1369,8 +1382,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -1367,8 +1380,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
        snapshot.threads
          .filter(
            (thread) =>
@@ -179,7 +179,7 @@ index b439ee11..6a533282 100644
          )
          .map((thread) => presentThreadShell(environmentId, thread)),
      )
-@@ -2581,6 +2595,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -2585,6 +2599,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
          event.activatorEvent instanceof PointerEvent ? event.activatorEvent.clientY : null,
      });
    };
@@ -187,7 +187,7 @@ index b439ee11..6a533282 100644
    const hasProjectFolders = projectFolders !== null && projectFolders.length > 0;
    // Subscribe to draft content only when an otherwise empty sidebar could toggle its empty state.
    const canShowEmptyState =
-@@ -2639,7 +2654,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -2644,7 +2659,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
              section,
              group,
              // A collapsed group keeps the open thread's row, so the user can see where they are.
@@ -198,7 +198,7 @@ index b439ee11..6a533282 100644
            },
          ];
        });
-@@ -3957,8 +3974,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -3962,8 +3979,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                  tab={tab}
                  tabs={{
                    inbox: {
@@ -209,7 +209,7 @@ index b439ee11..6a533282 100644
                    },
                    working: { count: workingThreads.length, threads: workingThreads },
                    snoozed: { count: snoozedThreads.length, threads: snoozedThreads },
-@@ -4365,20 +4382,24 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -4370,20 +4387,24 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                optimisticDrop === null
                              }
                              timestampFormat={timestampFormat}
@@ -241,7 +241,7 @@ index b439ee11..6a533282 100644
                              }}
                              newThreadDestinations={() =>
 diff --git a/apps/web/src/components/ThreadLinkPicker.tsx b/apps/web/src/components/ThreadLinkPicker.tsx
-index f44670f9..c4afe26d 100644
+index d646226..83de16c 100644
 --- a/apps/web/src/components/ThreadLinkPicker.tsx
 +++ b/apps/web/src/components/ThreadLinkPicker.tsx
 @@ -1,3 +1,4 @@
@@ -249,7 +249,7 @@ index f44670f9..c4afe26d 100644
  import { useAtomValue } from "@effect/atom-react";
  import { scopedProjectKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
  import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-@@ -64,7 +65,7 @@ const threadLinkPickerThreadsAtomFamily = Atom.family((environmentId: Environmen
+@@ -60,7 +61,7 @@ const threadLinkPickerThreadsAtomFamily = Atom.family((environmentId: Environmen
    Atom.make((get) => {
      const searchable = filterSearchableThreads(
        get(environmentThreadShells.visibleThreadShellsAtom),
@@ -259,10 +259,10 @@ index f44670f9..c4afe26d 100644
        .filter((thread) => thread.environmentId === environmentId)
        .toSorted((left, right) => right.updatedAt.localeCompare(left.updatedAt));
 diff --git a/apps/web/src/components/chat/useComposerMenuItems.ts b/apps/web/src/components/chat/useComposerMenuItems.ts
-index 844ab7e7..fc16e208 100644
+index e6fdd0b..852fb38 100644
 --- a/apps/web/src/components/chat/useComposerMenuItems.ts
 +++ b/apps/web/src/components/chat/useComposerMenuItems.ts
-@@ -36,6 +36,7 @@ import {
+@@ -32,6 +32,7 @@ import {
    getProviderSlashCommandsForSlashMenu,
  } from "@t3tools/client-runtime/providerSkills";
  import { searchProviderSkills } from "../../providerSkillSearch";
@@ -270,7 +270,7 @@ index 844ab7e7..fc16e208 100644
  import { useProjects, useVisibleThreadShells } from "~/state/entities";
  import { useEnvironmentIdentities, useEnvironmentMachines } from "~/state/environments";
  import { offersLinkedEnvironmentsAtom } from "~/state/peerLinks";
-@@ -232,7 +233,7 @@ export function useComposerMenuItems({
+@@ -225,7 +226,7 @@ export function useComposerMenuItems({
        return [
          ...matchComposerThreadItems(
            {
@@ -280,7 +280,7 @@ index 844ab7e7..fc16e208 100644
              linkedEnvironments,
              excludeThreadId: activeThreadId,
 diff --git a/apps/web/src/components/recentThreads/RecentThreadSwitcher.tsx b/apps/web/src/components/recentThreads/RecentThreadSwitcher.tsx
-index 9052d20c..fd281f17 100644
+index eeb82b9..df1eaf4 100644
 --- a/apps/web/src/components/recentThreads/RecentThreadSwitcher.tsx
 +++ b/apps/web/src/components/recentThreads/RecentThreadSwitcher.tsx
 @@ -1,3 +1,4 @@
@@ -298,14 +298,14 @@ index 9052d20c..fd281f17 100644
      return new Set(
        active
 diff --git a/apps/web/src/components/settings/ArchivedThreadsPanel.tsx b/apps/web/src/components/settings/ArchivedThreadsPanel.tsx
-index 3f7b5051..0f4faa3c 100644
+index 84890b0..fbc6e50 100644
 --- a/apps/web/src/components/settings/ArchivedThreadsPanel.tsx
 +++ b/apps/web/src/components/settings/ArchivedThreadsPanel.tsx
 @@ -1,3 +1,4 @@
 +import { isVisibleThread } from "~/lib/threadPlaceholders";
  import { foldSearchText } from "@t3tools/shared/path";
  import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
- import type { ContextMenuSource } from "@t3tools/contracts";
+ import type { ContextMenuSource } from "@t3tools/contracts/ipc";
 @@ -150,6 +151,7 @@ export function ArchivedThreadsPanel() {
      );
      const threads = archivedSnapshots.flatMap(({ environmentId, snapshot }) =>
@@ -315,7 +315,7 @@ index 3f7b5051..0f4faa3c 100644
          if (!project) return [];
          return [
 diff --git a/apps/web/src/components/sidebar/SidebarThreadGroup.tsx b/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
-index cbc125ec..88e89b22 100644
+index ef0ca5b..1663645 100644
 --- a/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
 +++ b/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
 @@ -1,3 +1,4 @@
@@ -323,7 +323,7 @@ index cbc125ec..88e89b22 100644
  import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
  import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
  import {
-@@ -265,6 +266,9 @@ export function SidebarThreadGroup(props: {
+@@ -294,6 +295,9 @@ export function SidebarThreadGroup(props: {
  }) {
    const gt = useGT();
    const { group, active, collapsed, members, id, section } = props.outline;
@@ -333,7 +333,7 @@ index cbc125ec..88e89b22 100644
    const settled = section === "settled";
    const snoozed = section === "snoozed";
    const m = useMessages();
-@@ -282,7 +286,7 @@ export function SidebarThreadGroup(props: {
+@@ -311,7 +315,7 @@ export function SidebarThreadGroup(props: {
    const snoozeGateNow = new Date(snoozeGateNowMs).toISOString();
    let snoozeGateEdgeAt: number | null = null;
    if (menuOpen && !snoozed) {
@@ -342,7 +342,7 @@ index cbc125ec..88e89b22 100644
        const messageAt = Date.parse(member.latestUserMessageAt ?? "");
        if (Number.isNaN(messageAt)) continue;
        if (!hasQueuedTurnStart(member, { now: member.latestUserMessageAt ?? "" })) continue;
-@@ -314,12 +318,12 @@ export function SidebarThreadGroup(props: {
+@@ -343,12 +347,12 @@ export function SidebarThreadGroup(props: {
      collapsed ? state.threadLastVisitedAtById : null,
    );
    const headingStatus = localLastVisitedAtById
@@ -357,9 +357,7 @@ index cbc125ec..88e89b22 100644
    const pullRequestLabel = `${pullRequestCount}${props.outline.partial ? "+" : ""}`;
    const { listeners, node, setNodeRef, transform, transition, isDragging } = useSortable({
      id,
-@@ -466,9 +470,9 @@ export function SidebarThreadGroup(props: {
-           className={cn(
-             "flex min-w-3 justify-center text-xs font-normal text-secondary-label tabular-nums not-any-pointer-coarse:group-has-[[data-sidebar-action-for]:focus-visible]/thread-group:opacity-0 not-any-pointer-coarse:group-any-hover/thread-group:opacity-0",
+@@ -474,7 +478,7 @@ export function SidebarThreadGroup(props: {
              menuOpen && "not-any-pointer-coarse:opacity-0",
            )}
          >
@@ -368,7 +366,7 @@ index cbc125ec..88e89b22 100644
            {props.outline.partial ? "+" : null}
          </span>
        </button>
-@@ -530,12 +534,12 @@ export function SidebarThreadGroup(props: {
+@@ -557,12 +561,12 @@ export function SidebarThreadGroup(props: {
                {section === "pinned" ? <T>Unpin group</T> : <T>Pin group</T>}
              </MenuItem>
            ) : null}
@@ -383,7 +381,7 @@ index cbc125ec..88e89b22 100644
                <AlarmClockOffIcon />
                <T>Wake group</T>
              </MenuItem>
-@@ -543,7 +547,7 @@ export function SidebarThreadGroup(props: {
+@@ -570,7 +574,7 @@ export function SidebarThreadGroup(props: {
              <MenuSub>
                <MenuSubTrigger
                  disabled={
@@ -394,7 +392,7 @@ index cbc125ec..88e89b22 100644
                  <ClockIcon />
 diff --git a/apps/web/src/lib/threadPlaceholders.ts b/apps/web/src/lib/threadPlaceholders.ts
 new file mode 100644
-index 00000000..567258d2
+index 0000000..567258d
 --- /dev/null
 +++ b/apps/web/src/lib/threadPlaceholders.ts
 @@ -0,0 +1,5 @@

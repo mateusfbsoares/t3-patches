@@ -1,8 +1,8 @@
 diff --git a/apps/web/src/appInit.tsx b/apps/web/src/appInit.tsx
-index 338906cc880..d6380a43496 100644
+index 52b7431..bf46d97 100644
 --- a/apps/web/src/appInit.tsx
 +++ b/apps/web/src/appInit.tsx
-@@ -64,6 +64,7 @@ import { appAtomRegistry } from "./rpc/atomRegistry";
+@@ -69,6 +69,7 @@ import { appAtomRegistry } from "./rpc/atomRegistry";
  import { environmentProjects } from "./state/projects";
  import { primaryRelayTracingAllowedAtom, primaryServerConfigAtom } from "./state/server";
  import { environmentShell } from "./state/shell";
@@ -10,7 +10,7 @@ index 338906cc880..d6380a43496 100644
  import { startWorkspaceFocus } from "./lib/workspaceFocus";
  import { startI18n, whenLocaleReady } from "./i18n/runtime";
  import { guardDomAgainstPageTranslation } from "./lib/pageTranslationGuard";
-@@ -299,6 +300,7 @@ export function startAppServices(): AppRouter {
+@@ -316,6 +317,7 @@ export async function startAppServices(): Promise<AppRouter> {
    void whenLocaleReady().then(() => startDocumentTitle(router));
    startKeybindingsUpdateToasts();
    startThreadNotifications(appAtomRegistry, router);
@@ -19,10 +19,10 @@ index 338906cc880..d6380a43496 100644
    appAtomRegistry.subscribe(primaryRelayTracingAllowedAtom, setServerRelayTelemetry, {
      immediate: true,
 diff --git a/apps/web/src/components/ThreadPopoutHost.tsx b/apps/web/src/components/ThreadPopoutHost.tsx
-index e591340e607..9233b07b22e 100644
+index 4177fd2..d353e77 100644
 --- a/apps/web/src/components/ThreadPopoutHost.tsx
 +++ b/apps/web/src/components/ThreadPopoutHost.tsx
-@@ -19,6 +19,7 @@ import {
+@@ -20,6 +20,7 @@ import {
    runMainWindowCommand,
  } from "../shortcuts/dispatcher";
  import { useQuietThreadShell } from "../state/entities";
@@ -30,7 +30,7 @@ index e591340e607..9233b07b22e 100644
  import { useEnvironmentShellStatus } from "../state/shell";
  import { environmentThreadShells, useEnvironmentThread } from "../state/threads";
  import {
-@@ -103,6 +104,7 @@ function startPopoutWindow(view: Window): () => void {
+@@ -104,6 +105,7 @@ function startPopoutWindow(view: Window): () => void {
    };
    const stops = [
      startWorkspaceFocusIn(view.document),
@@ -39,10 +39,10 @@ index e591340e607..9233b07b22e 100644
      // Capture phase, so the key also leaves widgets that swallow keys, such as the terminal.
      registerCommands(
 diff --git a/apps/web/src/components/chat/AssistantSelectionToolbar.tsx b/apps/web/src/components/chat/AssistantSelectionToolbar.tsx
-index c3f197e0e07..52ec3d0f930 100644
+index a087c6f..f98fb1e 100644
 --- a/apps/web/src/components/chat/AssistantSelectionToolbar.tsx
 +++ b/apps/web/src/components/chat/AssistantSelectionToolbar.tsx
-@@ -23,6 +23,9 @@ import {
+@@ -25,6 +25,9 @@ import {
    type AssistantCitationSourceAnchor,
  } from "~/lib/assistantTextSelection";
  import { isEditableFocused } from "~/lib/editableFocus";
@@ -52,7 +52,7 @@ index c3f197e0e07..52ec3d0f930 100644
  import {
    isSelectionRectVisible,
    observeSelectionActions,
-@@ -132,6 +135,57 @@ export function AssistantSelectionToolbar({
+@@ -173,6 +176,57 @@ export function AssistantSelectionToolbar({
      toolbar.style.top = `${position.y}px`;
    });
  
@@ -110,7 +110,7 @@ index c3f197e0e07..52ec3d0f930 100644
    // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the working row can move the selection without a scroll or selectionchange
    useEffect(() => {
      if (!isWorking && toolbarRef.current) actionsRef.current?.selectionChanged();
-@@ -324,3 +378,16 @@ export function AssistantSelectionToolbar({
+@@ -365,3 +419,16 @@ export function AssistantSelectionToolbar({
      portalContainer ?? document.body,
    );
  }
@@ -128,7 +128,7 @@ index c3f197e0e07..52ec3d0f930 100644
 +  return viewports.toSorted((a, b) => distance(a) - distance(b))[0];
 +}
 diff --git a/apps/web/src/components/chat/ReadAloudBar.tsx b/apps/web/src/components/chat/ReadAloudBar.tsx
-index dfc583d83a8..84cd3ff52fe 100644
+index 84251a7..240d0cf 100644
 --- a/apps/web/src/components/chat/ReadAloudBar.tsx
 +++ b/apps/web/src/components/chat/ReadAloudBar.tsx
 @@ -4,6 +4,7 @@ import { useGT } from "gt-react";
@@ -182,11 +182,12 @@ index dfc583d83a8..84cd3ff52fe 100644
    const toggle = paused ? gt`Resume reading` : gt`Pause reading`;
 diff --git a/apps/web/src/components/chat/readFromHereShortcut.browser.test.tsx b/apps/web/src/components/chat/readFromHereShortcut.browser.test.tsx
 new file mode 100644
-index 00000000000..8c638bd28ec
+index 0000000..664725a
 --- /dev/null
 +++ b/apps/web/src/components/chat/readFromHereShortcut.browser.test.tsx
-@@ -0,0 +1,156 @@
-+import { DEFAULT_READ_ALOUD_SETTINGS, EnvironmentId, ThreadId } from "@t3tools/contracts";
+@@ -0,0 +1,157 @@
++import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
++import { DEFAULT_READ_ALOUD_SETTINGS } from "@t3tools/contracts/readAloud";
 +import { useState } from "react";
 +import { page, userEvent } from "vite-plus/test/browser";
 +import { expect, it, onTestFinished, vi } from "vite-plus/test";
@@ -343,10 +344,10 @@ index 00000000000..8c638bd28ec
 +  expect(prevented.get("r")).toBe(false);
 +});
 diff --git a/apps/web/src/components/settings/KeybindingsSettings.logic.ts b/apps/web/src/components/settings/KeybindingsSettings.logic.ts
-index 937d91b14dc..3d1b00d3940 100644
+index 864c8dc..653ff9b 100644
 --- a/apps/web/src/components/settings/KeybindingsSettings.logic.ts
 +++ b/apps/web/src/components/settings/KeybindingsSettings.logic.ts
-@@ -614,6 +614,7 @@ const COMMAND_LABELS: Partial<Record<KeybindingCommand, string>> = {
+@@ -618,6 +618,7 @@ const COMMAND_LABELS: Partial<Record<KeybindingCommand, string>> = {
    "composer.workspace": msg("Composer: Workspace"),
    "composer.previousWorktree": msg("Composer: Previous Worktree"),
    "composer.branch": msg("Composer: Branch"),
@@ -356,7 +357,7 @@ index 937d91b14dc..3d1b00d3940 100644
    "chat.newWithoutProject": msg("Chat: New Without Project"),
 diff --git a/apps/web/src/lib/lastPointer.ts b/apps/web/src/lib/lastPointer.ts
 new file mode 100644
-index 00000000000..f76b93d0d4a
+index 0000000..f76b93d
 --- /dev/null
 +++ b/apps/web/src/lib/lastPointer.ts
 @@ -0,0 +1,25 @@
@@ -387,7 +388,7 @@ index 00000000000..f76b93d0d4a
 +}
 diff --git a/apps/web/src/lib/reloadKeys.ts b/apps/web/src/lib/reloadKeys.ts
 new file mode 100644
-index 00000000000..1525d9a0231
+index 0000000..1525d9a
 --- /dev/null
 +++ b/apps/web/src/lib/reloadKeys.ts
 @@ -0,0 +1,32 @@
@@ -424,7 +425,7 @@ index 00000000000..1525d9a0231
 +  return () => view.removeEventListener("keydown", onKeyDown);
 +}
 diff --git a/apps/web/src/speech/readAloudHighlight.ts b/apps/web/src/speech/readAloudHighlight.ts
-index 809ea616a7e..32b9114767f 100644
+index ea0daec..911304c 100644
 --- a/apps/web/src/speech/readAloudHighlight.ts
 +++ b/apps/web/src/speech/readAloudHighlight.ts
 @@ -7,6 +7,7 @@ import {
@@ -487,7 +488,7 @@ index 809ea616a7e..32b9114767f 100644
  function wordAtPoint(id: string, event: MouseEvent) {
    const target = event.target;
 diff --git a/docs/user/keybindings.md b/docs/user/keybindings.md
-index fd9aaeed178..2d3b3322267 100644
+index b11cc29..55716bd 100644
 --- a/docs/user/keybindings.md
 +++ b/docs/user/keybindings.md
 @@ -85,6 +85,7 @@ The last matching rule in `keybindings.json` wins, even across different command
@@ -499,10 +500,10 @@ index fd9aaeed178..2d3b3322267 100644
  - `thread.toggleRead` (unbound by default): Marks the focused thread's latest result read or unread.
  - `chat.citeSelection`: Cites the text selected in an assistant message, like clicking **Cite** (unbound by default).
 diff --git a/packages/contracts/src/keybindings.ts b/packages/contracts/src/keybindings.ts
-index 1b5636653fc..d0a7e6e655b 100644
+index 5fa2844..9c85317 100644
 --- a/packages/contracts/src/keybindings.ts
 +++ b/packages/contracts/src/keybindings.ts
-@@ -111,6 +111,7 @@ export const STATIC_KEYBINDING_COMMANDS = [
+@@ -115,6 +115,7 @@ export const STATIC_KEYBINDING_COMMANDS = [
    "composer.workspace",
    "composer.previousWorktree",
    "composer.branch",
@@ -511,7 +512,7 @@ index 1b5636653fc..d0a7e6e655b 100644
    "chat.newLocal",
    "chat.newWithoutProject",
 diff --git a/packages/shared/src/keybindings.ts b/packages/shared/src/keybindings.ts
-index 093c9ea23a5..d82dfbaecb3 100644
+index a6fd3d2..93d860e 100644
 --- a/packages/shared/src/keybindings.ts
 +++ b/packages/shared/src/keybindings.ts
 @@ -133,6 +133,7 @@ export const DEFAULT_KEYBINDINGS: ReadonlyArray<KeybindingRule> = [

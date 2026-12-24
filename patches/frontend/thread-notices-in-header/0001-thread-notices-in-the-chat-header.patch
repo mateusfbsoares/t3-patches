@@ -1,8 +1,8 @@
 diff --git a/apps/web/src/components/ThreadNotificationCoordinator.tsx b/apps/web/src/components/ThreadNotificationCoordinator.tsx
-index d1c5fce99f..8831689798 100644
+index 159b81e..e6c00b4 100644
 --- a/apps/web/src/components/ThreadNotificationCoordinator.tsx
 +++ b/apps/web/src/components/ThreadNotificationCoordinator.tsx
-@@ -49,6 +49,7 @@ import {
+@@ -50,6 +50,7 @@ import {
  } from "./ThreadNotificationCoordinator.logic";
  import { isThreadPoppedOut, isThreadPopoutFocused, revealThreadPopout } from "../threadPopoutStore";
  import { toastManager } from "./ui/toast";
@@ -10,7 +10,7 @@ index d1c5fce99f..8831689798 100644
  import { selectProjectGroupingSettings } from "@t3tools/client-runtime/state/project-grouping";
  import {
    buildSidebarProjectSnapshots,
-@@ -66,6 +67,8 @@ interface NotificationState extends ThreadNotificationObservation {
+@@ -67,6 +68,8 @@ interface NotificationState extends ThreadNotificationObservation {
  }
  
  type ToastId = ReturnType<typeof toastManager.add>;
@@ -19,7 +19,7 @@ index d1c5fce99f..8831689798 100644
  
  const RESTING_STATUSES: ReadonlySet<OrchestrationV2ThreadShell["status"]> = new Set([
    "idle",
-@@ -173,8 +176,8 @@ export function startThreadNotifications(
+@@ -174,8 +177,8 @@ export function startThreadNotifications(
      forgetNotification(tag, entry.notification);
    };
    // Toast ids by thread key, so hiding or opening a thread, or removing its environment, closes them.
@@ -30,7 +30,7 @@ index d1c5fce99f..8831689798 100644
      const remaining = (openToasts.get(key) ?? []).filter((id) => id !== toastId);
      if (remaining.length === 0) openToasts.delete(key);
      else openToasts.set(key, remaining);
-@@ -182,7 +185,10 @@ export function startThreadNotifications(
+@@ -183,7 +186,10 @@ export function startThreadNotifications(
    const closeToasts = (shouldClose: (key: string) => boolean) => {
      for (const [key, toastIds] of openToasts) {
        if (!shouldClose(key)) continue;
@@ -42,7 +42,7 @@ index d1c5fce99f..8831689798 100644
        openToasts.delete(key);
      }
    };
-@@ -297,6 +303,32 @@ export function startThreadNotifications(
+@@ -298,6 +304,32 @@ export function startThreadNotifications(
        (!isOnScreen(environmentId, thread) || isThreadPoppedOut(threadRef))
      ) {
        const toastKey = threadKey({ environmentId, threadId: thread.id });
@@ -76,10 +76,10 @@ index d1c5fce99f..8831689798 100644
          onRemove: (): void => forgetToast(toastKey, toastId),
          type: kind === "completion" ? "success" : status === "failed" ? "error" : "warning",
 diff --git a/apps/web/src/components/chat/ChatHeader.tsx b/apps/web/src/components/chat/ChatHeader.tsx
-index bf630b6b2f..0e3e7a1ddd 100644
+index e5fdcfc..7b007d1 100644
 --- a/apps/web/src/components/chat/ChatHeader.tsx
 +++ b/apps/web/src/components/chat/ChatHeader.tsx
-@@ -55,6 +55,7 @@ import { cn } from "~/lib/utils";
+@@ -52,6 +52,7 @@ import { cn } from "~/lib/utils";
  import { textDirection } from "~/textDirection";
  import { useClientSettings } from "../../hooks/useSettings";
  import { GuestShareIndicator } from "./GuestShareControls";
@@ -87,7 +87,7 @@ index bf630b6b2f..0e3e7a1ddd 100644
  import { SharedTooltipTrigger } from "../ui/shared-tooltip";
  
  interface ChatHeaderProps {
-@@ -462,6 +463,7 @@ export const ChatHeader = memo(function ChatHeader({
+@@ -459,6 +460,7 @@ export const ChatHeader = memo(function ChatHeader({
            <div data-selection-actions-slot className="ml-2 shrink-0 empty:hidden" />
          </WorkspaceBreadcrumbItem>
        </WorkspaceBreadcrumb>
@@ -97,7 +97,7 @@ index bf630b6b2f..0e3e7a1ddd 100644
    );
 diff --git a/apps/web/src/components/chat/HeaderThreadNotices.tsx b/apps/web/src/components/chat/HeaderThreadNotices.tsx
 new file mode 100644
-index 0000000000..ee8992d986
+index 0000000..ee8992d
 --- /dev/null
 +++ b/apps/web/src/components/chat/HeaderThreadNotices.tsx
 @@ -0,0 +1,109 @@
@@ -212,11 +212,11 @@ index 0000000000..ee8992d986
 +}
 diff --git a/apps/web/src/components/chat/headerThreadNotices.browser.test.tsx b/apps/web/src/components/chat/headerThreadNotices.browser.test.tsx
 new file mode 100644
-index 0000000000..01117c7240
+index 0000000..a380e05
 --- /dev/null
 +++ b/apps/web/src/components/chat/headerThreadNotices.browser.test.tsx
 @@ -0,0 +1,81 @@
-+import { EnvironmentId, ThreadId } from "@t3tools/contracts";
++import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 +import { CircleCheckIcon } from "lucide-react";
 +import { page } from "vite-plus/test/browser";
 +import { expect, it, vi } from "vite-plus/test";
@@ -299,7 +299,7 @@ index 0000000000..01117c7240
 +});
 diff --git a/apps/web/src/headerThreadNotices.ts b/apps/web/src/headerThreadNotices.ts
 new file mode 100644
-index 0000000000..a47496c687
+index 0000000..a47496c
 --- /dev/null
 +++ b/apps/web/src/headerThreadNotices.ts
 @@ -0,0 +1,67 @@

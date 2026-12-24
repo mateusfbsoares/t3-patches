@@ -1,9 +1,10 @@
 diff --git a/apps/web/src/components/chat/RunUsageGrid.tsx b/apps/web/src/components/chat/RunUsageGrid.tsx
-index d91439cdb0..80f570a758 100644
+index ecb166b..af4da11 100644
 --- a/apps/web/src/components/chat/RunUsageGrid.tsx
 +++ b/apps/web/src/components/chat/RunUsageGrid.tsx
-@@ -1,17 +1,22 @@
- import { PROVIDER_DISPLAY_NAMES, ProviderDriverKind } from "@t3tools/contracts";
+@@ -1,18 +1,23 @@
+ import { PROVIDER_DISPLAY_NAMES } from "@t3tools/contracts/model";
+ import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 +import type { LimitPace } from "@t3tools/shared/usageLimits";
  import { useGT } from "gt-react";
  import {
@@ -25,7 +26,7 @@ index d91439cdb0..80f570a758 100644
  import { PROVIDER_PRESENTATION } from "../usage/usageProviders";
  import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
  
-@@ -40,6 +45,8 @@ interface LimitCell {
+@@ -41,6 +46,8 @@ interface LimitCell {
    readonly left: string | null;
    /** Time until the window refills; null when unknown. */
    readonly resetsIn: string | null;
@@ -34,7 +35,7 @@ index d91439cdb0..80f570a758 100644
    /** The last reading is too old to trust. */
    readonly stale: boolean;
  }
-@@ -233,7 +240,7 @@ function RowCells({
+@@ -234,7 +241,7 @@ function RowCells({
  }
  
  /** What is left, then the time until it refills. */
@@ -43,7 +44,7 @@ index d91439cdb0..80f570a758 100644
    const gt = useGT();
    if (left === null) return <span className="text-destructive">{change}</span>;
    return (
-@@ -246,10 +253,50 @@ function Limit({ change, left, resetsIn, stale }: LimitCell) {
+@@ -247,10 +254,50 @@ function Limit({ change, left, resetsIn, stale }: LimitCell) {
            {resetsIn}
          </span>
        )}
@@ -95,10 +96,10 @@ index d91439cdb0..80f570a758 100644
  function Figure({
    icon: Icon,
 diff --git a/apps/web/src/components/chat/RunUsageLine.tsx b/apps/web/src/components/chat/RunUsageLine.tsx
-index e4dab9982e..3ac2777ce5 100644
+index b334d70..0c34d58 100644
 --- a/apps/web/src/components/chat/RunUsageLine.tsx
 +++ b/apps/web/src/components/chat/RunUsageLine.tsx
-@@ -68,6 +68,7 @@ function usePlanText(now: number) {
+@@ -63,6 +63,7 @@ function usePlanText(now: number) {
        left: value === undefined ? null : percent(Math.round(value)),
        change,
        resetsIn: resetsAt === undefined ? null : timeLeft(resetsAt),
@@ -107,10 +108,10 @@ index e4dab9982e..3ac2777ce5 100644
      };
    };
 diff --git a/apps/web/src/components/chat/runUsage.logic.test.ts b/apps/web/src/components/chat/runUsage.logic.test.ts
-index 99ca86d7a0..4b459a6e05 100644
+index f79a154..fc974be 100644
 --- a/apps/web/src/components/chat/runUsage.logic.test.ts
 +++ b/apps/web/src/components/chat/runUsage.logic.test.ts
-@@ -243,6 +243,35 @@ describe("liveProviderRows", () => {
+@@ -244,6 +244,35 @@ describe("liveProviderRows", () => {
      expect(codex).toHaveProperty("weeklyResetsAt", later);
    });
  
@@ -147,16 +148,15 @@ index 99ca86d7a0..4b459a6e05 100644
      const last = (driver: string, model: string) =>
        liveProviderRows(providers, own(driver, model), now).at(-1);
 diff --git a/apps/web/src/components/chat/runUsage.logic.ts b/apps/web/src/components/chat/runUsage.logic.ts
-index fe7a45202f..89089459f6 100644
+index 7ade35c..68c0d43 100644
 --- a/apps/web/src/components/chat/runUsage.logic.ts
 +++ b/apps/web/src/components/chat/runUsage.logic.ts
-@@ -3,9 +3,15 @@ import type {
-   OrchestrationV2RunAttempt,
-   RunId,
-   ServerProvider,
-+  ServerProviderUsageWindow,
-   UsageBucket,
- } from "@t3tools/contracts";
+@@ -1,8 +1,14 @@
+ import type { RunId } from "@t3tools/contracts/baseSchemas";
+ import type { OrchestrationV2ProviderTurn, OrchestrationV2RunAttempt } from "@t3tools/contracts/orchestrationV2";
++import type { ServerProviderUsageWindow } from "@t3tools/contracts/providerUsageLimits";
+ import type { ServerProvider } from "@t3tools/contracts/server";
+ import type { UsageBucket } from "@t3tools/contracts/usage";
 -import { planUsageWindows, windowLimitsModel } from "@t3tools/shared/usageLimits";
 +import {
 +  paceOf,
@@ -167,7 +167,7 @@ index fe7a45202f..89089459f6 100644
  
  /** One plan window as the provider reported it, trimmed to what a finished run needs. */
  export interface RunLimitWindow {
-@@ -39,6 +45,9 @@ export interface ProviderLeft {
+@@ -36,6 +42,9 @@ export interface ProviderLeft {
    /** When each window refills; absent when unknown or already past. */
    readonly sessionResetsAt?: string;
    readonly weeklyResetsAt?: string;
@@ -177,7 +177,7 @@ index fe7a45202f..89089459f6 100644
    /** When the provider last reported these. */
    readonly checkedAt?: string;
  }
-@@ -139,7 +148,11 @@ export const COMBINED_PROVIDERS = [
+@@ -136,7 +145,11 @@ export const COMBINED_PROVIDERS = [
  ] as const;
  
  /** What the plan's session and weekly windows have left. A window past its reset counts as full. */
@@ -190,7 +190,7 @@ index fe7a45202f..89089459f6 100644
    // A model's own weekly limit follows the plan's, so the first of a kind is the plan's.
    const left = (kind: "session" | "weekly") => {
      const window = windows.find((entry) => limitKind(entry) === kind);
-@@ -147,7 +160,13 @@ function windowsLeft(windows: ReadonlyArray<RunLimitWindow>, now: number) {
+@@ -144,7 +157,13 @@ function windowsLeft(windows: ReadonlyArray<RunLimitWindow>, now: number) {
      const { resetsAt, used } = window;
      if (resetsAt === undefined) return { [kind]: 100 - used };
      if (Date.parse(resetsAt) <= now) return { [kind]: 100 };
@@ -205,7 +205,7 @@ index fe7a45202f..89089459f6 100644
    };
    return { ...left("session"), ...left("weekly") };
  }
-@@ -185,7 +204,11 @@ export function liveProviderRows(
+@@ -182,7 +201,11 @@ export function liveProviderRows(
    ): ProviderRow => ({
      driver,
      name,

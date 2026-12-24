@@ -1,8 +1,8 @@
 diff --git a/apps/web/src/components/chat/RunUsageGrid.tsx b/apps/web/src/components/chat/RunUsageGrid.tsx
-index a71b615d72..fea955a8eb 100644
+index f78162c..bb53fd9 100644
 --- a/apps/web/src/components/chat/RunUsageGrid.tsx
 +++ b/apps/web/src/components/chat/RunUsageGrid.tsx
-@@ -24,6 +24,9 @@ import type { ProviderRow } from "./runUsage.logic";
+@@ -25,6 +25,9 @@ import type { ProviderRow } from "./runUsage.logic";
  export interface RunUsageGridRow {
    readonly driver: string;
    readonly name: string;
@@ -12,7 +12,7 @@ index a71b615d72..fea955a8eb 100644
    readonly pool?: ProviderRow["pool"];
    /** The run used this provider, or the chat will. */
    readonly own: boolean;
-@@ -67,7 +70,10 @@ export interface RunUsageActions {
+@@ -68,7 +71,10 @@ export interface RunUsageActions {
    /** The provider this thread is locked to. */
    readonly locked: ProviderDriverKind | null;
    readonly onUnlock: () => void;
@@ -24,7 +24,7 @@ index a71b615d72..fea955a8eb 100644
  }
  
  /** One line per provider, in columns, with an arrow at the one the run used or the chat will use. */
-@@ -105,14 +111,27 @@ export function RunUsageGrid({
+@@ -106,14 +112,27 @@ export function RunUsageGrid({
        {rows.map((row, index) => {
          const { driver, name, own } = row;
          const driverKind = ProviderDriverKind.make(driver);
@@ -55,7 +55,7 @@ index a71b615d72..fea955a8eb 100644
              className={cn(
                "col-span-full grid grid-cols-subgrid items-center",
                own && "font-semibold",
-@@ -142,7 +161,7 @@ export function RunUsageGrid({
+@@ -143,7 +162,7 @@ export function RunUsageGrid({
                  </button>
                ) : null}
              </span>
@@ -64,7 +64,7 @@ index a71b615d72..fea955a8eb 100644
                <button
                  type="button"
                  className={cn(
-@@ -150,9 +169,14 @@ export function RunUsageGrid({
+@@ -151,9 +170,14 @@ export function RunUsageGrid({
                    compact ? "px-1" : "px-1.5",
                    "cursor-pointer rounded-md py-0.5 text-start outline-none transition-colors duration-100 hover:bg-foreground/[0.06] active:bg-foreground/[0.1] focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
                  )}
@@ -81,7 +81,7 @@ index a71b615d72..fea955a8eb 100644
                  <RowCells row={row} compact={compact} hasResets={hasResets} />
                </button>
              ) : (
-@@ -163,11 +187,7 @@ export function RunUsageGrid({
+@@ -164,11 +188,7 @@ export function RunUsageGrid({
                    actions && (compact ? "px-1" : "px-1.5"),
                  )}
                >
@@ -94,7 +94,7 @@ index a71b615d72..fea955a8eb 100644
                </span>
              )}
            </span>
-@@ -190,27 +210,50 @@ function RowCells({
+@@ -191,27 +211,50 @@ function RowCells({
    readonly hasResets: boolean;
  }) {
    const gt = useGT();
@@ -150,7 +150,7 @@ index a71b615d72..fea955a8eb 100644
          {effort ? <span>{effort}</span> : null}
        </span>
        {session || weekly ? (
-@@ -218,6 +261,8 @@ function RowCells({
+@@ -219,6 +262,8 @@ function RowCells({
            <span className="sr-only">{gt`Session`} </span>
            {session ? <Limit {...session} /> : UNKNOWN}
          </span>
@@ -160,10 +160,10 @@ index a71b615d72..fea955a8eb 100644
        {weekly ? (
          <span className={cn("col-start-3 whitespace-nowrap", gap)}>
 diff --git a/apps/web/src/components/chat/RunUsageLine.tsx b/apps/web/src/components/chat/RunUsageLine.tsx
-index f355d644f8..91d6f772f2 100644
+index 6552bab..1a345b8 100644
 --- a/apps/web/src/components/chat/RunUsageLine.tsx
 +++ b/apps/web/src/components/chat/RunUsageLine.tsx
-@@ -86,20 +86,75 @@ function usePlanText(now: number) {
+@@ -81,20 +81,75 @@ function usePlanText(now: number) {
    return { cell, resetFigure };
  }
  
@@ -243,7 +243,7 @@ index f355d644f8..91d6f772f2 100644
  }
  
  /** What each provider's plan has left before a new chat starts, marking the selected one. */
-@@ -120,7 +175,11 @@ export function NewChatUsage({
+@@ -115,7 +170,11 @@ export function NewChatUsage({
  }) {
    const gt = useGT();
    const providers = useAtomValue(serverEnvironment.providersValueAtom(environmentId));
@@ -256,7 +256,7 @@ index f355d644f8..91d6f772f2 100644
    const knownResets = useKnownResets(environmentId);
    const now = Date.parse(`${useNowMinute()}:00Z`);
    const text = usePlanText(now);
-@@ -142,9 +201,11 @@ export function NewChatUsage({
+@@ -137,9 +196,11 @@ export function NewChatUsage({
        rows={rows.map((row) => ({
          driver: row.driver,
          name: row.name,
@@ -269,7 +269,7 @@ index f355d644f8..91d6f772f2 100644
          effort: row.own ? effort : null,
          session: text.cell(row, "session", null),
          weekly: text.cell(row, "weekly", null),
-@@ -305,7 +366,11 @@ function SidebarUsageRows({
+@@ -300,7 +361,11 @@ function SidebarUsageRows({
  }) {
    const gt = useGT();
    const providers = useAtomValue(serverEnvironment.providersValueAtom(environmentId));
@@ -282,7 +282,7 @@ index f355d644f8..91d6f772f2 100644
    const knownResets = useKnownResets(environmentId);
    const now = Date.parse(`${useNowMinute()}:00Z`);
    const text = usePlanText(now);
-@@ -339,9 +404,11 @@ function SidebarUsageRows({
+@@ -334,9 +399,11 @@ function SidebarUsageRows({
        rows={rows.map((row) => ({
          driver: row.driver,
          name: row.name,
@@ -295,7 +295,7 @@ index f355d644f8..91d6f772f2 100644
          session: text.cell(row, "session", null),
          weekly: text.cell(row, "weekly", null),
          resets: text.resetFigure(resets, row.driver),
-@@ -363,7 +430,11 @@ function RunUsage({
+@@ -358,7 +425,11 @@ function RunUsage({
    const threadShell = useQuietThreadShell(threadRef);
    const composerDraft = useComposerDraftStore((store) => store.getComposerDraft(threadRef));
    const providers = useAtomValue(serverEnvironment.providersValueAtom(threadRef.environmentId));
@@ -308,7 +308,7 @@ index f355d644f8..91d6f772f2 100644
    const stored = useRunLimits();
    const knownResets = useKnownResets(threadRef.environmentId);
    const now = Date.parse(`${useNowMinute()}:00Z`);
-@@ -451,9 +522,11 @@ function RunUsage({
+@@ -446,9 +517,11 @@ function RunUsage({
      return {
        driver: row.driver,
        name: row.name,
@@ -322,10 +322,10 @@ index f355d644f8..91d6f772f2 100644
        weekly: cell("weekly"),
        tokens:
 diff --git a/apps/web/src/components/chat/runUsage.logic.test.ts b/apps/web/src/components/chat/runUsage.logic.test.ts
-index c27f14ed06..40bbd3d546 100644
+index 4b091a5..f81cc2f 100644
 --- a/apps/web/src/components/chat/runUsage.logic.test.ts
 +++ b/apps/web/src/components/chat/runUsage.logic.test.ts
-@@ -300,6 +300,28 @@ describe("liveProviderRows", () => {
+@@ -301,6 +301,28 @@ describe("liveProviderRows", () => {
      });
    });
  
@@ -355,10 +355,10 @@ index c27f14ed06..40bbd3d546 100644
      const due = (at: number, asked: ReadonlyMap<string, number> = new Map()) =>
        limitsDue(providers, asked, at).map(({ driver }) => driver);
 diff --git a/apps/web/src/components/chat/runUsage.logic.ts b/apps/web/src/components/chat/runUsage.logic.ts
-index 195f8d9a79..910b92121a 100644
+index c69fae8..3f9c665 100644
 --- a/apps/web/src/components/chat/runUsage.logic.ts
 +++ b/apps/web/src/components/chat/runUsage.logic.ts
-@@ -117,7 +117,19 @@ export function runTokens(
+@@ -114,7 +114,19 @@ export function runTokens(
  }
  
  const ANTIGRAVITY_POOLS = ["gemini", "3p"] as const;
@@ -379,7 +379,7 @@ index 195f8d9a79..910b92121a 100644
  
  export function antigravityPool(windowId: string): AntigravityPool | undefined {
    return ANTIGRAVITY_POOLS.find((pool) => windowId.startsWith(pool + "-"));
-@@ -198,7 +210,9 @@ export interface ProviderRow extends ProviderLeft {
+@@ -195,7 +207,9 @@ export interface ProviderRow extends ProviderLeft {
   */
  export function liveProviderRows(
    providers: ReadonlyArray<
@@ -390,7 +390,7 @@ index 195f8d9a79..910b92121a 100644
    >,
    own: {
      readonly driver: string;
-@@ -258,9 +272,38 @@ export function liveProviderRows(
+@@ -255,9 +269,38 @@ export function liveProviderRows(
      const other = row(entry, provider, isOwn ? own.model : "", isOwn);
      return isOwn || hasLimits(other) ? [other] : [];
    });
@@ -433,19 +433,16 @@ index 195f8d9a79..910b92121a 100644
  
  /** Limits older than this are read again while the app is on screen. */
 diff --git a/apps/web/src/components/chat/switchProvider.logic.test.ts b/apps/web/src/components/chat/switchProvider.logic.test.ts
-index cd11f56acb..97cd95ea43 100644
+index 1693ab7..ed3c878 100644
 --- a/apps/web/src/components/chat/switchProvider.logic.test.ts
 +++ b/apps/web/src/components/chat/switchProvider.logic.test.ts
-@@ -1,8 +1,14 @@
+@@ -1,10 +1,11 @@
  import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
--import { type ModelSelection, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
-+import {
-+  type ModelSelection,
-+  ProviderDriverKind,
-+  ProviderInstanceId,
-+  type ServerProvider,
-+  ThreadId,
-+} from "@t3tools/contracts";
+ import { ThreadId } from "@t3tools/contracts/baseSchemas";
+ import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+-import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
++import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
++import type { ServerProvider } from "@t3tools/contracts/server";
  import { describe, expect, it } from "vite-plus/test";
  
 -import { activeThreads, sameSelection } from "./switchProvider.logic";
@@ -453,7 +450,7 @@ index cd11f56acb..97cd95ea43 100644
  
  const now = "2026-12-22T18:00:00.000Z";
  const thread = (id: string, fields: Partial<EnvironmentThreadShell> = {}) =>
-@@ -49,3 +55,23 @@ describe("sameSelection", () => {
+@@ -51,3 +52,23 @@ describe("sameSelection", () => {
      );
    });
  });
@@ -478,10 +475,10 @@ index cd11f56acb..97cd95ea43 100644
 +  });
 +});
 diff --git a/apps/web/src/components/chat/switchProvider.logic.ts b/apps/web/src/components/chat/switchProvider.logic.ts
-index 7b045b6adb..001a6c9ef9 100644
+index 7645bf1..fb0c25f 100644
 --- a/apps/web/src/components/chat/switchProvider.logic.ts
 +++ b/apps/web/src/components/chat/switchProvider.logic.ts
-@@ -32,12 +32,17 @@ export function activeThreads<Thread extends SwitchableThread>(
+@@ -30,12 +30,17 @@ export function activeThreads<Thread extends SwitchableThread>(
    );
  }
  
@@ -501,10 +498,10 @@ index 7b045b6adb..001a6c9ef9 100644
  }
  
 diff --git a/apps/web/src/components/chat/useSwitchProvider.ts b/apps/web/src/components/chat/useSwitchProvider.ts
-index bf6105eafb..19b43aca5c 100644
+index d6a912c..7fe08cc 100644
 --- a/apps/web/src/components/chat/useSwitchProvider.ts
 +++ b/apps/web/src/components/chat/useSwitchProvider.ts
-@@ -33,6 +33,7 @@ import { useConnectedEnvironmentIds } from "../../state/environments";
+@@ -29,6 +29,7 @@ import { useConnectedEnvironmentIds } from "../../state/environments";
  import { serverEnvironment } from "../../state/server";
  import { stackedThreadToast, toastManager } from "../ui/toast";
  import { readProviderLocks } from "./providerLocks";
@@ -512,7 +509,7 @@ index bf6105eafb..19b43aca5c 100644
  import { activeThreads, sameSelection, switchTarget } from "./switchProvider.logic";
  
  const NO_PROVIDERS: ReadonlyArray<ServerProvider> = [];
-@@ -40,10 +41,17 @@ const UNDO_MS = 10_000;
+@@ -36,10 +37,17 @@ const UNDO_MS = 10_000;
  
  /** Preferred model slug when switching to a provider via the usage rows, if available. */
  const PREFERRED_MODEL_BY_DRIVER: Readonly<Record<string, string>> = {
@@ -530,7 +527,7 @@ index bf6105eafb..19b43aca5c 100644
  const readProviders = (environmentId: EnvironmentId) =>
    appAtomRegistry.get(serverEnvironment.providersValueAtom(environmentId)) ?? NO_PROVIDERS;
  
-@@ -66,23 +74,33 @@ function withLowReasoning(
+@@ -62,23 +70,33 @@ function withLowReasoning(
    return [...others, { id: reasoning.id, value: low.id }];
  }
  
@@ -567,7 +564,7 @@ index bf6105eafb..19b43aca5c 100644
    );
    if (!model) return null;
    const baseOptions =
-@@ -140,7 +158,12 @@ export function useSwitchProvider(
+@@ -136,7 +154,12 @@ export function useSwitchProvider(
      label: "server settings update",
      reportFailure: false,
    });
@@ -581,7 +578,7 @@ index bf6105eafb..19b43aca5c 100644
      const store = useComposerDraftStore.getState();
      const sticky = {
        stickyActiveProvider: store.stickyActiveProvider,
-@@ -171,10 +194,14 @@ export function useSwitchProvider(
+@@ -167,10 +190,14 @@ export function useSwitchProvider(
        const providers = readProviders(environmentId);
        const shown = picked ?? own;
        const current = providers.find((entry) => entry.instanceId === shown?.instanceId);
@@ -599,7 +596,7 @@ index bf6105eafb..19b43aca5c 100644
        if (!selection) return "unavailable";
        if (shown && sameSelection(shown, selection)) return "none";
        store.setModelSelection(target, selection, { explicit: true, replaceOptions: true });
-@@ -222,10 +249,16 @@ export function useSwitchProvider(
+@@ -218,10 +245,16 @@ export function useSwitchProvider(
      if (openEnvironmentId !== undefined) targetEnvironments.add(openEnvironmentId);
      const previousDefaults = new Map<EnvironmentId, ModelSelection | null>();
      let targetModelName: string | null = null;
@@ -618,7 +615,7 @@ index bf6105eafb..19b43aca5c 100644
        if (
          provider &&
          defaultSelection &&
-@@ -268,7 +301,7 @@ export function useSwitchProvider(
+@@ -264,7 +297,7 @@ export function useSwitchProvider(
      }
      const defaultChanged = previousDefaults.size > 0;
  

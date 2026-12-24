@@ -1,6 +1,6 @@
 diff --git a/apps/web/src/components/ChatView.citationReturn.browser.test.tsx b/apps/web/src/components/ChatView.citationReturn.browser.test.tsx
 new file mode 100644
-index 00000000..27c3f006
+index 0000000..27c3f00
 --- /dev/null
 +++ b/apps/web/src/components/ChatView.citationReturn.browser.test.tsx
 @@ -0,0 +1,128 @@
@@ -133,10 +133,10 @@ index 00000000..27c3f006
 +  await landed();
 +}, 30_000);
 diff --git a/apps/web/src/components/ChatView.tsx b/apps/web/src/components/ChatView.tsx
-index edebb101..ec7becf9 100644
+index 35f6f14..6e2190d 100644
 --- a/apps/web/src/components/ChatView.tsx
 +++ b/apps/web/src/components/ChatView.tsx
-@@ -491,6 +491,7 @@ import { threadRuntimeIsActive, type ThreadStructure } from "@t3tools/client-run
+@@ -495,6 +495,7 @@ import { threadRuntimeIsActive, type ThreadStructure } from "@t3tools/client-run
  import { resolveUnstartedThreadModelSelection } from "@t3tools/client-runtime/state/unstarted-thread-model";
  import { useDelayedStatus } from "../hooks/useDelayedStatus";
  import { useTimelineFollow } from "./chat/useTimelineFollow";
@@ -144,7 +144,7 @@ index edebb101..ec7becf9 100644
  import {
    type EnvironmentUnavailableState,
    useSystemComposerBanners,
-@@ -861,8 +862,23 @@ export default function ChatView(props: ChatViewProps) {
+@@ -865,8 +866,23 @@ export default function ChatView(props: ChatViewProps) {
    const citationActivation = poppedOut
      ? (popoutCitation?.activation ?? "")
      : (routeCitationKey ?? routeCitationHref ?? "");
@@ -169,11 +169,11 @@ index edebb101..ec7becf9 100644
      locationCitation.threadId === threadId
        ? { citation: locationCitation, key: citationActivation }
 diff --git a/apps/web/src/components/chat/MessagesTimeline.browser.test.tsx b/apps/web/src/components/chat/MessagesTimeline.browser.test.tsx
-index 66eb7148..d1d90a36 100644
+index 785a990..a029797 100644
 --- a/apps/web/src/components/chat/MessagesTimeline.browser.test.tsx
 +++ b/apps/web/src/components/chat/MessagesTimeline.browser.test.tsx
-@@ -1207,6 +1207,67 @@ describe("MessagesTimeline messages", () => {
-     expect(screen.text()).toContain("Latest answer.");
+@@ -1265,6 +1265,67 @@ describe("MessagesTimeline messages", () => {
+     expect(getComputedStyle(actions).opacity).toBe("1");
    });
  
 +  it("pages history in to reopen at the exact stored position, and stays at the end", async () => {
@@ -241,7 +241,7 @@ index 66eb7148..d1d90a36 100644
      const source =
        '<script>globalThis.__t3Xss = 1</script><img src="x" onerror="globalThis.__t3Xss = 2">';
 diff --git a/apps/web/src/components/chat/MessagesTimeline.tsx b/apps/web/src/components/chat/MessagesTimeline.tsx
-index d49d0033..3d9e7188 100644
+index c2cbc9c..00d20a3 100644
 --- a/apps/web/src/components/chat/MessagesTimeline.tsx
 +++ b/apps/web/src/components/chat/MessagesTimeline.tsx
 @@ -132,7 +132,7 @@ import { TooltipProvider, TooltipScrollDismissArea } from "../ui/tooltip";
@@ -445,11 +445,11 @@ index d49d0033..3d9e7188 100644
                    "invisible",
 diff --git a/apps/web/src/components/chat/landedCitations.ts b/apps/web/src/components/chat/landedCitations.ts
 new file mode 100644
-index 00000000..bcf3c2b9
+index 0000000..9573c1d
 --- /dev/null
 +++ b/apps/web/src/components/chat/landedCitations.ts
 @@ -0,0 +1,48 @@
-+import type { AssistantCitation } from "@t3tools/contracts";
++import type { AssistantCitation } from "@t3tools/contracts/assistantCitations";
 +import type { AssistantCitationTarget } from "./AssistantCitationSource";
 +
 +const STORAGE_KEY = "t3code:landed-citations:v1";
@@ -498,13 +498,13 @@ index 00000000..bcf3c2b9
 +  return target;
 +}
 diff --git a/apps/web/src/components/chat/timelineScrollAnchoring.test.tsx b/apps/web/src/components/chat/timelineScrollAnchoring.test.tsx
-index a0d94a7f..f8cf9675 100644
+index dc28174..9e0f5ec 100644
 --- a/apps/web/src/components/chat/timelineScrollAnchoring.test.tsx
 +++ b/apps/web/src/components/chat/timelineScrollAnchoring.test.tsx
 @@ -1,5 +1,5 @@
--import { MessageId, RunId } from "@t3tools/contracts";
+-import { MessageId, RunId } from "@t3tools/contracts/baseSchemas";
 -import { describe, expect, it } from "vite-plus/test";
-+import { EnvironmentId, MessageId, RunId, ThreadId } from "@t3tools/contracts";
++import { EnvironmentId, MessageId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 +import { describe, expect, it, vi } from "vite-plus/test";
  import { observeTimelineRun } from "./timelineScrollAnchoring";
  
@@ -589,32 +589,29 @@ index a0d94a7f..f8cf9675 100644
 +  }
 +});
 diff --git a/apps/web/src/components/chat/timelineScrollAnchoring.ts b/apps/web/src/components/chat/timelineScrollAnchoring.ts
-index 8f399572..48855dc5 100644
+index bdd887a..e08c423 100644
 --- a/apps/web/src/components/chat/timelineScrollAnchoring.ts
 +++ b/apps/web/src/components/chat/timelineScrollAnchoring.ts
-@@ -1,5 +1,5 @@
+@@ -1,4 +1,8 @@
  import type { RunFolds } from "@t3tools/client-runtime/work-log/run-folds";
--import type { MessageId, RunId } from "@t3tools/contracts";
-+import type { AssistantCitation, MessageId, RunId } from "@t3tools/contracts";
++import {
++  AssistantCitation as AssistantCitationSchema,
++  type AssistantCitation,
++} from "@t3tools/contracts/assistantCitations";
+ import type { MessageId, RunId, RunAttemptId } from "@t3tools/contracts/baseSchemas";
  
  export interface TimelineRunObservation {
-   readonly threadKey: string | null;
-@@ -33,7 +33,13 @@ export function observeTimelineRun(
+@@ -33,6 +37,9 @@ export function observeTimelineRun(
    }
    return { observation, anchorMessageId: input.messageId };
  }
--import type { RunAttemptId } from "@t3tools/contracts";
-+import {
-+  AssistantCitation as AssistantCitationSchema,
-+  type RunAttemptId,
-+} from "@t3tools/contracts";
 +import * as Schema from "effect/Schema";
 +
 +const isAssistantCitation = Schema.is(AssistantCitationSchema);
  
  // Match the titlebar fade inset so draft promotion preserves the first row's position.
  export const CHAT_TIMELINE_ANCHOR_OFFSET = 24;
-@@ -92,11 +98,25 @@ export function timelineContentOverflowsViewport(
+@@ -91,11 +98,25 @@ export function timelineContentOverflowsViewport(
    return lastBottom > visibleScrollLength;
  }
  
@@ -640,7 +637,7 @@ index 8f399572..48855dc5 100644
    readonly disclosures?: {
      readonly runs: RunFolds;
      readonly workGroups: ReadonlySet<string>;
-@@ -108,24 +128,158 @@ export interface RememberedTimelinePosition {
+@@ -107,24 +128,158 @@ export interface RememberedTimelinePosition {
    };
  }
  
@@ -802,7 +799,7 @@ index 8f399572..48855dc5 100644
 +  saveTimer ??= setTimeout(saveTimelinePositions, STORAGE_WRITE_DELAY_MS);
  }
 diff --git a/apps/web/src/components/chat/useAssistantCitationTarget.ts b/apps/web/src/components/chat/useAssistantCitationTarget.ts
-index 4be6e594..f9920c67 100644
+index 4be6e59..f9920c6 100644
 --- a/apps/web/src/components/chat/useAssistantCitationTarget.ts
 +++ b/apps/web/src/components/chat/useAssistantCitationTarget.ts
 @@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
@@ -838,7 +835,7 @@ index 4be6e594..f9920c67 100644
      onListLoad,
      alwaysRender:
 diff --git a/apps/web/src/components/chat/useTimelinePositionRestore.ts b/apps/web/src/components/chat/useTimelinePositionRestore.ts
-index 2f88841b..4154f0ee 100644
+index 2f88841..4154f0e 100644
 --- a/apps/web/src/components/chat/useTimelinePositionRestore.ts
 +++ b/apps/web/src/components/chat/useTimelinePositionRestore.ts
 @@ -76,6 +76,29 @@ function rowTargetOffset(

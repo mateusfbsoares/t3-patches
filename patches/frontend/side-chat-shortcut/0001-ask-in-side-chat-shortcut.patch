@@ -1,10 +1,11 @@
 diff --git a/apps/web/src/components/chat/AssistantSelectionToolbar.browser.test.tsx b/apps/web/src/components/chat/AssistantSelectionToolbar.browser.test.tsx
 new file mode 100644
-index 0000000000..dbc03f6f9f
+index 0000000..3cdc86b
 --- /dev/null
 +++ b/apps/web/src/components/chat/AssistantSelectionToolbar.browser.test.tsx
-@@ -0,0 +1,86 @@
-+import { EnvironmentId, type AssistantCitation, ThreadId } from "@t3tools/contracts";
+@@ -0,0 +1,87 @@
++import type { AssistantCitation } from "@t3tools/contracts/assistantCitations";
++import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 +import { useState } from "react";
 +import { page, userEvent } from "vite-plus/test/browser";
 +import { expect, it, vi } from "vite-plus/test";
@@ -91,10 +92,10 @@ index 0000000000..dbc03f6f9f
 +  await expect.element(page.getByRole("toolbar")).toBeVisible();
 +});
 diff --git a/apps/web/src/components/chat/AssistantSelectionToolbar.tsx b/apps/web/src/components/chat/AssistantSelectionToolbar.tsx
-index c3f197e0e0..b5f438d83d 100644
+index cbebc1d..40ba687 100644
 --- a/apps/web/src/components/chat/AssistantSelectionToolbar.tsx
 +++ b/apps/web/src/components/chat/AssistantSelectionToolbar.tsx
-@@ -68,6 +68,7 @@ export function AssistantSelectionToolbar({
+@@ -89,6 +89,7 @@ export function AssistantSelectionToolbar({
    } | null>(null);
    const toolbarRef = useRef<HTMLDivElement>(null);
    const citeButtonRef = useRef<HTMLButtonElement>(null);
@@ -102,7 +103,7 @@ index c3f197e0e0..b5f438d83d 100644
    const actionsRef = useRef<ReturnType<typeof observeSelectionActions> | null>(null);
    const backgroundThread = use(BackgroundThreadContext);
    const hiddenThread = use(HiddenThreadContext);
-@@ -78,20 +79,27 @@ export function AssistantSelectionToolbar({
+@@ -129,20 +130,27 @@ export function AssistantSelectionToolbar({
    const handleKeyDown = useEffectEvent((event: KeyboardEvent) => {
      const toolbar = toolbarRef.current;
      if (!toolbar || event.isComposing || event.defaultPrevented) return;
@@ -134,7 +135,7 @@ index c3f197e0e0..b5f438d83d 100644
          return;
        }
      }
-@@ -227,7 +235,7 @@ export function AssistantSelectionToolbar({
+@@ -446,7 +454,7 @@ export function AssistantSelectionToolbar({
        onDismiss: clear,
      });
      actionsRef.current = actions;
@@ -143,7 +144,7 @@ index c3f197e0e0..b5f438d83d 100644
      if (!hiddenThread) view.document.addEventListener("keydown", handleKeyDown, true);
      view.document.addEventListener("selectionchange", actions.selectionChanged);
      return () => {
-@@ -309,7 +317,17 @@ export function AssistantSelectionToolbar({
+@@ -538,7 +546,17 @@ export function AssistantSelectionToolbar({
          </Button>
        ) : null}
        {onAskInSideChat ? (
@@ -163,10 +164,10 @@ index c3f197e0e0..b5f438d83d 100644
            {gt`Ask in side chat`}
          </Button>
 diff --git a/apps/web/src/components/chat/useChatShortcuts.ts b/apps/web/src/components/chat/useChatShortcuts.ts
-index 09bb3b3e8c..754af60713 100644
+index 85f39c3..9da567b 100644
 --- a/apps/web/src/components/chat/useChatShortcuts.ts
 +++ b/apps/web/src/components/chat/useChatShortcuts.ts
-@@ -235,14 +235,17 @@ export function useChatShortcuts(input: ChatShortcutsInput) {
+@@ -250,14 +250,17 @@ export function useChatShortcuts(input: ChatShortcutsInput) {
  
      if (!inSideChatPane && shouldTypeToFocusComposer(event)) {
        const shortcutContext = getShortcutContext();
@@ -192,10 +193,10 @@ index 09bb3b3e8c..754af60713 100644
          !shortcutContext.previewFocus &&
          !shortcutContext.modelPickerOpen &&
 diff --git a/apps/web/src/components/settings/KeybindingsSettings.logic.ts b/apps/web/src/components/settings/KeybindingsSettings.logic.ts
-index 937d91b14d..b1f4320d7b 100644
+index 6e97437..b902add 100644
 --- a/apps/web/src/components/settings/KeybindingsSettings.logic.ts
 +++ b/apps/web/src/components/settings/KeybindingsSettings.logic.ts
-@@ -619,6 +619,7 @@ const COMMAND_LABELS: Partial<Record<KeybindingCommand, string>> = {
+@@ -624,6 +624,7 @@ const COMMAND_LABELS: Partial<Record<KeybindingCommand, string>> = {
    "chat.newWithoutProject": msg("Chat: New Without Project"),
    "chat.find": msg("Chat: Find"),
    "chat.citeSelection": msg("Chat: Cite Selection"),
@@ -204,10 +205,10 @@ index 937d91b14d..b1f4320d7b 100644
    "modelPicker.toggle": msg("Model Picker: Toggle"),
    "modelPicker.previousProvider": msg("Model Picker: Previous Provider"),
 diff --git a/apps/web/src/state/server.test.ts b/apps/web/src/state/server.test.ts
-index 54dac8d4ef..28a0c0341f 100644
+index 94f2221..4e0045c 100644
 --- a/apps/web/src/state/server.test.ts
 +++ b/apps/web/src/state/server.test.ts
-@@ -171,6 +171,40 @@ describe("createShortcutKeybindingsAtom", () => {
+@@ -175,6 +175,40 @@ describe("createShortcutKeybindingsAtom", () => {
      expect(harness.cmdN()).toBe("chat.newLocal");
    });
  
@@ -249,10 +250,10 @@ index 54dac8d4ef..28a0c0341f 100644
      const emptyOverrides = makeHarness({
        primaryEnvironmentId: PRIMARY,
 diff --git a/docs/user/keybindings.md b/docs/user/keybindings.md
-index fd9aaeed17..e261f9c6b3 100644
+index 55716bd..4e111bb 100644
 --- a/docs/user/keybindings.md
 +++ b/docs/user/keybindings.md
-@@ -88,6 +88,7 @@ The last matching rule in `keybindings.json` wins, even across different command
+@@ -89,6 +89,7 @@ The last matching rule in `keybindings.json` wins, even across different command
  - `thread.previousTurn` / `thread.nextTurn` (unbound by default): Jumps to the previous or next prompt in the open thread, like the minimap arrows.
  - `thread.toggleRead` (unbound by default): Marks the focused thread's latest result read or unread.
  - `chat.citeSelection`: Cites the text selected in an assistant message, like clicking **Cite** (unbound by default).
@@ -261,7 +262,7 @@ index fd9aaeed17..e261f9c6b3 100644
  - `navigation.back` (`mod+[`) / `navigation.forward` (`mod+]`): Moves through visited pages.
  - On desktop, `Ctrl+Tab` (`thread.next`) and `Ctrl+Shift+Tab` (`thread.previous`) cycle through the sidebar in the same order as `mod+1` through `mod+9`. Browsers reserve these shortcuts for tabs.
 diff --git a/docs/user/thread-sidebar.md b/docs/user/thread-sidebar.md
-index 2a52da5c65..a6d15392b8 100644
+index 18cfe22..5745491 100644
 --- a/docs/user/thread-sidebar.md
 +++ b/docs/user/thread-sidebar.md
 @@ -151,7 +151,7 @@ In the desktop app, enable **Settings → Labs → Thread pop-out windows**. The
@@ -274,10 +275,10 @@ index 2a52da5c65..a6d15392b8 100644
  - **Find later**: Listed under **Side chats** in thread details (web/desktop) or above the composer (mobile); hidden from the main sidebar.
  - **Bring results back**: Click **Add to chat** in the side chat, or `@`-mention its title in the parent composer (not readable by external OpenCode servers).
 diff --git a/packages/contracts/src/keybindings.ts b/packages/contracts/src/keybindings.ts
-index 1b5636653f..9beb284164 100644
+index 0de6256..5b70bf5 100644
 --- a/packages/contracts/src/keybindings.ts
 +++ b/packages/contracts/src/keybindings.ts
-@@ -116,6 +116,7 @@ export const STATIC_KEYBINDING_COMMANDS = [
+@@ -123,6 +123,7 @@ export const STATIC_KEYBINDING_COMMANDS = [
    "chat.newWithoutProject",
    "chat.find",
    "chat.citeSelection",
@@ -286,10 +287,10 @@ index 1b5636653f..9beb284164 100644
    "usage.cost",
    "usage.tokens",
 diff --git a/packages/shared/src/keybindings.ts b/packages/shared/src/keybindings.ts
-index 093c9ea23a..03a41d485e 100644
+index 0b2d426..8f8db8b 100644
 --- a/packages/shared/src/keybindings.ts
 +++ b/packages/shared/src/keybindings.ts
-@@ -138,6 +138,9 @@ export const DEFAULT_KEYBINDINGS: ReadonlyArray<KeybindingRule> = [
+@@ -139,6 +139,9 @@ export const DEFAULT_KEYBINDINGS: ReadonlyArray<KeybindingRule> = [
    { key: "mod+shift+n", command: "chat.newLocal", when: "!terminalFocus" },
    { key: "mod+alt+n", command: "chat.newWithoutProject", when: "!terminalFocus" },
    { key: "mod+f", command: "chat.find", when: "!terminalFocus && !previewFocus" },

@@ -1,8 +1,8 @@
 diff --git a/apps/web/src/components/ChatView.browser.test.tsx b/apps/web/src/components/ChatView.browser.test.tsx
-index d7e4309c3b..8d9556c6d0 100644
+index 1ef2b55..0ea982b 100644
 --- a/apps/web/src/components/ChatView.browser.test.tsx
 +++ b/apps/web/src/components/ChatView.browser.test.tsx
-@@ -146,11 +146,24 @@ vi.mock(import("~/lib/imageCompression"), async (original) => {
+@@ -147,11 +147,24 @@ vi.mock(import("~/lib/imageCompression"), async (original) => {
    };
  });
  
@@ -29,7 +29,7 @@ index d7e4309c3b..8d9556c6d0 100644
    const recording = vi.spyOn(uiContextTracker, "peekFormattedContext").mockReturnValue(null);
    return () => recording.mockRestore();
  });
-@@ -201,10 +214,9 @@ it.each(["start", "peekFormattedContext"] as const)("patch gate survives %s fail
+@@ -202,10 +215,9 @@ it.each(["start", "peekFormattedContext"] as const)("patch gate survives %s fail
    expect(incident).not.toContain("private diagnostic sentinel");
  });
  
@@ -42,7 +42,7 @@ index d7e4309c3b..8d9556c6d0 100644
    await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
    await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
    const editor = page.getByTestId("composer-editor");
-@@ -212,14 +224,17 @@ it("patch gate sends UI context as an attachment, not prompt text", async () =>
+@@ -213,14 +225,17 @@ it("patch gate sends UI context as an attachment, not prompt text", async () =>
    await userEvent.keyboard("abc{Enter}");
    await vi.waitFor(() =>
      expect(dispatchedCommands()).toContainEqual(
@@ -67,18 +67,19 @@ index d7e4309c3b..8d9556c6d0 100644
  
  it("a new draft does not load its reserved thread before the server lists it", async () => {
 diff --git a/apps/web/src/components/chat/useComposerSend.ts b/apps/web/src/components/chat/useComposerSend.ts
-index d1a7111023..d7adc5927d 100644
+index 97f631d..c388ad8 100644
 --- a/apps/web/src/components/chat/useComposerSend.ts
 +++ b/apps/web/src/components/chat/useComposerSend.ts
-@@ -39,7 +39,6 @@ import {
-   type ThreadId,
-   ProviderInteractionMode,
-   RuntimeMode,
--  PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
- } from "@t3tools/contracts";
- import { wasBootstrapThreadDeleted, wasLaunchThreadIdTaken } from "@t3tools/client-runtime/errors";
- import {
-@@ -78,14 +77,14 @@ import {
+@@ -33,7 +33,7 @@ import type {
+   ResponseContextRecord,
+   ThreadContextRecord,
+ } from "@t3tools/contracts/composerContext";
+-import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@t3tools/contracts/chatAttachment";
++
+ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+ import type { PreviewAnnotationPayload } from "@t3tools/contracts/ipc";
+ import { DEFAULT_MODEL } from "@t3tools/contracts/model";
+@@ -76,14 +76,14 @@ import {
    COMPOSER_CONTEXT_CLIPBOARD_MIME,
    encodeComposerContextFragment,
  } from "@t3tools/shared/composerContextClipboard";
@@ -95,7 +96,7 @@ index d1a7111023..d7adc5927d 100644
    uiContextTracker,
  } from "../../lib/uiContextTracker";
  import { buildThreadRouteParams } from "../../threadRoutes";
-@@ -1070,21 +1069,17 @@ export function useComposerSend(input: ComposerSendInput) {
+@@ -1068,21 +1068,17 @@ export function useComposerSend(input: ComposerSendInput) {
        return;
      }
      const threadIdForSend = activeThread.id;
@@ -125,7 +126,7 @@ index d1a7111023..d7adc5927d 100644
        sendableTerminalContexts: sendableComposerTerminalContexts,
        previewAnnotations: composerPreviewAnnotations,
 diff --git a/apps/web/src/lib/uiContextTracker.test.ts b/apps/web/src/lib/uiContextTracker.test.ts
-index 1f46307703..459367bad2 100644
+index 1f46307..459367b 100644
 --- a/apps/web/src/lib/uiContextTracker.test.ts
 +++ b/apps/web/src/lib/uiContextTracker.test.ts
 @@ -1,7 +1,7 @@
@@ -173,7 +174,7 @@ index 1f46307703..459367bad2 100644
      const combined = `Move this button here\n\n${block}`;
      const stripped = stripUiContextFromPrompt(combined);
 diff --git a/apps/web/src/lib/uiContextTracker.ts b/apps/web/src/lib/uiContextTracker.ts
-index 046e433da1..0f7b20f9ae 100644
+index 046e433..0f7b20f 100644
 --- a/apps/web/src/lib/uiContextTracker.ts
 +++ b/apps/web/src/lib/uiContextTracker.ts
 @@ -1,13 +1,12 @@

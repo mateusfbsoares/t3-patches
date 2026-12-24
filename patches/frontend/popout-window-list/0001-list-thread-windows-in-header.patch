@@ -1,5 +1,5 @@
 diff --git a/apps/web/src/components/sidebar/SidebarChrome.tsx b/apps/web/src/components/sidebar/SidebarChrome.tsx
-index 553e27a41f..1632f7eb4a 100644
+index bb7a4d2..bc424b8 100644
 --- a/apps/web/src/components/sidebar/SidebarChrome.tsx
 +++ b/apps/web/src/components/sidebar/SidebarChrome.tsx
 @@ -19,6 +19,7 @@ import { hasMcpFailuresAtom } from "../../state/presentation";
@@ -44,11 +44,11 @@ index 553e27a41f..1632f7eb4a 100644
    );
 diff --git a/apps/web/src/components/sidebar/ThreadPopoutList.browser.test.tsx b/apps/web/src/components/sidebar/ThreadPopoutList.browser.test.tsx
 new file mode 100644
-index 0000000000..cf261ef9ee
+index 0000000..547c191
 --- /dev/null
 +++ b/apps/web/src/components/sidebar/ThreadPopoutList.browser.test.tsx
 @@ -0,0 +1,48 @@
-+import { EnvironmentId, ThreadId } from "@t3tools/contracts";
++import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 +import { expect, it, vi } from "vite-plus/test";
 +import { page } from "vite-plus/test/browser";
 +
@@ -98,11 +98,11 @@ index 0000000000..cf261ef9ee
 +});
 diff --git a/apps/web/src/components/sidebar/ThreadPopoutList.tsx b/apps/web/src/components/sidebar/ThreadPopoutList.tsx
 new file mode 100644
-index 0000000000..410649bd3d
+index 0000000..5781c7b
 --- /dev/null
 +++ b/apps/web/src/components/sidebar/ThreadPopoutList.tsx
 @@ -0,0 +1,126 @@
-+import type { ScopedThreadRef } from "@t3tools/contracts";
++import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 +import { AppWindowIcon } from "lucide-react";
 +import { useGT } from "gt-react";
 +import { useState } from "react";
