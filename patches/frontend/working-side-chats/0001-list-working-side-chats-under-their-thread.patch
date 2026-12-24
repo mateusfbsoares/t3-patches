@@ -344,7 +344,7 @@ index ca7ca0b376..9d4352f220 100644
 +      <WorkingSideChatList
 +        thread={thread}
 +        onOpen={(sideChatId) => onOpenSideChat(threadRef, sideChatId)}
-+        className={variant === "outline" ? "ps-1.5" : inFolderVariant ? "ps-7.5" : "ps-2.5"}
++        className={variant === "outline" ? "ps-6" : inFolderVariant ? "ps-12" : "ps-7"}
 +      />
 +    ) : null;
 +  const sideChatListHeight = (thread.workingSideChats?.length ?? 0) * 1.5;
@@ -484,7 +484,7 @@ index 5999165dfe..5247c82a44 100644
          </span>
        ) : null}
 +      {onOpenSideChat ? (
-+        <WorkingSideChatList thread={thread} onOpen={onOpenSideChat} className="-mx-1.5" />
++        <WorkingSideChatList thread={thread} onOpen={onOpenSideChat} className="ms-3 -me-1.5" />
 +      ) : null}
      </div>
    );
