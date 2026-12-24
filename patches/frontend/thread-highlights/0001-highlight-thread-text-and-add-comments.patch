@@ -1,74 +1,5 @@
-diff --git a/apps/web/src/components/chat/AssistantSelectionToolbar.tsx b/apps/web/src/components/chat/AssistantSelectionToolbar.tsx
-index 40ba687090..6ec87998fe 100644
---- a/apps/web/src/components/chat/AssistantSelectionToolbar.tsx
-+++ b/apps/web/src/components/chat/AssistantSelectionToolbar.tsx
-@@ -12,7 +12,13 @@ import {
-   SHIFT_CITE_EVENT,
-   type ShiftCiteDetail,
- } from "~/lib/shiftCite";
--import { MessagesSquareIcon, QuoteIcon, Volume2Icon } from "lucide-react";
-+import {
-+  HighlighterIcon,
-+  MessageSquarePlusIcon,
-+  MessagesSquareIcon,
-+  QuoteIcon,
-+  Volume2Icon,
-+} from "lucide-react";
- import {
-   type MouseEvent,
-   use,
-@@ -30,6 +36,7 @@ import {
-   captureAssistantTextSelection,
-   type AssistantCitationSourceAnchor,
- } from "~/lib/assistantTextSelection";
-+import { THREAD_HIGHLIGHT_SELECTION_EVENT } from "~/lib/threadHighlights";
- import { isEditableFocused } from "~/lib/editableFocus";
- import { useClientSettings } from "~/hooks/useSettings";
- import { distanceToRect, lastPointer, type Point, trackPointer } from "~/lib/lastPointer";
-@@ -504,6 +511,14 @@ export function AssistantSelectionToolbar({
-     view.getSelection()?.removeAllRanges();
-     dismiss();
-   };
-+  const highlightSelection = (openComment: boolean) => {
-+    viewport?.dispatchEvent(
-+      new CustomEvent(THREAD_HIGHLIGHT_SELECTION_EVENT, {
-+        detail: { openComment },
-+      }),
-+    );
-+    dismiss();
-+  };
-   if (!onCite && !onAskInSideChat && !readable) return null;
-   const slot = viewport && findSelectionActionsSlot(viewport);
-   return createPortal(
-@@ -567,6 +582,26 @@ export function AssistantSelectionToolbar({
-           {gt`Read from here`}
-         </Button>
-       ) : null}
-+      <Button
-+        type="button"
-+        size="sm"
-+        variant="ghost"
-+        title="Highlight (Ctrl+Alt+H)"
-+        onClick={() => highlightSelection(false)}
-+      >
-+        <HighlighterIcon aria-hidden="true" />
-+        Highlight
-+      </Button>
-+      <Button
-+        type="button"
-+        size="sm"
-+        variant="ghost"
-+        title="Highlight and comment (Ctrl+Alt+M)"
-+        onClick={() => highlightSelection(true)}
-+      >
-+        <MessageSquarePlusIcon aria-hidden="true" />
-+        Comment
-+      </Button>
-     </div>,
-     slot ?? portalContainer ?? document.body,
-   );
 diff --git a/apps/web/src/components/chat/MessagesTimeline.tsx b/apps/web/src/components/chat/MessagesTimeline.tsx
-index 88b2385c6d..86bf51f16d 100644
+index 88fbe89fdc..0d099c320f 100644
 --- a/apps/web/src/components/chat/MessagesTimeline.tsx
 +++ b/apps/web/src/components/chat/MessagesTimeline.tsx
 @@ -109,6 +109,7 @@ import {
@@ -79,7 +10,7 @@ index 88b2385c6d..86bf51f16d 100644
  import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
  import type { ShortcutMatchContext } from "~/keybindings";
  import { type AssistantCitationRequest } from "./AssistantCitationSource";
-@@ -2030,6 +2031,10 @@ const ConversationTimeline = memo(function ConversationTimeline({
+@@ -2034,6 +2035,10 @@ const ConversationTimeline = memo(function ConversationTimeline({
                  {...(readFromHere ? { readFromHere } : {})}
                />
              ) : null}
@@ -1357,10 +1288,10 @@ index 0000000000..f6570f2429
 +  );
 +}
 diff --git a/apps/web/src/index.css b/apps/web/src/index.css
-index a18aa8e744..6ffb0a17e6 100644
+index 8cdb3d8ae8..3478c00cbb 100644
 --- a/apps/web/src/index.css
 +++ b/apps/web/src/index.css
-@@ -857,6 +857,34 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
+@@ -867,6 +867,34 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
        transparent
      );
    }

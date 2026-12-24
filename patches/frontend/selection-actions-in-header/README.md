@@ -5,7 +5,7 @@ Selecting text in a reply no longer opens a toolbar over it. **Cite**, **Ask in 
 - When the chat is narrow, the buttons show only their icons. Side chats and subagents always do, in their own header.
 - Keyboard shortcuts for these actions work as before.
 - Scrolling hides the buttons for a moment, and they stay hidden while the selection is off screen.
-- Where a chat has no header, the toolbar still opens by the selection. The one in file previews is unchanged.
+- Where a chat has no header, the toolbar still opens by the selection. The ones in file previews and HTML previews are unchanged.
 
 Run `./install.sh selection-actions-in-header` from the repository root, then [activate the frontend](../../../README.md#activate-once).
 

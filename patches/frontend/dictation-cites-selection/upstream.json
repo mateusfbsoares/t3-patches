@@ -12,8 +12,8 @@
       "label": "citing docs",
       "file": "docs/user/composer.md",
       "lines": "\\b[Cc]ite\\b",
-      "fingerprint": "9b3349c498e2987b"
+      "fingerprint": "79be77aa1d6e7de4"
     }
   ],
-  "reviewed": "v0.1.18-nightly.20261223.6701"
+  "reviewed": "v0.1.18-nightly.20261224.6746"
 }

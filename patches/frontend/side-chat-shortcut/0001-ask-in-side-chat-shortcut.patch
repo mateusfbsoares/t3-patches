@@ -1,6 +1,42 @@
+diff --git a/apps/web/src/components/chat/AssistantSelectionMenu.tsx b/apps/web/src/components/chat/AssistantSelectionMenu.tsx
+index 29e7509790..379258abbe 100644
+--- a/apps/web/src/components/chat/AssistantSelectionMenu.tsx
++++ b/apps/web/src/components/chat/AssistantSelectionMenu.tsx
+@@ -11,6 +11,7 @@ export function AssistantSelectionMenu({
+   onBlur,
+   onKeyUp,
+   citeButtonRef,
++  sideChatButtonRef,
+   tooLong,
+   onCite,
+   onAskInSideChat,
+@@ -20,6 +21,8 @@ export function AssistantSelectionMenu({
+   /** Set when the actions sit beside a thread's title instead of floating by the selection. */
+   headerSlot?: HTMLElement | null;
+   citeButtonRef?: Ref<HTMLButtonElement>;
++  /** Passed where the side chat shortcut presses this button, so the chat leaves the key to it. */
++  sideChatButtonRef?: Ref<HTMLButtonElement>;
+   tooLong: boolean;
+   onCite: MouseEventHandler<HTMLButtonElement> | undefined;
+   onAskInSideChat: (() => void) | undefined;
+@@ -72,10 +75,14 @@ export function AssistantSelectionMenu({
+       ) : null}
+       {onAskInSideChat ? (
+         <Button
++          ref={sideChatButtonRef}
+           type="button"
+           size="sm"
+           variant="ghost"
+           disabled={tooLong}
++          data-assistant-side-chat-action={
++            hiddenThread || !sideChatButtonRef ? undefined : tooLong ? "disabled" : "enabled"
++          }
+           onClick={onAskInSideChat}
+         >
+           <MessagesSquareIcon aria-hidden="true" />
 diff --git a/apps/web/src/components/chat/AssistantSelectionToolbar.browser.test.tsx b/apps/web/src/components/chat/AssistantSelectionToolbar.browser.test.tsx
 new file mode 100644
-index 0000000..3cdc86b
+index 0000000000..3cdc86bd04
 --- /dev/null
 +++ b/apps/web/src/components/chat/AssistantSelectionToolbar.browser.test.tsx
 @@ -0,0 +1,87 @@
@@ -92,10 +128,10 @@ index 0000000..3cdc86b
 +  await expect.element(page.getByRole("toolbar")).toBeVisible();
 +});
 diff --git a/apps/web/src/components/chat/AssistantSelectionToolbar.tsx b/apps/web/src/components/chat/AssistantSelectionToolbar.tsx
-index cbebc1d..40ba687 100644
+index 5187763ee9..22c0c453da 100644
 --- a/apps/web/src/components/chat/AssistantSelectionToolbar.tsx
 +++ b/apps/web/src/components/chat/AssistantSelectionToolbar.tsx
-@@ -89,6 +89,7 @@ export function AssistantSelectionToolbar({
+@@ -88,6 +88,7 @@ export function AssistantSelectionToolbar({
    } | null>(null);
    const toolbarRef = useRef<HTMLDivElement>(null);
    const citeButtonRef = useRef<HTMLButtonElement>(null);
@@ -103,7 +139,7 @@ index cbebc1d..40ba687 100644
    const actionsRef = useRef<ReturnType<typeof observeSelectionActions> | null>(null);
    const backgroundThread = use(BackgroundThreadContext);
    const hiddenThread = use(HiddenThreadContext);
-@@ -129,20 +130,27 @@ export function AssistantSelectionToolbar({
+@@ -127,20 +128,27 @@ export function AssistantSelectionToolbar({
    const handleKeyDown = useEffectEvent((event: KeyboardEvent) => {
      const toolbar = toolbarRef.current;
      if (!toolbar || event.isComposing || event.defaultPrevented) return;
@@ -135,7 +171,7 @@ index cbebc1d..40ba687 100644
          return;
        }
      }
-@@ -446,7 +454,7 @@ export function AssistantSelectionToolbar({
+@@ -427,7 +435,7 @@ export function AssistantSelectionToolbar({
        onDismiss: clear,
      });
      actionsRef.current = actions;
@@ -144,27 +180,16 @@ index cbebc1d..40ba687 100644
      if (!hiddenThread) view.document.addEventListener("keydown", handleKeyDown, true);
      view.document.addEventListener("selectionchange", actions.selectionChanged);
      return () => {
-@@ -538,7 +546,17 @@ export function AssistantSelectionToolbar({
-         </Button>
-       ) : null}
-       {onAskInSideChat ? (
--        <Button type="button" size="sm" variant="ghost" disabled={tooLong} onClick={askInSideChat}>
-+        <Button
-+          ref={sideChatButtonRef}
-+          type="button"
-+          size="sm"
-+          variant="ghost"
-+          disabled={tooLong}
-+          data-assistant-side-chat-action={
-+            hiddenThread ? undefined : tooLong ? "disabled" : "enabled"
-+          }
-+          onClick={askInSideChat}
-+        >
-           <MessagesSquareIcon aria-hidden="true" />
-           {gt`Ask in side chat`}
-         </Button>
+@@ -484,6 +492,7 @@ export function AssistantSelectionToolbar({
+       ref={toolbarRef}
+       headerSlot={slot}
+       citeButtonRef={citeButtonRef}
++      sideChatButtonRef={sideChatButtonRef}
+       tooLong={tooLong}
+       onCite={onCite && cite}
+       onAskInSideChat={onAskInSideChat && askInSideChat}
 diff --git a/apps/web/src/components/chat/useChatShortcuts.ts b/apps/web/src/components/chat/useChatShortcuts.ts
-index 85f39c3..9da567b 100644
+index 85f39c37b1..9da567bee5 100644
 --- a/apps/web/src/components/chat/useChatShortcuts.ts
 +++ b/apps/web/src/components/chat/useChatShortcuts.ts
 @@ -250,14 +250,17 @@ export function useChatShortcuts(input: ChatShortcutsInput) {
@@ -193,7 +218,7 @@ index 85f39c3..9da567b 100644
          !shortcutContext.previewFocus &&
          !shortcutContext.modelPickerOpen &&
 diff --git a/apps/web/src/components/settings/KeybindingsSettings.logic.ts b/apps/web/src/components/settings/KeybindingsSettings.logic.ts
-index 6e97437..b902add 100644
+index 6e97437e27..b902add561 100644
 --- a/apps/web/src/components/settings/KeybindingsSettings.logic.ts
 +++ b/apps/web/src/components/settings/KeybindingsSettings.logic.ts
 @@ -624,6 +624,7 @@ const COMMAND_LABELS: Partial<Record<KeybindingCommand, string>> = {
@@ -205,7 +230,7 @@ index 6e97437..b902add 100644
    "modelPicker.toggle": msg("Model Picker: Toggle"),
    "modelPicker.previousProvider": msg("Model Picker: Previous Provider"),
 diff --git a/apps/web/src/state/server.test.ts b/apps/web/src/state/server.test.ts
-index 94f2221..4e0045c 100644
+index 94f2221044..4e0045cd8b 100644
 --- a/apps/web/src/state/server.test.ts
 +++ b/apps/web/src/state/server.test.ts
 @@ -175,6 +175,40 @@ describe("createShortcutKeybindingsAtom", () => {
@@ -250,7 +275,7 @@ index 94f2221..4e0045c 100644
      const emptyOverrides = makeHarness({
        primaryEnvironmentId: PRIMARY,
 diff --git a/docs/user/keybindings.md b/docs/user/keybindings.md
-index 55716bd..4e111bb 100644
+index 55716bd8d7..4e111bb126 100644
 --- a/docs/user/keybindings.md
 +++ b/docs/user/keybindings.md
 @@ -89,6 +89,7 @@ The last matching rule in `keybindings.json` wins, even across different command
@@ -262,20 +287,20 @@ index 55716bd..4e111bb 100644
  - `navigation.back` (`mod+[`) / `navigation.forward` (`mod+]`): Moves through visited pages.
  - On desktop, `Ctrl+Tab` (`thread.next`) and `Ctrl+Shift+Tab` (`thread.previous`) cycle through the sidebar in the same order as `mod+1` through `mod+9`. Browsers reserve these shortcuts for tabs.
 diff --git a/docs/user/thread-sidebar.md b/docs/user/thread-sidebar.md
-index 18cfe22..5745491 100644
+index af84ecfa4a..d9b976dfee 100644
 --- a/docs/user/thread-sidebar.md
 +++ b/docs/user/thread-sidebar.md
 @@ -151,7 +151,7 @@ In the desktop app, enable **Settings → Labs → Thread pop-out windows**. The
  Ask a quick side question about a thread without polluting its history. A side chat starts with the parent thread's context, folder, model, and permissions while the parent keeps working.
  
  - **Start** (web/desktop): Send `/side <question>` or `/btw <question>`, or choose **Side chat** from the right panel's **+** menu.
--- **Ask about a passage** (web/desktop): Select text in an assistant message and click **Ask in side chat**. A new side chat opens with the selection quoted in its composer. Nothing is sent until you send it, and the parent thread's draft stays as it is. The action shows once the thread's worktree is set up, and needs a server that supports side chats.
-+- **Ask about a passage** (web/desktop): Select text in an assistant message and click **Ask in side chat** or press `mod+alt+c`. A new side chat opens with the selection quoted in its composer. Nothing is sent until you send it, and the parent thread's draft stays as it is. The action shows once the thread's worktree is set up, and needs a server that supports side chats.
+-- **Ask about a passage** (web/desktop): Select text in an assistant message or an HTML preview in the chat and click **Ask in side chat**. A new side chat opens with the selection quoted in its composer. Nothing is sent until you send it, and the parent thread's draft stays as it is. The action shows once the thread's worktree is set up, and needs a server that supports side chats.
++- **Ask about a passage** (web/desktop): Select text in an assistant message or an HTML preview in the chat and click **Ask in side chat**, or press `mod+alt+c` with text selected in a message. A new side chat opens with the selection quoted in its composer. Nothing is sent until you send it, and the parent thread's draft stays as it is. The action shows once the thread's worktree is set up, and needs a server that supports side chats.
  - Side chats stay in their original project. To continue in another project, choose **Fork from this response** under a reply, then move the new thread. On web and desktop, **Context from** links back to the thread that supplied the side chat's context.
  - **Find later**: Listed under **Side chats** in thread details (web/desktop) or above the composer (mobile); hidden from the main sidebar.
  - **Bring results back**: Click **Add to chat** in the side chat, or `@`-mention its title in the parent composer (not readable by external OpenCode servers).
 diff --git a/packages/contracts/src/keybindings.ts b/packages/contracts/src/keybindings.ts
-index 0de6256..5b70bf5 100644
+index 0de6256621..5b70bf5eba 100644
 --- a/packages/contracts/src/keybindings.ts
 +++ b/packages/contracts/src/keybindings.ts
 @@ -123,6 +123,7 @@ export const STATIC_KEYBINDING_COMMANDS = [
@@ -287,7 +312,7 @@ index 0de6256..5b70bf5 100644
    "usage.cost",
    "usage.tokens",
 diff --git a/packages/shared/src/keybindings.ts b/packages/shared/src/keybindings.ts
-index 0b2d426..8f8db8b 100644
+index 0b2d4267c9..8f8db8b0c4 100644
 --- a/packages/shared/src/keybindings.ts
 +++ b/packages/shared/src/keybindings.ts
 @@ -139,6 +139,9 @@ export const DEFAULT_KEYBINDINGS: ReadonlyArray<KeybindingRule> = [

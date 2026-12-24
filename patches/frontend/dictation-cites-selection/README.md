@@ -4,7 +4,7 @@ Select text in a reply and press the dictation shortcut (**Ctrl+Shift+D**, Cmd+S
 
 - Press **Enter** to finish and save the comment, or **Ctrl+Enter** to send it too. Holding the shortcut to talk also works.
 - **Esc** stops the recording, and a second **Esc** removes the citation.
-- It works on whatever **Cite** works on: replies and expanded plans, not your own messages. The selection must be visible on screen.
+- It works on whatever **Cite** works on: replies and expanded plans, not your own messages. The selection must be visible on screen. Text selected in an HTML preview is not picked up: use its **Cite** button.
 - With text selected in a side chat, the citation goes to that side chat.
 - If the selection is too long to cite, a warning says so and recording starts in the composer without it.
 - With nothing selected, or when starting from the microphone button, dictation works as before.

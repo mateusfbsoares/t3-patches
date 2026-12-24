@@ -1,16 +1,53 @@
+diff --git a/apps/web/src/components/chat/AssistantSelectionMenu.tsx b/apps/web/src/components/chat/AssistantSelectionMenu.tsx
+index 961824f6b1..29e7509790 100644
+--- a/apps/web/src/components/chat/AssistantSelectionMenu.tsx
++++ b/apps/web/src/components/chat/AssistantSelectionMenu.tsx
+@@ -7,6 +7,7 @@ import { HiddenThreadContext } from "./backgroundThread";
+ export function AssistantSelectionMenu({
+   ref,
+   className = "fixed",
++  headerSlot,
+   onBlur,
+   onKeyUp,
+   citeButtonRef,
+@@ -16,6 +17,8 @@ export function AssistantSelectionMenu({
+   onRead,
+   dismiss,
+ }: Pick<ComponentPropsWithRef<"div">, "ref" | "className" | "onBlur" | "onKeyUp"> & {
++  /** Set when the actions sit beside a thread's title instead of floating by the selection. */
++  headerSlot?: HTMLElement | null;
+   citeButtonRef?: Ref<HTMLButtonElement>;
+   tooLong: boolean;
+   onCite: MouseEventHandler<HTMLButtonElement> | undefined;
+@@ -33,7 +36,14 @@ export function AssistantSelectionMenu({
+       role="toolbar"
+       tabIndex={-1}
+       aria-label={gt`Selection actions`}
+-      className={`${className} z-50 flex flex-wrap gap-0.5 rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-lg`}
++      className={
++        headerSlot
++          ? // Without room for the names, the icons stand alone and screen readers still get the names.
++            headerSlot.dataset.selectionActionsSlot === "icons"
++            ? "flex gap-0.5 [&_button]:w-7 [&_button]:justify-start [&_button]:gap-4 [&_button]:overflow-hidden [&_button]:px-1.5"
++            : "flex gap-0.5 @max-2xl/chat-header:[&_button]:w-7 @max-2xl/chat-header:[&_button]:justify-start @max-2xl/chat-header:[&_button]:gap-4 @max-2xl/chat-header:[&_button]:overflow-hidden @max-2xl/chat-header:[&_button]:px-1.5"
++          : `${className} z-50 flex flex-wrap gap-0.5 rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-lg`
++      }
+       onPointerDown={(event) => event.preventDefault()}
+       onKeyDown={(event) => {
+         event.stopPropagation();
 diff --git a/apps/web/src/components/chat/AssistantSelectionToolbar.tsx b/apps/web/src/components/chat/AssistantSelectionToolbar.tsx
-index f98fb1e..1f75adc 100644
+index 1aa5653574..1b6a6637c8 100644
 --- a/apps/web/src/components/chat/AssistantSelectionToolbar.tsx
 +++ b/apps/web/src/components/chat/AssistantSelectionToolbar.tsx
-@@ -36,6 +36,7 @@ import {
+@@ -35,6 +35,7 @@ import {
    type SelectionPoint,
  } from "~/lib/selectionActions";
  import { useOwnerWindow } from "~/lib/ownerWindow";
 +import { findSelectionActionsSlot, isInSelectionActionsSlot } from "~/lib/selectionActionsSlot";
  import { primaryServerKeybindingsAtom } from "~/state/server";
- import { Button } from "../ui/button";
+ import { AssistantSelectionMenu } from "./AssistantSelectionMenu";
  import { usePortalContainer } from "../ui/portal-container";
-@@ -160,7 +161,7 @@ export function AssistantSelectionToolbar({
+@@ -158,7 +159,7 @@ export function AssistantSelectionToolbar({
    // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- measures the toolbar DOM node and places it beside the selection before paint; its size follows the actions shown
    useLayoutEffect(() => {
      const toolbar = toolbarRef.current;
@@ -19,7 +56,7 @@ index f98fb1e..1f75adc 100644
      const viewport = { width: view.innerWidth, height: view.innerHeight };
      // Set before measuring: a narrow timeline wraps the actions, which changes the height, and
      // an earlier position near the right edge would wrap them sooner.
-@@ -341,9 +342,11 @@ export function AssistantSelectionToolbar({
+@@ -322,9 +323,11 @@ export function AssistantSelectionToolbar({
    };
    const cite = (event: MouseEvent<HTMLButtonElement>) => {
      let { sourceAnchor } = selection;
@@ -32,39 +69,29 @@ index f98fb1e..1f75adc 100644
        !("pointerType" in event.nativeEvent && event.nativeEvent.pointerType === "touch")
      ) {
        const source = sourceAnchor.source.getBoundingClientRect();
-@@ -371,12 +374,20 @@ export function AssistantSelectionToolbar({
+@@ -352,9 +355,11 @@ export function AssistantSelectionToolbar({
      dismiss();
    };
    if (!onCite && !onAskInSideChat && !readable) return null;
 +  const slot = viewport && findSelectionActionsSlot(viewport);
    return createPortal(
-     <div
+     <AssistantSelectionMenu
        ref={toolbarRef}
-       role="toolbar"
-       aria-label={gt`Selection actions`}
--      className="fixed z-50 flex flex-wrap gap-0.5 rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-lg"
-+      className={
-+        slot
-+          ? // Without room for the names, the icons stand alone and screen readers still get the names.
-+            slot.dataset.selectionActionsSlot === "icons"
-+            ? "flex gap-0.5 [&_button]:w-7 [&_button]:justify-start [&_button]:gap-4 [&_button]:overflow-hidden [&_button]:px-1.5"
-+            : "flex gap-0.5 @max-2xl/chat-header:[&_button]:w-7 @max-2xl/chat-header:[&_button]:justify-start @max-2xl/chat-header:[&_button]:gap-4 @max-2xl/chat-header:[&_button]:overflow-hidden @max-2xl/chat-header:[&_button]:px-1.5"
-+          : "fixed z-50 flex flex-wrap gap-0.5 rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-lg"
-+      }
-       onPointerDown={(event) => event.preventDefault()}
-       onKeyDown={(event) => {
-         event.stopPropagation();
-@@ -416,7 +427,7 @@ export function AssistantSelectionToolbar({
-         </Button>
-       ) : null}
-     </div>,
++      headerSlot={slot}
+       citeButtonRef={citeButtonRef}
+       tooLong={tooLong}
+       onCite={onCite && cite}
+@@ -362,7 +367,7 @@ export function AssistantSelectionToolbar({
+       onRead={readable ? read : undefined}
+       dismiss={dismiss}
+     />,
 -    portalContainer ?? document.body,
 +    slot ?? portalContainer ?? document.body,
    );
  }
  
 diff --git a/apps/web/src/components/chat/ChatHeader.tsx b/apps/web/src/components/chat/ChatHeader.tsx
-index 6c58c2b..e5fdcfc 100644
+index f41cb0a268..c54af7fa1a 100644
 --- a/apps/web/src/components/chat/ChatHeader.tsx
 +++ b/apps/web/src/components/chat/ChatHeader.tsx
 @@ -298,7 +298,7 @@ export const ChatHeader = memo(function ChatHeader({
@@ -76,7 +103,7 @@ index 6c58c2b..e5fdcfc 100644
          rightPanelOpen ? "pr-10" : "pr-24",
        )}
        onContextMenu={handleHeaderContextMenu}
-@@ -456,6 +456,7 @@ export const ChatHeader = memo(function ChatHeader({
+@@ -459,6 +459,7 @@ export const ChatHeader = memo(function ChatHeader({
                </T>
              </SharedTooltipTrigger>
            ) : null}
@@ -85,7 +112,7 @@ index 6c58c2b..e5fdcfc 100644
        </WorkspaceBreadcrumb>
        {isServerThread ? <GuestShareIndicator threadRef={activeThreadRef} /> : null}
 diff --git a/apps/web/src/components/chat/SideThreadPane.tsx b/apps/web/src/components/chat/SideThreadPane.tsx
-index 2a194c7..8df5d8e 100644
+index 2a194c7580..8df5d8ee5a 100644
 --- a/apps/web/src/components/chat/SideThreadPane.tsx
 +++ b/apps/web/src/components/chat/SideThreadPane.tsx
 @@ -99,6 +99,7 @@ export function SubagentPaneHeader(props: {
@@ -106,7 +133,7 @@ index 2a194c7..8df5d8e 100644
                <Button
 diff --git a/apps/web/src/components/chat/selectionActionsInHeader.browser.test.tsx b/apps/web/src/components/chat/selectionActionsInHeader.browser.test.tsx
 new file mode 100644
-index 0000000..7276009
+index 0000000000..7276009980
 --- /dev/null
 +++ b/apps/web/src/components/chat/selectionActionsInHeader.browser.test.tsx
 @@ -0,0 +1,80 @@
@@ -192,7 +219,7 @@ index 0000000..7276009
 +});
 diff --git a/apps/web/src/lib/selectionActionsSlot.ts b/apps/web/src/lib/selectionActionsSlot.ts
 new file mode 100644
-index 0000000..39be0f6
+index 0000000000..39be0f6692
 --- /dev/null
 +++ b/apps/web/src/lib/selectionActionsSlot.ts
 @@ -0,0 +1,16 @@
