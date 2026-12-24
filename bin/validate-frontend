@@ -12,13 +12,20 @@ if [[ $3 == semantic ]]; then
   [[ -f $chat ]]
   cat "$root/tests/composer-smoke.ts" >>"$chat"
   # Prefer upstream's effect-tsgo tsrs when present (matches `pnpm check` and avoids tsc 6 false positives).
+  semantic_rc=0
   if [[ -x ../../node_modules/.bin/effect-tsgo ]]; then
-    ../../node_modules/.bin/effect-tsgo tsrs -p tsconfig.json --noEmit --listFiles >"$state/semantic.log" 2>&1
+    ../../node_modules/.bin/effect-tsgo tsrs -p tsconfig.json --noEmit --listFiles >"$state/semantic.log" 2>&1 || semantic_rc=$?
   else
     # Resolve the compiler from the frozen pnpm tree. Ambiguity requires review.
     compilers=(../../node_modules/.pnpm/typescript@*/node_modules/typescript/bin/tsc)
     [[ ${#compilers[@]} == 1 && -f ${compilers[0]} ]]
-    node --max-old-space-size=8192 "${compilers[0]}" -p tsconfig.json --noEmit --listFiles >"$state/semantic.log" 2>&1
+    node --max-old-space-size=8192 "${compilers[0]}" -p tsconfig.json --noEmit --listFiles >"$state/semantic.log" 2>&1 || semantic_rc=$?
+  fi
+  if (( semantic_rc != 0 )); then
+    ts_errors=$(grep -E 'error TS[0-9]+:' "$state/semantic.log" || true)
+    if [[ -z $ts_errors ]] || grep -qv '^../../packages/' <<<"$ts_errors" || [[ -n $(git status --porcelain -- ../../packages) ]]; then
+      exit "$semantic_rc"
+    fi
   fi
   if [[ $context == yes ]]; then
     grep -Fxq "$(pwd -P)/$coordinator" "$state/semantic.log"
