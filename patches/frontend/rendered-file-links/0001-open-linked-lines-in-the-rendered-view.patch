@@ -1,0 +1,624 @@
+diff --git a/apps/web/src/components/files/ChunkedMarkdown.tsx b/apps/web/src/components/files/ChunkedMarkdown.tsx
+index 5803b15c0a..eda112a8c7 100644
+--- a/apps/web/src/components/files/ChunkedMarkdown.tsx
++++ b/apps/web/src/components/files/ChunkedMarkdown.tsx
+@@ -3,7 +3,13 @@ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+ import { classifyMarkdownImageSource } from "@t3tools/client-runtime/markdown-images";
+ import { LegendList, type LegendListRef } from "@legendapp/list/react";
+ import type { Nodes } from "hast";
+-import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
++import {
++  useEffect,
++  useEffectEvent,
++  useRef,
++  useState,
++  type MouseEvent as ReactMouseEvent,
++} from "react";
+ 
+ import {
+   decodeMarkdownFragmentId,
+@@ -26,6 +32,7 @@ import { FileMarkdownPreview, fileMarkdownBaseDir } from "./FileMarkdownPreview"
+ import { RenderedMarkdownFind } from "./RenderedMarkdownFind";
+ import { selectRenderedContentOnSelectAll } from "./fileSurfaceChrome";
+ import { createPositionMemory, previewPositionKey } from "./previewPosition";
++import { findRenderedLines, paintRenderedReveal, scrollRangeToThird } from "./renderedLineReveal";
+ import { buildFileLinkParentSuffixByPath, fileLinkLabel } from "@t3tools/shared/fileLinks";
+ import { maskMarkdownFrontmatter } from "@t3tools/shared/markdownFrontmatter";
+ import { chatMarkdownImageSource } from "@t3tools/shared/markdownHast";
+@@ -438,6 +445,56 @@ function useSelectedRowIndices(container: HTMLElement | null) {
+   return span ? Array.from({ length: span[1] - span[0] + 1 }, (_, i) => span[0] + i) : undefined;
+ }
+ 
++export interface RenderedReveal {
++  readonly line: number;
++  readonly endLine: number | null;
++  readonly requestId: number;
++}
++
++const REVEAL_HOLD_FRAMES = 60;
++
++/**
++ * Rows above the range settle their real heights, and the row itself can re-render, for a while
++ * after mounting. Keep the lines a third of the way down and painted until the user takes over.
++ */
++function holdRevealedRange(
++  first: Range,
++  surface: HTMLElement,
++  locate: () => Range | null,
++  paint: (range: Range) => void,
++) {
++  let range: Range | null = first;
++  let frames = REVEAL_HOLD_FRAMES;
++  let scrolls = true;
++  const view = surface.ownerDocument.defaultView ?? window;
++  const stopScrolling = () => {
++    scrolls = false;
++  };
++  const stop = () => {
++    frames = 0;
++    stopScrolling();
++    surface.removeEventListener("wheel", stopScrolling);
++    surface.removeEventListener("pointerdown", stop, true);
++    view.removeEventListener("keydown", stopScrolling, true);
++  };
++  surface.addEventListener("wheel", stopScrolling, { passive: true });
++  surface.addEventListener("pointerdown", stop, { passive: true, capture: true });
++  view.addEventListener("keydown", stopScrolling, true);
++  const hold = () => {
++    if (frames-- <= 0 || !surface.isConnected) {
++      stop();
++      return;
++    }
++    if (!range || range.collapsed || !range.startContainer.isConnected) {
++      range = locate();
++      if (range) paint(range);
++    }
++    if (range && scrolls) scrollRangeToThird(range, surface);
++    requestAnimationFrame(hold);
++  };
++  requestAnimationFrame(hold);
++}
++
+ /** Renders Markdown pieces in a virtualized list; task offsets are file offsets. */
+ export function ChunkedMarkdown(props: {
+   readonly chunks: readonly MarkdownChunk[];
+@@ -454,6 +511,10 @@ export function ChunkedMarkdown(props: {
+   readonly onTaskListChange?:
+     | ((input: { readonly markerOffset: number; readonly checked: boolean }) => void)
+     | undefined;
++  /** File lines a link points at, shown and tinted in the rendered text. */
++  readonly reveal?: RenderedReveal | null | undefined;
++  /** Whether the reveal found its lines; when not, the caller can show the source instead. */
++  readonly onRevealDone?: ((requestId: number, found: boolean) => void) | undefined;
+ }) {
+   const { chunks, onTaskListChange } = props;
+   const items: ChunkItem[] = [];
+@@ -480,6 +541,101 @@ export function ChunkedMarkdown(props: {
+     configAtom,
+     (config) => config?.environment.capabilities.windowsDrivePaths,
+   );
++  const revealDone = useEffectEvent((requestId: number, found: boolean) =>
++    props.onRevealDone?.(requestId, found),
++  );
++  const handledRevealId = useRef<number | null>(null);
++  const clearRevealPaint = useRef<(() => void) | null>(null);
++  const revealRequestId = props.reveal?.requestId ?? null;
++  const revealLine = props.reveal?.line ?? null;
++  const revealEndLine = props.reveal?.endLine ?? null;
++  const loading = props.loading === true;
++  const { cwd, relativePath } = props;
++  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- scrolls the virtualized list to the linked lines and paints them with a CSS highlight
++  useEffect(() => {
++    if (revealRequestId === null || revealLine === null || !container) return;
++    if (handledRevealId.current === revealRequestId) return;
++    const reveal = { requestId: revealRequestId, line: revealLine, endLine: revealEndLine };
++    let row = -1;
++    let firstLine = 1;
++    for (const [index, chunk] of chunks.entries()) {
++      if (reveal.line < firstLine + chunk.lines) {
++        row = index;
++        break;
++      }
++      firstLine += chunk.lines;
++    }
++    if (row < 0) {
++      if (loading) return;
++      handledRevealId.current = reveal.requestId;
++      revealDone(reveal.requestId, false);
++      return;
++    }
++    const lines = chunks[row]!.text.split(/\r\n|\r|\n/);
++    const target = {
++      lines,
++      start: reveal.line - firstLine,
++      end: Math.min((reveal.endLine ?? reveal.line) - firstLine, lines.length - 1),
++    };
++    const base: LinkBase = {
++      cwd,
++      dir: fileMarkdownBaseDir(cwd, relativePath),
++      homeDirectory,
++      windowsDrivePaths,
++    };
++    const render = (markdown: string) =>
++      renderedMarkdownText(maskMarkdownFrontmatter(markdown), math, base);
++    let cancelled = false;
++    let frameId = 0;
++    const rowElement = () => container.querySelector(`[data-markdown-find-row="${row}"]`);
++    const locate = () => {
++      const element = rowElement();
++      return element ? findRenderedLines(element, target, render) : null;
++    };
++    const paint = (range: Range) => {
++      clearRevealPaint.current?.();
++      clearRevealPaint.current = paintRenderedReveal(range, container);
++    };
++    const finish = (range: Range | null) => {
++      handledRevealId.current = reveal.requestId;
++      if (range) {
++        paint(range);
++        holdRevealedRange(range, container, locate, paint);
++      }
++      revealDone(reveal.requestId, range !== null);
++    };
++    const attempt = (tries: number) => {
++      frameId = requestAnimationFrame(() => {
++        if (cancelled) return;
++        const element = rowElement();
++        const range = locate();
++        // Rows mount a frame or two after the scroll, and their images and math a little later.
++        if (range || tries >= (element ? 10 : 60)) finish(range);
++        else attempt(tries + 1);
++      });
++    };
++    void listRef.current?.scrollToIndex({ index: row, viewPosition: 0.3, animated: false });
++    attempt(0);
++    return () => {
++      cancelled = true;
++      cancelAnimationFrame(frameId);
++    };
++  }, [
++    revealRequestId,
++    revealLine,
++    revealEndLine,
++    container,
++    chunks,
++    loading,
++    cwd,
++    relativePath,
++    homeDirectory,
++    windowsDrivePaths,
++    math,
++  ]);
++  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- removes the CSS highlight this list painted
++  useEffect(() => () => clearRevealPaint.current?.(), []);
++
+   const positionKey = previewPositionKey(
+     props.threadRef.environmentId,
+     props.threadRef.threadId,
+@@ -645,6 +801,10 @@ export function ChunkedMarkdown(props: {
+         return () => ownerDocument.removeEventListener("copy", copyWholeFile);
+       }}
+       className="flex min-h-0 flex-1 flex-col"
++      onPointerDownCapture={() => {
++        clearRevealPaint.current?.();
++        clearRevealPaint.current = null;
++      }}
+       onClickCapture={handleFragmentClickCapture}
+       onKeyDown={selectRenderedContentOnSelectAll}
+     >
+diff --git a/apps/web/src/components/files/DelimitedTablePreview.tsx b/apps/web/src/components/files/DelimitedTablePreview.tsx
+index 32f487b276..91a4b79e34 100644
+--- a/apps/web/src/components/files/DelimitedTablePreview.tsx
++++ b/apps/web/src/components/files/DelimitedTablePreview.tsx
+@@ -7,6 +7,8 @@ export function DelimitedTablePreview(props: {
+   readonly text: string;
+   readonly truncated: boolean;
+   readonly delimiter: "," | "\t";
++  readonly revealLine?: number | null;
++  readonly revealRequestId?: number;
+ }) {
+   return (
+     <Suspense fallback={<FileSurfaceLoading />}>
+diff --git a/apps/web/src/components/files/FilePreviewPanel.browser.test.tsx b/apps/web/src/components/files/FilePreviewPanel.browser.test.tsx
+index d1d91fa1ea..98613f72d2 100644
+--- a/apps/web/src/components/files/FilePreviewPanel.browser.test.tsx
++++ b/apps/web/src/components/files/FilePreviewPanel.browser.test.tsx
+@@ -1148,6 +1148,50 @@ describe("rendered Markdown keyboard scrolling", () => {
+     return list!;
+   };
+ 
++  it("shows a linked Markdown line in the rendered view, tinted, or the source when it is missing", async () => {
++    using _settings = setup();
++    using _style = withAppCss();
++    const preview = (reveal: { line: number; requestId: number } | null) => {
++      state.file = {
++        relativePath: "long.md",
++        contents: longMarkdown,
++        byteLength: longMarkdown.length,
++        truncated: false,
++      };
++      return (
++        <div style={{ height: 600, display: "flex", flexDirection: "column" }}>
++          {filePreview("long.md", null, reveal)}
++        </div>
++      );
++    };
++    const tinted = () => {
++      const highlight = CSS.highlights.get("t3-file-reference");
++      return highlight ? [...highlight].map((range) => range.toString()) : [];
++    };
++    await using screen = await render(preview(null));
++    await vi.waitFor(() => expect(document.querySelector("h2")).not.toBeNull());
++
++    // Line 599 is "Paragraph 150.", far below what the list has mounted.
++    await screen.rerender(preview({ line: 599, requestId: 1 }));
++    await vi.waitFor(() => expect(tinted()).toEqual(["Paragraph 150."]));
++    const paragraph = [...document.querySelectorAll("p")].find(
++      (element) => element.textContent === "Paragraph 150.",
++    )!;
++    const box = paragraph.closest("[data-file-reference-highlights]")!.getBoundingClientRect();
++    const top = paragraph.getBoundingClientRect().top;
++    expect(top).toBeGreaterThan(box.top);
++    expect(top).toBeLessThan(box.bottom);
++    expect(document.querySelector("diffs-container")).toBeNull();
++
++    // A click in the text clears the tint.
++    await userEvent.click(paragraph);
++    expect(tinted()).toEqual([]);
++
++    // A line the rendered text cannot show opens the source instead.
++    await screen.rerender(preview({ line: 5000, requestId: 2 }));
++    await vi.waitFor(() => expect(document.querySelector("diffs-container")).not.toBeNull());
++  });
++
+   it("scrolls with PageDown after clicking the rendered text", async () => {
+     using _settings = setup();
+     using _style = withAppCss();
+diff --git a/apps/web/src/components/files/FilePreviewPanel.tsx b/apps/web/src/components/files/FilePreviewPanel.tsx
+index 0981583c57..4ec5243379 100644
+--- a/apps/web/src/components/files/FilePreviewPanel.tsx
++++ b/apps/web/src/components/files/FilePreviewPanel.tsx
+@@ -124,7 +124,7 @@ import FileBrowserPanel from "./FileBrowserPanel";
+ import { FileExplorerPane } from "./FileExplorerPane";
+ import { FileBreadcrumbs } from "./FileBreadcrumbs";
+ import { breadcrumbPathOf, retainedBreadcrumbTrail, trailChildOf } from "./filePath";
+-import { ChunkedMarkdown } from "./ChunkedMarkdown";
++import { ChunkedMarkdown, type RenderedReveal } from "./ChunkedMarkdown";
+ import { createPositionMemory, PreviewPositionKey, previewPositionKey } from "./previewPosition";
+ import { splitMarkdown } from "@t3tools/shared/markdownChunks";
+ import {
+@@ -1526,6 +1526,8 @@ function RenderedMarkdownSurface({
+   workspaceMutationId,
+   readOnly,
+   onPendingChange,
++  reveal,
++  onRevealDone,
+ }: Omit<
+   EditableFileSurfaceProps,
+   | "resolvedTheme"
+@@ -1539,6 +1541,8 @@ function RenderedMarkdownSurface({
+   threadRef: ScopedThreadRef;
+   readOnly: boolean;
+   workspaceMutationId: string | null;
++  reveal: RenderedReveal | null;
++  onRevealDone: (requestId: number, found: boolean) => void;
+ }) {
+   const saveTarget = { environmentId, cwd, relativePath };
+   useFileSaveSession(saveTarget, onPendingChange);
+@@ -1562,6 +1566,8 @@ function RenderedMarkdownSurface({
+       threadRef={threadRef}
+       workspaceMutationId={workspaceMutationId}
+       onTaskListChange={onTaskListChange}
++      reveal={reveal}
++      onRevealDone={onRevealDone}
+     />
+   );
+ }
+@@ -1768,11 +1774,41 @@ function FilePreviewPanelContent({
+   const revealHandled =
+     revealLine === null ||
+     (handledReveal?.path === relativePath && handledReveal.requestId === revealRequestId);
++  // Rendered Markdown shows a linked line itself. A line it cannot find opens the source, as does
++  // a truncated file, whose streaming viewer does not mark lines in rendered text.
++  const [missedRenderedReveal, setMissedRenderedReveal] = useState<{
++    path: string;
++    requestId: number;
++  } | null>(null);
++  const renderedRevealMissed =
++    missedRenderedReveal?.path === relativePath &&
++    missedRenderedReveal.requestId === revealRequestId;
+   const markdownRenderable = isMarkdown && (file.data?.byteLength ?? 0) <= FULL_TEXT_MAX_BYTES;
+-  const renderMarkdown = markdownRenderable && renderMarkdownPreferred && revealHandled;
++  const renderMarkdown =
++    markdownRenderable &&
++    renderMarkdownPreferred &&
++    (revealHandled || (!renderedRevealMissed && file.data?.truncated !== true));
++  const settleReveal = () => {
++    if (requestedPath === null || attachment !== undefined) return;
++    if (onSettleReveal) {
++      onSettleReveal(requestedPath, revealRequestId);
++    } else if (!dialog) {
++      useRightPanelStore.getState().settleFileReveal(threadRef, requestedPath, revealRequestId);
++    }
++  };
++  const finishRenderedReveal = (requestId: number, found: boolean) => {
++    if (relativePath === null || requestId !== revealRequestId) return;
++    if (!found) {
++      setMissedRenderedReveal({ path: relativePath, requestId });
++      return;
++    }
++    setHandledReveal({ path: relativePath, requestId });
++    settleReveal();
++  };
+   const renderMermaid = isMermaid && renderMermaidPreferred && revealHandled;
+   const renderBrowserFile = isPdf || (isHtml && renderBrowserFilePreferred && revealHandled);
+-  const renderTable = tableDelimiter !== null && renderTablePreferred && revealHandled;
++  // The table marks a linked line's row itself.
++  const renderTable = tableDelimiter !== null && renderTablePreferred;
+   const renderedMode = isMermaid
+     ? ("mermaid" as const)
+     : isMarkdown
+@@ -2123,15 +2159,7 @@ function FilePreviewPanelContent({
+                     : null,
+                 );
+                 // The local flag resets on remount; settle the stored reveal so the choice sticks.
+-                if (pressed && requestedPath !== null && attachment === undefined) {
+-                  if (onSettleReveal) {
+-                    onSettleReveal(requestedPath, revealRequestId);
+-                  } else if (!dialog) {
+-                    useRightPanelStore
+-                      .getState()
+-                      .settleFileReveal(threadRef, requestedPath, revealRequestId);
+-                  }
+-                }
++                if (pressed) settleReveal();
+               }}
+             >
+               {rendered ? (
+@@ -2453,6 +2481,12 @@ function FilePreviewPanelContent({
+                   file.data.truncated || file.data.readOnly === true || isHostFile || !canWriteFiles
+                 }
+                 onPendingChange={handlePendingChange}
++                reveal={
++                  revealHandled || revealLine === null
++                    ? null
++                    : { line: revealLine, endLine: null, requestId: revealRequestId }
++                }
++                onRevealDone={finishRenderedReveal}
+               />
+             ) : tableDelimiter && renderTable ? (
+               <DelimitedTablePreview
+@@ -2461,6 +2495,8 @@ function FilePreviewPanelContent({
+                 text={file.data.contents}
+                 truncated={file.data.truncated}
+                 delimiter={tableDelimiter}
++                revealLine={revealLine}
++                revealRequestId={revealRequestId}
+               />
+             ) : file.data.truncated ||
+               file.data.readOnly === true ||
+diff --git a/apps/web/src/components/files/VirtualTablePreview.tsx b/apps/web/src/components/files/VirtualTablePreview.tsx
+index 67f6fc1b83..a5bcf1500a 100644
+--- a/apps/web/src/components/files/VirtualTablePreview.tsx
++++ b/apps/web/src/components/files/VirtualTablePreview.tsx
+@@ -249,7 +249,7 @@ function RowPage(
+             className={
+               props.source
+                 ? `flex min-h-[29px] font-mono ${props.revealLine != null && Math.min(props.count, Math.max(1, props.revealLine)) === index + 1 ? "bg-primary/10" : ""}`
+-                : `flex min-h-[29px] border-b border-border/60 ${(index - (props.header ? 1 : 0)) % 2 ? "bg-muted/30" : ""}`
++                : `flex min-h-[29px] border-b border-border/60 ${props.revealLine != null && Math.min(props.count, Math.max(1, props.revealLine)) === index + 1 ? "bg-primary/10" : (index - (props.header ? 1 : 0)) % 2 ? "bg-muted/30" : ""}`
+             }
+             style={rowMinHeight ? { minHeight: rowMinHeight } : undefined}
+             data-preview-reveal={
+diff --git a/apps/web/src/components/files/renderedLineReveal.ts b/apps/web/src/components/files/renderedLineReveal.ts
+new file mode 100644
+index 0000000000..5559884674
+--- /dev/null
++++ b/apps/web/src/components/files/renderedLineReveal.ts
+@@ -0,0 +1,185 @@
++import { findThreadSearchOccurrences } from "@t3tools/shared/threadSearch";
++
++import {
++  collectFindRuns,
++  findRunRange,
++  type FindRun,
++} from "~/components/chat/threadFindHighlights";
++
++export const RENDERED_REVEAL_HIGHLIGHT = "t3-file-reference";
++export const RENDERED_REVEAL_ATTRIBUTE = "data-file-reference-highlights";
++
++// Long lines match by their start (or end), so a wrapped paragraph's line still finds itself.
++const NEEDLE_MAX_CHARS = 80;
++
++export interface RenderedLineTarget {
++  /** Source lines of the piece, already split. */
++  readonly lines: readonly string[];
++  /** 0-based index of the first and last referenced line within `lines`. */
++  readonly start: number;
++  readonly end: number;
++}
++
++/** What a source line probably shows once rendered, most faithful guess first. */
++export function renderedLineNeedles(line: string, render: (markdown: string) => string): string[] {
++  const rendered = render(line)
++    .split("\0")
++    .map((block) => block.trim())
++    .filter(Boolean)
++    .join(" ");
++  const stripped = line
++    .replace(/^\s*>\s?/, "")
++    .replace(/^\s*#{1,6}\s+/, "")
++    .replace(/^\s*(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?/, "")
++    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
++    .replace(/[*_`~|]/g, " ")
++    .trim();
++  const cell = line
++    .split("|")
++    .map((part) => part.trim())
++    .reduce((longest, part) => (part.length > longest.length ? part : longest), "");
++  return [...new Set([rendered, line.trim(), stripped, cell])].filter(
++    (needle) => /[\p{L}\p{N}]/u.test(needle) && needle.length >= 2,
++  );
++}
++
++interface Occurrence {
++  readonly run: FindRun;
++  readonly offset: number;
++  readonly length: number;
++  /** Position in the row's text, with one separator between runs. */
++  readonly global: number;
++}
++
++function occurrences(runs: readonly FindRun[], needle: string): Occurrence[] {
++  const found: Occurrence[] = [];
++  let base = 0;
++  for (const run of runs) {
++    const lengths: number[] = [];
++    const offsets = findThreadSearchOccurrences(run.text, needle, lengths);
++    offsets.forEach((offset, index) =>
++      found.push({ run, offset, length: lengths[index]!, global: base + offset }),
++    );
++    base += run.text.length + 1;
++  }
++  return found;
++}
++
++function nearest(
++  runs: readonly FindRun[],
++  needles: readonly string[],
++  expected: number,
++  from: number,
++  edge: "start" | "end",
++): Occurrence | null {
++  for (const full of needles) {
++    const needle =
++      full.length <= NEEDLE_MAX_CHARS
++        ? full
++        : edge === "start"
++          ? full.slice(0, NEEDLE_MAX_CHARS)
++          : full.slice(-NEEDLE_MAX_CHARS);
++    let best: Occurrence | null = null;
++    for (const occurrence of occurrences(runs, needle.trim())) {
++      if (occurrence.global < from) continue;
++      if (
++        best === null ||
++        Math.abs(occurrence.global - expected) < Math.abs(best.global - expected)
++      ) {
++        best = occurrence;
++      }
++    }
++    if (best) return best;
++  }
++  return null;
++}
++
++/** The first line at or after `from` (or before, going back) that shows any text. */
++function textLine(
++  target: RenderedLineTarget,
++  from: number,
++  step: 1 | -1,
++  render: (markdown: string) => string,
++): { index: number; needles: string[] } | null {
++  for (
++    let index = from;
++    index >= 0 && index < target.lines.length && Math.abs(index - from) <= 20;
++    index += step
++  ) {
++    const needles = renderedLineNeedles(target.lines[index]!, render);
++    if (needles.length > 0) return { index, needles };
++  }
++  return null;
++}
++
++/** A range over the rendered text of the target's lines inside `row`, or null if not found. */
++export function findRenderedLines(
++  row: Element,
++  target: RenderedLineTarget,
++  render: (markdown: string) => string,
++): Range | null {
++  const runs = collectFindRuns(row, true);
++  if (runs.length === 0) return null;
++  const first = textLine(target, target.start, 1, render);
++  if (!first) return null;
++  const expectedAt = (index: number) => render(target.lines.slice(0, index).join("\n")).length;
++  const start = nearest(runs, first.needles, expectedAt(first.index), 0, "start");
++  if (!start) return null;
++  const startRange = findRunRange(start.run, start.offset, start.length);
++  if (!startRange) return null;
++  const last = target.end > first.index ? textLine(target, target.end, -1, render) : null;
++  const end =
++    last && last.index > first.index
++      ? nearest(runs, last.needles, expectedAt(last.index), start.global, "end")
++      : null;
++  const endRange = end ? findRunRange(end.run, end.offset, end.length) : null;
++  const range = new Range();
++  range.setStart(startRange.startContainer, startRange.startOffset);
++  const close = endRange ?? startRange;
++  range.setEnd(close.endContainer, close.endOffset);
++  // A one-line reference to a wrapped paragraph line shows the whole line, not just its start.
++  if (!endRange && first.needles[0] && first.needles[0].length > NEEDLE_MAX_CHARS) {
++    const tail = nearest(runs, first.needles, start.global, start.global, "end");
++    const tailRange = tail ? findRunRange(tail.run, tail.offset, tail.length) : null;
++    if (tailRange) range.setEnd(tailRange.endContainer, tailRange.endOffset);
++  }
++  return range;
++}
++
++function scrollerOf(element: Element | null, surface: Element): HTMLElement | null {
++  for (; element && element !== surface.parentElement; element = element.parentElement) {
++    if (!(element instanceof HTMLElement)) continue;
++    const { overflowY } = getComputedStyle(element);
++    if (/auto|scroll/.test(overflowY) && element.scrollHeight > element.clientHeight) {
++      return element;
++    }
++  }
++  return null;
++}
++
++/** Puts the range a third of the way down its scroller; returns how far it had to move. */
++export function scrollRangeToThird(range: Range, surface: Element): number {
++  const scroller = scrollerOf(range.startContainer.parentElement, surface);
++  if (!scroller) return 0;
++  const rect = range.getBoundingClientRect();
++  const box = scroller.getBoundingClientRect();
++  const delta = rect.top - box.top - box.height / 3;
++  scroller.scrollTop += delta;
++  return delta;
++}
++
++/** Paints `range` with the reference tint until the returned function clears it. */
++export function paintRenderedReveal(range: Range, surface: HTMLElement): () => void {
++  const view = surface.ownerDocument.defaultView;
++  const highlights = view?.CSS.highlights;
++  if (!highlights || !view.Highlight) return () => {};
++  const highlight = new view.Highlight(range);
++  highlights.set(RENDERED_REVEAL_HIGHLIGHT, highlight);
++  surface.setAttribute(RENDERED_REVEAL_ATTRIBUTE, "");
++  return () => {
++    if (highlights.get(RENDERED_REVEAL_HIGHLIGHT) === highlight) {
++      highlights.delete(RENDERED_REVEAL_HIGHLIGHT);
++    }
++    surface.removeAttribute(RENDERED_REVEAL_ATTRIBUTE);
++  };
++}
+diff --git a/apps/web/src/index.css b/apps/web/src/index.css
+index a18aa8e744..8cdb3d8ae8 100644
+--- a/apps/web/src/index.css
++++ b/apps/web/src/index.css
+@@ -537,6 +537,16 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
+   );
+ }
+ 
++/* A file link's lines in rendered Markdown, tinted like the line it marks in source view. */
++[data-file-reference-highlights]::highlight(t3-file-reference),
++[data-file-reference-highlights] ::highlight(t3-file-reference) {
++  background-color: color-mix(in oklab, var(--primary) 18%, transparent);
++
++  @variant dark {
++    background-color: color-mix(in oklab, var(--primary) 45%, transparent);
++  }
++}
++
+ /* Formulas take the find tint whole; a text highlight through their SVG hides glyphs. Highlight
+    selectors never match the dark variant, so these keep the colours text matches really show. */
+ [data-thread-find-highlights] [data-markdown-math="inline"][data-thread-find-match="match"],
