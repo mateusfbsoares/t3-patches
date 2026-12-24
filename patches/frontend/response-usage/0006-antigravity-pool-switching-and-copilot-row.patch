@@ -94,7 +94,7 @@ index f78162c..bb53fd9 100644
                </span>
              )}
            </span>
-@@ -191,27 +211,50 @@ function RowCells({
+@@ -191,27 +211,59 @@ function RowCells({
    readonly hasResets: boolean;
  }) {
    const gt = useGT();
@@ -118,26 +118,44 @@ index f78162c..bb53fd9 100644
    return (
      <>
 -      <span className="col-start-1 inline-flex items-center gap-1.5 whitespace-nowrap">
+-        <ProviderInstanceIcon
+-          driverKind={driverKind}
+-          displayName={PROVIDER_DISPLAY_NAMES[driverKind] ?? name}
+-          iconClassName="size-3"
+-        />
+-        <span className="sr-only">{name}</span>
 +      <span className="col-start-1 inline-flex items-center gap-1 whitespace-nowrap">
-         <ProviderInstanceIcon
-           driverKind={driverKind}
-           displayName={PROVIDER_DISPLAY_NAMES[driverKind] ?? name}
-+          acpRegistryAgentId={acpRegistryAgentId}
-+          acpRegistryIconUrl={acpRegistryIconUrl}
-           iconClassName="size-3"
-         />
-         <span className="sr-only">{name}</span>
 +        {pool === "3p" ? (
 +          <>
-+            <span
++            <svg
 +              aria-hidden
-+              className="text-[10px] font-bold leading-none tracking-[-0.1em] opacity-85"
++              viewBox="0 0 12 12"
++              className="size-3 shrink-0 opacity-45"
++              fill="none"
 +            >
-+              ++
++              <path
++                d="M6 0.5V7.5C6 8.6 6.9 9.5 8 9.5H11"
++                stroke="currentColor"
++                strokeWidth="1.25"
++                strokeLinecap="round"
++              />
++            </svg>
++            <span className="sr-only">
++              {name} ({gt`Claude/GPT`})
 +            </span>
-+            <span className="sr-only">{gt`Claude/GPT`}</span>
 +          </>
-+        ) : null}
++        ) : (
++          <>
++            <ProviderInstanceIcon
++              driverKind={driverKind}
++              displayName={PROVIDER_DISPLAY_NAMES[driverKind] ?? name}
++              acpRegistryAgentId={acpRegistryAgentId}
++              acpRegistryIconUrl={acpRegistryIconUrl}
++              iconClassName="size-3"
++            />
++            <span className="sr-only">{name}</span>
++          </>
++        )}
          {isDefault ? (
            <>
              <StarIcon aria-hidden className="size-2.5 shrink-0 fill-current opacity-85" />
@@ -150,7 +168,7 @@ index f78162c..bb53fd9 100644
          {effort ? <span>{effort}</span> : null}
        </span>
        {session || weekly ? (
-@@ -219,6 +262,8 @@ function RowCells({
+@@ -219,6 +271,8 @@ function RowCells({
            <span className="sr-only">{gt`Session`} </span>
            {session ? <Limit {...session} /> : UNKNOWN}
          </span>
