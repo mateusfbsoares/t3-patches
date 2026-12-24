@@ -1,0 +1,104 @@
+diff --git a/apps/web/src/components/sidebar/SidebarThreadRow.tsx b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
+index 57958a97db..aa99a92148 100644
+--- a/apps/web/src/components/sidebar/SidebarThreadRow.tsx
++++ b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
+@@ -3,6 +3,7 @@ import { useSharedThreadPullRequestBadge } from "~/state/pullRequests";
+ import { useAtomMount, useAtomValue } from "@effect/atom-react";
+ import { asLaunchingThread, isThreadRunWorking } from "@t3tools/client-runtime/state/thread-inbox";
+ import { ThreadHoverCard, ThreadHoverCardTrigger } from "../ThreadHoverCard";
++import { ThreadNotesCount } from "./ThreadNotesCount";
+ import { SnoozeHoverPicker } from "./SnoozeHoverPicker";
+ import { ThreadTerminalStatusButton } from "../ThreadStatusIndicators";
+ import { discardComposerDraft } from "../../lib/discardComposerDraft";
+@@ -1095,12 +1096,12 @@ export function resolveSidebarThreadStatus(
+           icon: "connection" as const,
+           className: "text-muted-foreground",
+         }
+-      : resolveThreadStatusPresentation(gt, {
++      : (resolveThreadStatusPresentation(gt, {
+           status,
+           goal: thread.goal?.status === "active",
+           woke: isWoke,
+           unread: isUnread,
+-        }) ?? resolveSideChatsStatusPresentation(gt, thread.workingSideChats?.length ?? 0);
++        }) ?? resolveSideChatsStatusPresentation(gt, thread.workingSideChats?.length ?? 0));
+   return { status, topStatus, isWoke, isUnread };
+ }
+ 
+@@ -1251,7 +1252,9 @@ type SidebarThreadRowProps = {
+   timestampFormat: TimestampFormat;
+   onThreadClick: (event: ReactMouseEvent, threadRef: ScopedThreadRef) => void;
+   onThreadActivate: (threadRef: ScopedThreadRef) => void;
+-  onOpenSideChat?: ((threadRef: ScopedThreadRef, sideChatId: SidebarThreadSummary["id"]) => void) | undefined;
++  onOpenSideChat?:
++    | ((threadRef: ScopedThreadRef, sideChatId: SidebarThreadSummary["id"]) => void)
++    | undefined;
+   onStartRename: (threadRef: ScopedThreadRef, title: string) => void;
+   onRenameTitleChange: (title: string) => void;
+   onCommitRename: (threadRef: ScopedThreadRef, title: string) => void;
+@@ -2071,6 +2074,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+             data-testid="sidebar-thread-model"
+             className="pointer-events-none inline-flex min-w-0 max-w-full shrink items-center gap-1"
+           >
++            <ThreadNotesCount threadKey={`${thread.environmentId}:${thread.id}`} />
+             {providerIcon}
+             {resolvedModel.currentLabel ? (
+               <span className="max-w-32 min-w-0 truncate text-2xs leading-none font-normal text-secondary-label/80">
+diff --git a/apps/web/src/components/sidebar/ThreadNotesCount.browser.test.tsx b/apps/web/src/components/sidebar/ThreadNotesCount.browser.test.tsx
+new file mode 100644
+index 0000000000..7716d15cab
+--- /dev/null
++++ b/apps/web/src/components/sidebar/ThreadNotesCount.browser.test.tsx
+@@ -0,0 +1,23 @@
++import { describe, expect, it } from "vite-plus/test";
++
++import {
++  addThreadNote,
++  removeThreadAnnotation,
++  THREAD_HIGHLIGHTS_STORAGE_KEY,
++} from "~/lib/threadHighlights";
++import { render } from "../../../test/render";
++import { ThreadNotesCount } from "./ThreadNotesCount";
++
++describe("ThreadNotesCount", () => {
++  it("counts a thread's highlights and notes, and shows nothing without any", async () => {
++    window.localStorage.removeItem(THREAD_HIGHLIGHTS_STORAGE_KEY);
++    const screen = await render(<ThreadNotesCount threadKey="env:thread" />);
++    const badge = () => document.querySelector("[data-testid='sidebar-thread-notes-count']");
++    expect(badge()).toBeNull();
++    const note = addThreadNote("env:thread", "Come back");
++    await expect.poll(() => badge()?.textContent).toBe("1");
++    removeThreadAnnotation("env:thread", note.id);
++    await expect.poll(badge).toBeNull();
++    await screen.unmount();
++  });
++});
+diff --git a/apps/web/src/components/sidebar/ThreadNotesCount.tsx b/apps/web/src/components/sidebar/ThreadNotesCount.tsx
+new file mode 100644
+index 0000000000..dcf2888595
+--- /dev/null
++++ b/apps/web/src/components/sidebar/ThreadNotesCount.tsx
+@@ -0,0 +1,23 @@
++import { MessageSquareTextIcon } from "lucide-react";
++import { useSyncExternalStore } from "react";
++
++import { getThreadAnnotations, subscribeThreadAnnotations } from "~/lib/threadHighlights";
++
++/** How many highlights and notes a thread holds: the number on its Thread notes tab. */
++export function ThreadNotesCount({ threadKey }: { threadKey: string }) {
++  const count = useSyncExternalStore(
++    subscribeThreadAnnotations,
++    () => getThreadAnnotations(threadKey).length,
++    () => 0,
++  );
++  if (count === 0) return null;
++  return (
++    <span
++      data-testid="sidebar-thread-notes-count"
++      className="mr-1 inline-flex shrink-0 items-center gap-0.5 text-2xs leading-none font-medium tabular-nums text-warning"
++    >
++      <MessageSquareTextIcon className="size-3" />
++      {count}
++    </span>
++  );
++}
