@@ -12,14 +12,14 @@ Search                            ≡  ✎
 - **Snoozed** shows the snooze clock icon; **Snoozed**, **Archived** and **Settled** are fainter when inactive.
 - **Archived** lists T3 Code's own archived threads, newest first, for threads you want to keep and come back to without them waiting in Snoozed. Archive a thread with the archive button that appears between snooze and settle when you hover its row, or from its row menu. The hover buttons are icons only, without the Settle label. T3 Code cannot open an archived thread, so clicking one unarchives and opens it; the button on a hovered row unarchives it without opening. Archived threads are also listed in **Settings → Archived threads**, and T3 Code never deletes them on its own.
 - **Inbox** holds unsent drafts, pinned threads and active threads that are not running. A running thread, pinned or grouped too, lists only in **Working** and comes back to Inbox when it finishes, so the two counts never overlap.
-- In Inbox, a group with running threads shows the working icon on its heading. A group whose threads are all running keeps its heading in Inbox with that icon, so you can still see it.
+- In Inbox, a group with running threads shows the working icon on its heading. A group whose threads are all running keeps its heading in Inbox with that icon and a `0` count, so you can still see it. Collapsed groups also keep their thread count visible beside any status icon.
 - The open thread shows only in its own tab.
 - **Search** still covers every tab, and hides the tabs while you type.
 - Thread shortcuts (next, previous, jump to number) follow the tab that is open.
 - A narrow sidebar swaps the Archived, Settled, Snoozed and Inbox labels for icons, in that order, and the narrowest one drops the Archived count.
 - You can no longer drag a thread to Settled, or out of Snoozed and Settled. Use the buttons or menu on the row. Reordering in the inbox and dragging a thread to the composer still work.
 
-New text appears in English in every language. The second patch only updates official tests, so nothing visible changes if it is skipped. The third adds the Archived tab, and the fourth the archive button on hovered rows, and the fifth keeps running threads out of Inbox and marks groups that have them.
+New text appears in English in every language. The second patch only updates official tests, so nothing visible changes if it is skipped. The third adds the Archived tab, the fourth the archive button on hovered rows, the fifth keeps running threads out of Inbox and marks groups that have them, and the sixth keeps group counts visible beside status icons.
 
 Run `./install.sh sidebar-tabs` from the repository root, then [activate the frontend](../../../README.md#activate-once).
 

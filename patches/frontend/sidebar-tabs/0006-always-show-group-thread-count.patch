@@ -1,0 +1,85 @@
+diff --git a/apps/web/src/components/Sidebar.tabs.browser.test.tsx b/apps/web/src/components/Sidebar.tabs.browser.test.tsx
+index 78cadca..d90c3f4 100644
+--- a/apps/web/src/components/Sidebar.tabs.browser.test.tsx
++++ b/apps/web/src/components/Sidebar.tabs.browser.test.tsx
+@@ -209,3 +209,28 @@ it("shows working group indicators in the inbox without listing working members"
+   await expect.poll(() => heading(allWorking.id)).not.toBeNull();
+   expect(spinner(heading(allWorking.id))).toBeNull();
+ });
++
++it("keeps the thread count visible alongside status icons on group headings", async () => {
++  setup();
++  const failedGroup = { id: "failed-group", name: "Failed group" };
++  const workingGroup = { id: "working-group", name: "Working group" };
++  const failedMember = thread("Failed member", {
++    group: failedGroup,
++    runtime: { ...running.runtime, status: "failed", lastError: "boom" },
++  });
++  const workingMember = thread("Working member", { group: workingGroup, ...running });
++  vi.mocked(useQuietThreadShells).mockReturnValue([failedMember, workingMember]);
++  await using screen = await render(ui(304));
++
++  const allWorkingHeading = screen.getByText("Working group").element().closest("li");
++  expect(allWorkingHeading?.querySelector(".lucide-circle-dashed")).not.toBeNull();
++  expect(allWorkingHeading?.textContent).toMatch(/0$/);
++
++  const failedHeading = () =>
++    screen.container.querySelector<HTMLButtonElement>(
++      `button[data-sidebar-row="group:active:${failedGroup.id}"]`,
++    );
++  failedHeading()!.click();
++  await expect.poll(() => failedHeading()?.getAttribute("aria-expanded")).toBe("false");
++  expect(failedHeading()?.textContent).toMatch(/Failed.*1$/);
++});
+diff --git a/apps/web/src/components/sidebar/SidebarThreadGroup.tsx b/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
+index 6affbab..f2c48c1 100644
+--- a/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
++++ b/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
+@@ -260,6 +260,9 @@ export function SidebarWorkingGroupHeading({ group }: { group: ThreadGroup }) {
+         {group.name}
+       </span>
+       <GroupWorkingStatus />
++      <span className="flex min-w-3 justify-center text-xs font-normal text-secondary-label tabular-nums">
++        0
++      </span>
+     </li>
+   );
+ }
+@@ -453,26 +456,23 @@ export function SidebarThreadGroup(props: {
+             <span className="sr-only">{gt`Pull requests: ${{ count: pullRequestLabel }}`}</span>
+           </span>
+         ) : null}
++        {status ? (
++          <span className="flex shrink-0 items-center">
++            <TopStatusIcon
++              icon={status.icon}
++              className={status.icon === "waiting" ? "text-info-foreground" : status.className}
++            />
++            <span className="sr-only">{status.label}</span>
++          </span>
++        ) : null}
+         <span
+           className={cn(
+             "flex min-w-3 justify-center text-xs font-normal text-secondary-label tabular-nums not-any-pointer-coarse:group-has-[[data-sidebar-action-for]:focus-visible]/thread-group:opacity-0 not-any-pointer-coarse:group-any-hover/thread-group:opacity-0",
+             menuOpen && "not-any-pointer-coarse:opacity-0",
+           )}
+         >
+-          {status ? (
+-            <>
+-              <TopStatusIcon
+-                icon={status.icon}
+-                className={status.icon === "waiting" ? "text-info-foreground" : status.className}
+-              />
+-              <span className="sr-only">{status.label}</span>
+-            </>
+-          ) : (
+-            <>
+-              {members.length}
+-              {props.outline.partial ? "+" : null}
+-            </>
+-          )}
++          {members.length}
++          {props.outline.partial ? "+" : null}
+         </span>
+       </button>
+       <Menu
