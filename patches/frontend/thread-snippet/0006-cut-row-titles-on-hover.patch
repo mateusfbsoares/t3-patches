@@ -1,5 +1,5 @@
 diff --git a/apps/web/src/components/sidebar/SidebarThreadRow.tsx b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
-index b9648526..af40a643 100644
+index b9648526..59256f62 100644
 --- a/apps/web/src/components/sidebar/SidebarThreadRow.tsx
 +++ b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
 @@ -1095,6 +1095,21 @@ const NO_INTENT_PREFETCH = {
@@ -24,17 +24,22 @@ index b9648526..af40a643 100644
  export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowProps) {
    const gt = useGT();
    const messages = useMessages();
-@@ -1520,6 +1535,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
-               )
-             : cn(
-                 titleOverflowClassName,
-+                // The hover controls narrow the title: cut it at the lines it has, so the row
-+                // and the ones under it stay put.
-+                "group-any-hover/sidebar-row:line-clamp-(--title-lines,1) group-has-[:focus-visible]/sidebar-row:line-clamp-(--title-lines,1)",
-                 "group-focus-within/sidebar-row:text-foreground group-hover/sidebar-row:text-foreground",
-                 shouldRecede
-                   ? "text-secondary-label"
-@@ -2123,7 +2141,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -1483,7 +1498,13 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+       (titleLine === "middle" || (titleLine === "bottom" && titleSetToWrap)));
+   const titleWraps = variant === "card" && (titleGrows || titleSetToWrap);
+   const titleOverflowClassName = titleGrows
+-    ? "wrap-break-word whitespace-normal"
++    ? cn(
++        "wrap-break-word whitespace-normal",
++        // Beside the hover controls, which narrow it, cut the title at the lines it has, so the
++        // row and the ones under it stay put.
++        variant !== "card" &&
++          "group-any-hover/sidebar-row:line-clamp-(--title-lines,1) group-has-[:focus-visible]/sidebar-row:line-clamp-(--title-lines,1)",
++      )
+     : titleWraps
+       ? "line-clamp-2 break-words whitespace-normal"
+       : "truncate";
+@@ -2123,7 +2144,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                {outline && shows("projectIcon") ? projectFavicon : null}
                {draftIndicator}
              </span>
