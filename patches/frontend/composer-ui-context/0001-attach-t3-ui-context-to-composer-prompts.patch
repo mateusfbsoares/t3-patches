@@ -1,11 +1,11 @@
 diff --git a/apps/web/src/components/ChatView.browser.test.tsx b/apps/web/src/components/ChatView.browser.test.tsx
-index 3c00a95..22cd04b 100644
+index 9bfa73a2..1f8feef5 100644
 --- a/apps/web/src/components/ChatView.browser.test.tsx
 +++ b/apps/web/src/components/ChatView.browser.test.tsx
-@@ -140,6 +140,54 @@ vi.mock(import("~/lib/imageCompression"), async (original) => {
+@@ -147,6 +147,54 @@ vi.mock(import("~/lib/imageCompression"), async (original) => {
    };
  });
-
+ 
 +import { stripUiContextFromPrompt, uiContextTracker } from "~/lib/uiContextTracker";
 +
 +it("patch gate observes real draft updates and clearing", async () => {
@@ -57,7 +57,7 @@ index 3c00a95..22cd04b 100644
  it("a new draft does not load its reserved thread before the server lists it", async () => {
    using _environment = installFakeEnvironment([]);
    using fetchSpy = vi.spyOn(globalThis, "fetch");
-@@ -1416,7 +1464,7 @@ it("sends a Codex follow-up on a cold Claude thread without compacting first", a
+@@ -1430,7 +1478,7 @@ it("sends a Codex follow-up on a cold Claude thread without compacting first", a
    const messages = () =>
      dispatchedCommands().flatMap((command) =>
        command.type === "message.dispatch"
@@ -68,7 +68,7 @@ index 3c00a95..22cd04b 100644
    const sent = { text: "keep going", instanceId: CODEX_PROVIDER.instanceId };
 diff --git a/apps/web/src/components/UiContextTrackerCoordinator.tsx b/apps/web/src/components/UiContextTrackerCoordinator.tsx
 new file mode 100644
-index 0000000..3fc7b93
+index 00000000..3fc7b93b
 --- /dev/null
 +++ b/apps/web/src/components/UiContextTrackerCoordinator.tsx
 @@ -0,0 +1,76 @@
@@ -149,7 +149,7 @@ index 0000000..3fc7b93
 +  return null;
 +}
 diff --git a/apps/web/src/components/chat/TimelineUserMessageRow.tsx b/apps/web/src/components/chat/TimelineUserMessageRow.tsx
-index 7d35af3..824f776 100644
+index fe5c814e..a588420b 100644
 --- a/apps/web/src/components/chat/TimelineUserMessageRow.tsx
 +++ b/apps/web/src/components/chat/TimelineUserMessageRow.tsx
 @@ -75,6 +75,7 @@ import { MessageCopyButton } from "./MessageCopyButton";
@@ -206,12 +206,12 @@ index 7d35af3..824f776 100644
          <div className="flex w-full max-w-[80%] min-w-0 flex-wrap-reverse items-center justify-end gap-x-2 pe-1">
            {footerActions}
 diff --git a/apps/web/src/components/chat/composerPromptHistory.ts b/apps/web/src/components/chat/composerPromptHistory.ts
-index 0d89b2f..6ed4fad 100644
+index 84a2a264..acda58e8 100644
 --- a/apps/web/src/components/chat/composerPromptHistory.ts
 +++ b/apps/web/src/components/chat/composerPromptHistory.ts
 @@ -21,7 +21,12 @@ import { collectComposerPromptInlineTokens } from "@t3tools/client-runtime/compo
  import { PLAN_IMPLEMENTATION_PROMPT_PREFIX } from "../../proposedPlan";
-
+ 
  const CLAUDE_ULTRATHINK_PREFIX = "Ultrathink:\n";
 -const LEGACY_CONTEXT_TAGS = ["terminal_context", "element_context", "preview_annotation"] as const;
 +const LEGACY_CONTEXT_TAGS = [
@@ -220,14 +220,14 @@ index 0d89b2f..6ed4fad 100644
 +  "preview_annotation",
 +  "t3_ui_context",
 +] as const;
-
+ 
  const isThreadContextRecord = Schema.is(ThreadContextRecord);
  const isEnvironmentContextRecord = Schema.is(EnvironmentContextRecord);
 diff --git a/apps/web/src/components/chat/useComposerSend.ts b/apps/web/src/components/chat/useComposerSend.ts
-index bd91001..10408bb 100644
+index c0d4d70e..58023b75 100644
 --- a/apps/web/src/components/chat/useComposerSend.ts
 +++ b/apps/web/src/components/chat/useComposerSend.ts
-@@ -81,6 +81,8 @@ import { newMessageId, newThreadId } from "~/lib/utils";
+@@ -79,6 +79,8 @@ import { newMessageId, newThreadId } from "~/lib/utils";
  import { planAdvanceToNextThread } from "../../advanceToNextThread";
  import { useNewThreadHandler } from "../../hooks/useHandleNewThread";
  import { readPendingWorkspaceDefault } from "../../lib/draftWorkspaceDefaults";
@@ -236,7 +236,7 @@ index bd91001..10408bb 100644
  import { buildThreadRouteParams } from "../../threadRoutes";
  import {
    beginBackgroundDraftSubmissionByRef,
-@@ -1221,13 +1223,18 @@ export function useComposerSend(input: ComposerSendInput) {
+@@ -1229,13 +1231,18 @@ export function useComposerSend(input: ComposerSendInput) {
      );
      const messageIdForSend = newMessageId();
      const messageCreatedAt = new Date().toISOString();
@@ -262,7 +262,7 @@ index bd91001..10408bb 100644
      if (
        isCurrentRouteThread() &&
        composerRef.current?.validateProviderInput(outgoingMessageText) === false
-@@ -1251,12 +1258,16 @@ export function useComposerSend(input: ComposerSendInput) {
+@@ -1259,12 +1266,16 @@ export function useComposerSend(input: ComposerSendInput) {
          setThreadError(threadIdForSend, resolved.error);
          return;
        }
@@ -279,19 +279,19 @@ index bd91001..10408bb 100644
 -      multipleTargets.push(resolved);
 +      multipleTargets.push(resolvedWithUiContext);
      }
-
+ 
      const draftBeforePreparation = useComposerDraftStore
-@@ -1596,6 +1607,7 @@ export function useComposerSend(input: ComposerSendInput) {
-     if (sentDraftThreadRef) markPromotedDraftThreadByRef(sentDraftThreadRef);
+@@ -1605,6 +1616,7 @@ export function useComposerSend(input: ComposerSendInput) {
+     const wasFollowUpDraft = isFollowUpDraft(composerDraftTarget);
      const messageSent = Promise.withResolvers<void>();
      clearComposerDraftContent(composerDraftTarget, { keepSavedUntil: messageSent.promise });
 +    optionalRecording("reset", () => uiContextTracker.reset());
      writeToEditor("");
-
+ 
      const title = deriveComposerSendTitle(sendSnapshot, m);
 diff --git a/apps/web/src/lib/uiContextBoundary.ts b/apps/web/src/lib/uiContextBoundary.ts
 new file mode 100644
-index 0000000..09ed0cf
+index 00000000..09ed0cf2
 --- /dev/null
 +++ b/apps/web/src/lib/uiContextBoundary.ts
 @@ -0,0 +1,81 @@
@@ -378,7 +378,7 @@ index 0000000..09ed0cf
 +}
 diff --git a/apps/web/src/lib/uiContextTracker.test.ts b/apps/web/src/lib/uiContextTracker.test.ts
 new file mode 100644
-index 0000000..1affdfd
+index 00000000..1affdfdc
 --- /dev/null
 +++ b/apps/web/src/lib/uiContextTracker.test.ts
 @@ -0,0 +1,137 @@
@@ -521,7 +521,7 @@ index 0000000..1affdfd
 +});
 diff --git a/apps/web/src/lib/uiContextTracker.ts b/apps/web/src/lib/uiContextTracker.ts
 new file mode 100644
-index 0000000..c428449
+index 00000000..c428449b
 --- /dev/null
 +++ b/apps/web/src/lib/uiContextTracker.ts
 @@ -0,0 +1,726 @@
@@ -1252,7 +1252,7 @@ index 0000000..c428449
 +  doc.addEventListener("selectionchange", guarded("selection", onSelectionChange), { signal });
 +}
 diff --git a/apps/web/src/routes/__root.tsx b/apps/web/src/routes/__root.tsx
-index 40996cd..124e6e8 100644
+index ba416ab7..fc9a6a4c 100644
 --- a/apps/web/src/routes/__root.tsx
 +++ b/apps/web/src/routes/__root.tsx
 @@ -45,6 +45,7 @@ import { DesktopHostRequestNotice } from "../components/cloud/HostRequests";
@@ -1272,7 +1272,7 @@ index 40996cd..124e6e8 100644
    );
  }
 diff --git a/apps/web/src/speech/voiceInputSession.ts b/apps/web/src/speech/voiceInputSession.ts
-index a7cb892..e0ce012 100644
+index 5421351a..47f2728e 100644
 --- a/apps/web/src/speech/voiceInputSession.ts
 +++ b/apps/web/src/speech/voiceInputSession.ts
 @@ -438,6 +438,7 @@ export class VoiceInputSession {
@@ -1281,7 +1281,7 @@ index a7cb892..e0ce012 100644
      for (const listener of this.listeners) listener();
 +    for (const listener of globalVoiceSnapshotListeners) listener(snapshot);
    }
-
+ 
    private publishActivity(activity: VoiceInputSessionActivity): void {
 @@ -637,3 +638,12 @@ export function hasPresentedActiveVoiceInput(): boolean {
    }

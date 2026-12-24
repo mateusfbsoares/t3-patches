@@ -1,5 +1,5 @@
 diff --git a/apps/web/src/components/ChatView.browser.test.tsx b/apps/web/src/components/ChatView.browser.test.tsx
-index f34683a..1eefd75 100644
+index f34683a2..1eefd75e 100644
 --- a/apps/web/src/components/ChatView.browser.test.tsx
 +++ b/apps/web/src/components/ChatView.browser.test.tsx
 @@ -825,7 +825,7 @@ it("/fork from the command menu leaves a draft with an image alone, as sending /
@@ -32,7 +32,7 @@ index f34683a..1eefd75 100644
  
  it("returns focus to the pop-out composer when one of its menus closes", async () => {
 diff --git a/apps/web/src/components/ChatView.tsx b/apps/web/src/components/ChatView.tsx
-index 48266ff..1b5a9f0 100644
+index d602918e..5f1bed07 100644
 --- a/apps/web/src/components/ChatView.tsx
 +++ b/apps/web/src/components/ChatView.tsx
 @@ -237,7 +237,6 @@ import { PopoverCreateHandle } from "./ui/popover";
@@ -111,7 +111,7 @@ index 48266ff..1b5a9f0 100644
    // The citation goes to the side chat's own draft, unsent; this thread's draft stays as it is.
    const askInSideChatStable = useStableCallback((citation: AssistantCitation) =>
 diff --git a/apps/web/src/components/chat/ThreadRelationshipsControl.tsx b/apps/web/src/components/chat/ThreadRelationshipsControl.tsx
-index dc34239..45cf5ab 100644
+index dc342397..45cf5ab4 100644
 --- a/apps/web/src/components/chat/ThreadRelationshipsControl.tsx
 +++ b/apps/web/src/components/chat/ThreadRelationshipsControl.tsx
 @@ -105,7 +105,6 @@ import {
@@ -133,7 +133,7 @@ index dc34239..45cf5ab 100644
    });
    const toggleSubagents = () => {
 diff --git a/apps/web/src/components/chat/threadFindStore.ts b/apps/web/src/components/chat/threadFindStore.ts
-index 0fc309c..55cf38d 100644
+index 0fc309c8..55cf38d3 100644
 --- a/apps/web/src/components/chat/threadFindStore.ts
 +++ b/apps/web/src/components/chat/threadFindStore.ts
 @@ -69,7 +69,7 @@ export function threadFindStoreOf(view: Window): typeof useThreadFindStore {
@@ -146,7 +146,7 @@ index 0fc309c..55cf38d 100644
  }
  
 diff --git a/apps/web/src/components/chat/useRightPanelActions.ts b/apps/web/src/components/chat/useRightPanelActions.ts
-index d4498f6..d36bbd5 100644
+index d4498f67..d36bbd5a 100644
 --- a/apps/web/src/components/chat/useRightPanelActions.ts
 +++ b/apps/web/src/components/chat/useRightPanelActions.ts
 @@ -276,7 +276,7 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
@@ -159,7 +159,7 @@ index d4498f6..d36bbd5 100644
      focusActivePanelTerminal(activeThreadRef);
    };
 diff --git a/apps/web/src/hooks/useProactivePanels.ts b/apps/web/src/hooks/useProactivePanels.ts
-index bd62327..f898a3b 100644
+index bd623277..f898a3b9 100644
 --- a/apps/web/src/hooks/useProactivePanels.ts
 +++ b/apps/web/src/hooks/useProactivePanels.ts
 @@ -41,7 +41,6 @@ export function useProactivePanels(input: {
@@ -198,7 +198,7 @@ index bd62327..f898a3b 100644
      proactivePullRequestsKey,
      proactiveActiveSubagentsKey,
 diff --git a/apps/web/src/lib/revealThreadTerminal.test.ts b/apps/web/src/lib/revealThreadTerminal.test.ts
-index bf28f0d..2301c93 100644
+index bf28f0d3..2301c93e 100644
 --- a/apps/web/src/lib/revealThreadTerminal.test.ts
 +++ b/apps/web/src/lib/revealThreadTerminal.test.ts
 @@ -1,10 +1,9 @@
@@ -240,7 +240,7 @@ index bf28f0d..2301c93 100644
 -  expect(drawerState()).toMatchObject({ terminalOpen: true, activeTerminalId: "drawer-terminal" });
 -});
 diff --git a/apps/web/src/lib/revealThreadTerminal.ts b/apps/web/src/lib/revealThreadTerminal.ts
-index 9eac713..f745054 100644
+index 9eac713b..f7450541 100644
 --- a/apps/web/src/lib/revealThreadTerminal.ts
 +++ b/apps/web/src/lib/revealThreadTerminal.ts
 @@ -1,12 +1,7 @@
@@ -279,13 +279,13 @@ index 9eac713..f745054 100644
      }
    }
 diff --git a/apps/web/src/lib/sideChatPane.ts b/apps/web/src/lib/sideChatPane.ts
-index 8692739..6b1b8cc 100644
+index 9700044f..74047396 100644
 --- a/apps/web/src/lib/sideChatPane.ts
 +++ b/apps/web/src/lib/sideChatPane.ts
 @@ -15,7 +15,7 @@ import { getClientSettings } from "../hooks/useSettings";
  import { linkedThreadRouteParams } from "../linkedThreadSurface";
  import { isElementOfAnyWindow } from "./ownerWindow";
- import { rightPanelHostRef, useRightPanelStore } from "../rightPanelStore";
+ import { openPanelInPlace, rightPanelHostRef, useRightPanelStore } from "../rightPanelStore";
 -import { isThreadPoppedOut } from "../threadPopoutStore";
 +import { isThreadPoppedOut, revealThreadPopout } from "../threadPopoutStore";
  
@@ -303,7 +303,7 @@ index 8692739..6b1b8cc 100644
   */
  export function resolveThreadOpenRoute(
    threadRef: ScopedThreadRef,
-@@ -48,17 +47,17 @@ export function resolveThreadOpenRoute(
+@@ -48,18 +47,18 @@ export function resolveThreadOpenRoute(
    const parentThreadId = thread?.lineage.sideChat === true ? thread.lineage.parentThreadId : null;
    if (parentThreadId === null) return threadRef;
    const parentRef = scopeThreadRef(threadRef.environmentId, parentThreadId);
@@ -311,7 +311,8 @@ index 8692739..6b1b8cc 100644
 +  if (fromPopout && isThreadPoppedOut(threadRef)) {
      return threadRef;
    }
-   useRightPanelStore.getState().openThread(parentRef, threadRef.threadId);
+   // The caller goes to the parent itself.
+   openPanelInPlace(() => useRightPanelStore.getState().openThread(parentRef, threadRef.threadId));
 +  revealThreadPopout(parentRef);
    return parentRef;
  }
@@ -324,7 +325,7 @@ index 8692739..6b1b8cc 100644
   */
  function canOpenThreadInPanel(
    threadRef: ScopedThreadRef,
-@@ -66,11 +65,7 @@ function canOpenThreadInPanel(
+@@ -67,11 +66,7 @@ function canOpenThreadInPanel(
  ): panelRef is ScopedThreadRef {
    if (panelRef === null) return false;
    const host = rightPanelHostRef(panelRef);
@@ -337,7 +338,7 @@ index 8692739..6b1b8cc 100644
  }
  
  /**
-@@ -111,7 +106,7 @@ export function openLinkedThreadRead(input: {
+@@ -112,7 +107,7 @@ export function openLinkedThreadRead(input: {
    const place = resolveSideThreadOpenTarget({
      preference: getClientSettings().sideThreadOpenTarget,
      intent: input.intent,
@@ -347,7 +348,7 @@ index 8692739..6b1b8cc 100644
    if (place === "panel" && panelRef !== null) {
      useRightPanelStore.getState().openLinkedThread(panelRef, target);
 diff --git a/apps/web/src/rightPanelStore.ts b/apps/web/src/rightPanelStore.ts
-index 5f18c3b..ee68853 100644
+index 214c018f..d1d1ef1a 100644
 --- a/apps/web/src/rightPanelStore.ts
 +++ b/apps/web/src/rightPanelStore.ts
 @@ -314,7 +314,7 @@ interface RightPanelStoreState {
@@ -359,7 +360,7 @@ index 5f18c3b..ee68853 100644
    setThreadPanelOpen: (
      ref: ScopedThreadRef,
      presentation: ThreadPanelPresentation,
-@@ -1703,20 +1703,12 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
+@@ -1754,20 +1754,12 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
              return maximized ? { ...rest, maximized: true } : rest;
            }),
          ),
@@ -385,8 +386,8 @@ index 5f18c3b..ee68853 100644
          ),
        setThreadPanelOpen: (ref, presentation, open) =>
          set((state) => ({
-@@ -1843,27 +1835,6 @@ useRightPanelStore.subscribe((next, previous) => {
-   }
+@@ -1901,27 +1893,6 @@ useRightPanelStore.subscribe(() => {
+   show?.();
  });
  
 -function isConversationSurface(surface: RightPanelSurface) {

@@ -1,5 +1,5 @@
 diff --git a/apps/web/src/components/chat/HeaderThreadNotices.tsx b/apps/web/src/components/chat/HeaderThreadNotices.tsx
-index ee8992d986..8636b9986a 100644
+index bbcfd4c9..0bceb598 100644
 --- a/apps/web/src/components/chat/HeaderThreadNotices.tsx
 +++ b/apps/web/src/components/chat/HeaderThreadNotices.tsx
 @@ -23,8 +23,17 @@ function NoticeRow(props: { notice: HeaderThreadNotice; onOpened?: () => void })
@@ -67,7 +67,7 @@ index ee8992d986..8636b9986a 100644
          type="button"
          className="flex size-4.5 shrink-0 items-center justify-center rounded-full text-muted-foreground/70 transition-colors hover:bg-foreground/8 hover:text-foreground"
 diff --git a/apps/web/src/components/chat/headerThreadNotices.browser.test.tsx b/apps/web/src/components/chat/headerThreadNotices.browser.test.tsx
-index 01117c7240..142dad1719 100644
+index 99983ad2..c0d55b92 100644
 --- a/apps/web/src/components/chat/headerThreadNotices.browser.test.tsx
 +++ b/apps/web/src/components/chat/headerThreadNotices.browser.test.tsx
 @@ -6,6 +6,7 @@ import { expect, it, vi } from "vite-plus/test";
@@ -140,10 +140,10 @@ index 01117c7240..142dad1719 100644
 +  expect(document.querySelector("[data-slot=header-thread-notices]")).toBeNull();
 +});
 diff --git a/apps/web/src/components/ui/toast.tsx b/apps/web/src/components/ui/toast.tsx
-index 1bd32585fc..ad4a8ed835 100644
+index 579a3ff0..cd52a66d 100644
 --- a/apps/web/src/components/ui/toast.tsx
 +++ b/apps/web/src/components/ui/toast.tsx
-@@ -24,6 +24,7 @@ import {
+@@ -25,6 +25,7 @@ import {
  } from "lucide-react";
  
  import { cn } from "~/lib/utils";
@@ -151,15 +151,15 @@ index 1bd32585fc..ad4a8ed835 100644
  import { Button, buttonVariants } from "~/components/ui/button";
  import { useComposerDraftStore } from "~/composerDraftStore";
  import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
-@@ -47,6 +48,7 @@ export type ThreadToastData = {
-   onClose?: (() => void) | undefined;
+@@ -49,6 +50,7 @@ export type ThreadToastData = {
    dismissAfterVisibleMs?: number;
    hideCopyButton?: boolean;
+   copyText?: string;
 +  placement?: "chat-header";
    additionalActions?: ReadonlyArray<{
      id: string;
      props: ComponentPropsWithoutRef<"button">;
-@@ -108,7 +110,51 @@ function createBufferedToastManager(): BaseToastManager {
+@@ -110,7 +112,51 @@ function createBufferedToastManager(): BaseToastManager {
    };
  }
  
@@ -213,7 +213,7 @@ index 1bd32585fc..ad4a8ed835 100644
  type ToastId = ReturnType<typeof toastManager.add>;
  const threadToastVisibleTimeoutRemainingMs = new Map<ToastId, number>();
 diff --git a/apps/web/src/headerThreadNotices.ts b/apps/web/src/headerThreadNotices.ts
-index a47496c687..f3c6c7eeed 100644
+index a47496c6..f3c6c7ee 100644
 --- a/apps/web/src/headerThreadNotices.ts
 +++ b/apps/web/src/headerThreadNotices.ts
 @@ -1,4 +1,4 @@

@@ -22,8 +22,8 @@
       "file": "apps/web/src/lib/sideChatPane.ts",
       "from": "export function resolveThreadOpenRoute(",
       "to": "\n}",
-      "fingerprint": "a939475924d79e6d"
+      "fingerprint": "8d369a96ad93ec72"
     }
   ],
-  "reviewed": "v0.1.18-nightly.20261221.6574"
+  "reviewed": "v0.1.18-nightly.20261224.6733"
 }
