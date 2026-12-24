@@ -92,10 +92,10 @@ index 88b2385c6d..86bf51f16d 100644
                data={rows}
 diff --git a/apps/web/src/components/chat/ThreadHighlightsLayer.browser.test.tsx b/apps/web/src/components/chat/ThreadHighlightsLayer.browser.test.tsx
 new file mode 100644
-index 0000000000..c23264d7c8
+index 0000000000..ea6909bb90
 --- /dev/null
 +++ b/apps/web/src/components/chat/ThreadHighlightsLayer.browser.test.tsx
-@@ -0,0 +1,137 @@
+@@ -0,0 +1,171 @@
 +import { useState } from "react";
 +import { beforeEach, describe, expect, it } from "vite-plus/test";
 +
@@ -232,13 +232,47 @@ index 0000000000..c23264d7c8
 +
 +    await screen.unmount();
 +  });
++
++  it("cancels and removes a newly created highlight when Escape is pressed", async () => {
++    const screen = await render(<Harness wide />);
++
++    const para = document.querySelector<HTMLElement>("[data-message-id='msg-1'] p")!;
++    const rect = para.getBoundingClientRect();
++    window.dispatchEvent(
++      new PointerEvent("pointermove", {
++        clientX: rect.left + 20,
++        clientY: rect.top + rect.height / 2,
++        bubbles: true,
++      }),
++    );
++    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Alt", bubbles: true }));
++    window.dispatchEvent(new KeyboardEvent("keyup", { key: "Alt", bubbles: true }));
++
++    await expect
++      .poll(() => document.querySelector("[data-thread-highlight-editor] textarea"))
++      .not.toBeNull();
++
++    const textarea = document.querySelector<HTMLTextAreaElement>(
++      "[data-thread-highlight-editor] textarea",
++    )!;
++    textarea.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
++
++    await expect
++      .poll(() => document.querySelector("[data-thread-highlight-editor]"))
++      .toBeNull();
++    await expect
++      .poll(() => CSS.highlights.get("t3-thread-highlight")?.size ?? 0)
++      .toBe(0);
++
++    await screen.unmount();
++  });
 +});
 diff --git a/apps/web/src/components/chat/ThreadHighlightsLayer.tsx b/apps/web/src/components/chat/ThreadHighlightsLayer.tsx
 new file mode 100644
-index 0000000000..0bf210f3ca
+index 0000000000..b3335b53ee
 --- /dev/null
 +++ b/apps/web/src/components/chat/ThreadHighlightsLayer.tsx
-@@ -0,0 +1,1021 @@
+@@ -0,0 +1,1048 @@
 +import {
 +  HighlighterIcon,
 +  MessageSquarePlusIcon,
@@ -258,6 +292,7 @@ index 0000000000..0bf210f3ca
 +} from "react";
 +import { createPortal } from "react-dom";
 +
++import { Button } from "../ui/button";
 +import {
 +  addThreadHighlight,
 +  addThreadNote,
@@ -390,6 +425,7 @@ index 0000000000..0bf210f3ca
 +
 +  const [hoveredId, setHoveredId] = useState<string | null>(null);
 +  const [editingHighlightId, setEditingHighlightId] = useState<string | null>(null);
++  const [editingHighlightIsNew, setEditingHighlightIsNew] = useState(false);
 +  const [draftComment, setDraftComment] = useState("");
 +
 +  const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
@@ -560,6 +596,7 @@ index 0000000000..0bf210f3ca
 +      setUserSelectionRect(null);
 +      if (openComment) {
 +        setEditingHighlightId(created.id);
++        setEditingHighlightIsNew(true);
 +        setDraftComment("");
 +      }
 +      return true;
@@ -763,6 +800,7 @@ index 0000000000..0bf210f3ca
 +      for (const item of geometriesRef.current) {
 +        if (isPointInsideRange(item.range, event.clientX, event.clientY)) {
 +          setEditingHighlightId(item.highlight.id);
++          setEditingHighlightIsNew(false);
 +          setDraftComment(item.highlight.comment);
 +          return;
 +        }
@@ -841,6 +879,16 @@ index 0000000000..0bf210f3ca
 +    if (!threadKey || !editingHighlightId) return;
 +    updateThreadAnnotationComment(threadKey, editingHighlightId, draftComment);
 +    setEditingHighlightId(null);
++    setEditingHighlightIsNew(false);
++    setDraftComment("");
++  };
++
++  const cancelHighlightEditor = () => {
++    if (threadKey && editingHighlightId && editingHighlightIsNew) {
++      removeThreadAnnotation(threadKey, editingHighlightId);
++    }
++    setEditingHighlightId(null);
++    setEditingHighlightIsNew(false);
 +    setDraftComment("");
 +  };
 +
@@ -849,6 +897,7 @@ index 0000000000..0bf210f3ca
 +    removeThreadAnnotation(threadKey, id);
 +    if (editingHighlightId === id) {
 +      setEditingHighlightId(null);
++      setEditingHighlightIsNew(false);
 +      setDraftComment("");
 +    }
 +    if (hoveredId === id) {
@@ -945,6 +994,7 @@ index 0000000000..0bf210f3ca
 +                    className="min-w-0 flex-1 text-left leading-snug whitespace-pre-wrap break-words hover:opacity-85"
 +                    onClick={() => {
 +                      setEditingHighlightId(highlight.id);
++                      setEditingHighlightIsNew(false);
 +                      setDraftComment(highlight.comment);
 +                    }}
 +                  >
@@ -996,6 +1046,7 @@ index 0000000000..0bf210f3ca
 +                    }}
 +                    onClick={() => {
 +                      setEditingHighlightId(highlight.id);
++                      setEditingHighlightIsNew(false);
 +                      setDraftComment(highlight.comment);
 +                    }}
 +                  >
@@ -1015,41 +1066,25 @@ index 0000000000..0bf210f3ca
 +            })
 +        : null}
 +
-+      {/* Inline comment editor popover for a highlight */}
++      {/* Inline comment editor popover styled like the native citation comment box */}
 +      {editingGeometry ? (
 +        <div
 +          data-thread-highlight-editor={editingGeometry.highlight.id}
-+          className="pointer-events-auto absolute z-30 w-64 rounded-lg border bg-popover p-2.5 text-xs text-popover-foreground shadow-lg"
++          className="pointer-events-auto absolute z-30 w-80 max-w-[calc(100%-24px)] rounded-xl border border-border bg-popover p-2.5 text-popover-foreground shadow-lg"
 +          style={{
 +            top: Math.max(
 +              12,
-+              Math.min(viewportSize.height - 150, editingGeometry.anchorBottom + 6),
++              Math.min(viewportSize.height - 170, editingGeometry.anchorBottom + 6),
 +            ),
 +            left: Math.max(
 +              12,
 +              Math.min(
-+                viewportSize.width - 268,
++                viewportSize.width - 332,
 +                showMarginMode ? marginLeft : editingGeometry.anchorLeft,
 +              ),
 +            ),
-+            borderColor: "var(--thread-highlight-border-active)",
 +          }}
 +        >
-+          <div className="mb-1.5 flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
-+            <span className="truncate font-medium">
-+              “{editingGeometry.highlight.text.slice(0, 40)}
-+              {editingGeometry.highlight.text.length > 40 ? "…" : ""}”
-+            </span>
-+            <button
-+              type="button"
-+              aria-label="Remove highlight"
-+              title="Remove highlight"
-+              className="shrink-0 rounded p-0.5 text-muted-foreground hover:bg-destructive/15 hover:text-destructive"
-+              onClick={() => deleteHighlight(editingGeometry.highlight.id)}
-+            >
-+              <Trash2Icon className="size-3.5" />
-+            </button>
-+          </div>
 +          <textarea
 +            ref={editInputRef}
 +            value={draftComment}
@@ -1057,32 +1092,58 @@ index 0000000000..0bf210f3ca
 +            onKeyDown={(event) => {
 +              if (event.key === "Escape") {
 +                event.preventDefault();
-+                setEditingHighlightId(null);
-+              } else if (event.key === "Enter" && !event.shiftKey) {
++                event.stopPropagation();
++                cancelHighlightEditor();
++              } else if (
++                event.key === "Enter" &&
++                !event.shiftKey &&
++                !event.altKey &&
++                !event.nativeEvent.isComposing
++              ) {
 +                event.preventDefault();
 +                saveHighlightComment();
 +              }
 +            }}
 +            rows={2}
-+            placeholder="Add a comment… (leave empty & press OK to just highlight)"
-+            className="w-full resize-none rounded-md border border-input bg-background px-2 py-1.5 text-xs text-foreground outline-none focus:border-ring"
++            placeholder="Add an optional comment..."
++            className="field-sizing-content block max-h-40 min-h-16 w-full resize-none bg-transparent px-1 py-1.5 text-base outline-none placeholder:text-muted-foreground sm:text-sm"
 +          />
-+          <div className="mt-1.5 flex justify-end gap-1.5">
-+            <button
++          <div className="mt-2 flex flex-wrap items-center justify-end gap-1.5">
++            {!editingHighlightIsNew ? (
++              <Button
++                type="button"
++                variant="ghost-muted"
++                size="xs"
++                aria-label="Remove highlight"
++                className="me-auto text-muted-foreground hover:text-destructive"
++                onPointerDown={(event) => event.preventDefault()}
++                onClick={() => deleteHighlight(editingGeometry.highlight.id)}
++              >
++                <Trash2Icon className="size-3.5" />
++              </Button>
++            ) : null}
++            <Button
 +              type="button"
-+              className="rounded px-2 py-1 text-[11px] text-muted-foreground hover:bg-accent"
-+              onClick={() => setEditingHighlightId(null)}
++              variant="ghost-muted"
++              size="xs"
++              tabIndex={-1}
++              onPointerDown={(event) => event.preventDefault()}
++              onClick={cancelHighlightEditor}
 +            >
 +              Cancel
-+            </button>
-+            <button
++            </Button>
++            <Button
 +              type="button"
++              size="xs"
 +              data-thread-highlight-ok="true"
-+              className="rounded bg-primary px-2.5 py-1 text-[11px] font-medium text-primary-foreground hover:opacity-90"
++              onPointerDown={(event) => event.preventDefault()}
 +              onClick={saveHighlightComment}
 +            >
 +              OK
-+            </button>
++              <span aria-hidden="true" className="hidden text-primary-foreground/70 sm:inline">
++                ↵
++              </span>
++            </Button>
 +          </div>
 +        </div>
 +      ) : null}
