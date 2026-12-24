@@ -1,8 +1,8 @@
 diff --git a/apps/web/src/components/ChatView.browser.test.tsx b/apps/web/src/components/ChatView.browser.test.tsx
-index f34683a233..53ae4db848 100644
+index cc86de33da..0e4fa02b94 100644
 --- a/apps/web/src/components/ChatView.browser.test.tsx
 +++ b/apps/web/src/components/ChatView.browser.test.tsx
-@@ -186,34 +186,42 @@ it("patch gate observes real draft updates and clearing", async () => {
+@@ -187,34 +187,42 @@ it("patch gate observes real draft updates and clearing", async () => {
    expect(uiContextTracker.isActive()).toBe(false);
  });
  
@@ -71,7 +71,7 @@ index f34683a233..53ae4db848 100644
  
  it("patch gate sends UI context to the local writer, not the message", async () => {
    const thread = threadWithHistory("patch-writer", 1);
-@@ -246,7 +254,9 @@ it("patch gate records pointer gestures with the layout regions", async () => {
+@@ -247,7 +255,9 @@ it("patch gate records pointer gestures with the layout regions", async () => {
    const editor = page.getByTestId("composer-editor");
    await userEvent.click(editor);
    await userEvent.keyboard("ab");
@@ -82,7 +82,7 @@ index f34683a233..53ae4db848 100644
    const cx = area.left + area.width / 2;
    const cy = area.top + area.height / 3;
    for (let i = 0; i <= 48; i++) {
-@@ -1571,7 +1581,12 @@ it("sends a Codex follow-up on a cold Claude thread without compacting first", a
+@@ -1697,7 +1707,12 @@ it("sends a Codex follow-up on a cold Claude thread without compacting first", a
    const messages = () =>
      dispatchedCommands().flatMap((command) =>
        command.type === "message.dispatch"
@@ -96,7 +96,7 @@ index f34683a233..53ae4db848 100644
          : [],
      );
    const sent = { text: "keep going", instanceId: CODEX_PROVIDER.instanceId };
-@@ -1717,3 +1732,19 @@ it("a tool call's start and finish reach the timeline without rendering the chat
+@@ -1843,3 +1858,19 @@ it("a tool call's start and finish reach the timeline without rendering the chat
    await expect.element(page.getByText("Ran ls")).toBeVisible();
    expect(renders, "ChatView rendered for a tool status change").not.toHaveBeenCalled();
  });
@@ -117,10 +117,10 @@ index f34683a233..53ae4db848 100644
 +  await vi.waitFor(() => expect(unarchives()).toHaveLength(1));
 +});
 diff --git a/apps/web/src/components/ChatView.tsx b/apps/web/src/components/ChatView.tsx
-index 612ed5d725..f0e512eccc 100644
+index 1432f8810d..41ab6a1841 100644
 --- a/apps/web/src/components/ChatView.tsx
 +++ b/apps/web/src/components/ChatView.tsx
-@@ -439,6 +439,7 @@ import { useThreadLinkedPullRequest } from "./pullRequest/useThreadLinkedPullReq
+@@ -438,6 +438,7 @@ import { useThreadLinkedPullRequest } from "./pullRequest/useThreadLinkedPullReq
  import { useProactivePanels } from "../hooks/useProactivePanels";
  import { useIncrementalTimelineEntries } from "../hooks/useIncrementalTimelineEntries";
  import { useRightPanelSurfaceClose } from "../hooks/useRightPanelSurfaceClose";
@@ -155,7 +155,7 @@ index 612ed5d725..f0e512eccc 100644
        branchMismatchBannerItem(
          {
            mismatchKey: activeBranchMismatchKey,
-@@ -4610,7 +4615,10 @@ export default function ChatView(props: ChatViewProps) {
+@@ -4621,7 +4626,10 @@ export default function ChatView(props: ChatViewProps) {
                                  sendDisabledReason={
                                    !canOperateThread
                                      ? gt`This connection cannot change threads.`
@@ -193,18 +193,28 @@ index 7786d1df0e..1d8d1d5ba7 100644
    const olderRow = [...list.element().querySelectorAll("li")].find((row) =>
      row.textContent?.includes("Older"),
 diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
-index 3d8e06dad6..10ada9d6fc 100644
+index 3d8e06dad6..dcea70ef33 100644
 --- a/apps/web/src/components/Sidebar.tsx
 +++ b/apps/web/src/components/Sidebar.tsx
-@@ -1372,7 +1372,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -1371,8 +1371,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+         (right.archivedAt ?? right.createdAt).localeCompare(left.archivedAt ?? left.createdAt) ||
          right.id.localeCompare(left.id),
      );
-   const openArchivedThread = (thread: EnvironmentThreadShell) =>
+-  const openArchivedThread = (thread: EnvironmentThreadShell) =>
 -    void unarchiveThread(scopeThreadRef(thread.environmentId, thread.id), { navigate: true });
-+    void navigateToThread(scopeThreadRef(thread.environmentId, thread.id));
    const searchEnvironmentLabels =
      environmentLabelById.size > 1
        ? Object.fromEntries(
+@@ -1749,6 +1747,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+     });
+   };
+ 
++  const openArchivedThread = (thread: EnvironmentThreadShell) =>
++    void navigateToThread(scopeThreadRef(thread.environmentId, thread.id));
++
+   const handleFileDrop = async (target: ScopedThreadRef | DraftId, files: File[]) => {
+     const location =
+       typeof target === "string"
 diff --git a/apps/web/src/components/chat/ArchivedThreadBanner.tsx b/apps/web/src/components/chat/ArchivedThreadBanner.tsx
 new file mode 100644
 index 0000000000..d32f37098c
