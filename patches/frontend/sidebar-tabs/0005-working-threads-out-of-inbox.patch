@@ -1,0 +1,241 @@
+diff --git a/apps/web/src/components/Sidebar.tabs.browser.test.tsx b/apps/web/src/components/Sidebar.tabs.browser.test.tsx
+index 814f79b..78cadca 100644
+--- a/apps/web/src/components/Sidebar.tabs.browser.test.tsx
++++ b/apps/web/src/components/Sidebar.tabs.browser.test.tsx
+@@ -100,9 +100,8 @@ it("shows one section at a time and keeps the counts live", async () => {
+     );
+   const tab = (name: string) => screen.getByRole("tab", { name });
+ 
+-  await expect.element(tab("Inbox 2")).toHaveAttribute("aria-selected", "true");
+-  await expect.poll(shown).toEqual(["Pinned running", "Idle"]);
+-  // A pinned thread keeps its place in the inbox and still counts as working.
++  await expect.element(tab("Inbox 1")).toHaveAttribute("aria-selected", "true");
++  await expect.poll(shown).toEqual(["Idle"]);
+   await tab("Working 2").click();
+   await expect.poll(() => shown().toSorted()).toEqual(["Pinned running", "Running"]);
+   await tab("Snoozed 1").click();
+@@ -135,7 +134,7 @@ it("lists a tab's threads on hover and opens the one clicked", async () => {
+   await expect.element(preview).not.toBeInTheDocument();
+   // Looking at a tab does not switch to it.
+   await expect
+-    .element(screen.getByRole("tab", { name: "Inbox 2" }))
++    .element(screen.getByRole("tab", { name: "Inbox 1" }))
+     .toHaveAttribute("aria-selected", "true");
+ });
+ 
+@@ -168,3 +167,45 @@ it.each([208, 240, 256, 280, 304, 340, 365])("fits every tab in a %ipx sidebar",
+       .toBeVisible();
+   }
+ });
++
++it("shows working group indicators in the inbox without listing working members", async () => {
++  setup();
++  const mixed = { id: "mixed-working", name: "Mixed group" };
++  const allWorking = { id: "all-working", name: "All-working group" };
++  const idleMember = thread("Idle member", { group: mixed });
++  const workingMember = thread("Working member", { group: mixed, ...running });
++  const onlyMember = thread("Only member", { group: allWorking, ...running });
++  vi.mocked(useQuietThreadShells).mockReturnValue([idleMember, workingMember, onlyMember]);
++  await using screen = await render(ui(304));
++
++  await expect.element(screen.getByRole("tab", { name: "Inbox 1" })).toBeVisible();
++  await expect.element(screen.getByRole("tab", { name: "Working 2" })).toBeVisible();
++  await expect.element(screen.getByText("Idle member", { exact: true })).toBeVisible();
++  await expect.element(screen.getByText("Working member", { exact: true })).not.toBeInTheDocument();
++  await expect.element(screen.getByText("Only member", { exact: true })).not.toBeInTheDocument();
++  const heading = (id: string) =>
++    screen.container.querySelector<HTMLButtonElement>(`button[data-sidebar-row="group:active:${id}"]`);
++  const spinner = (element: Element | null | undefined) =>
++    element?.querySelector(".lucide-circle-dashed") ?? null;
++  expect(spinner(heading(mixed.id))).not.toBeNull();
++  expect(spinner(screen.getByText("All-working group").element().closest("li"))).not.toBeNull();
++
++  heading(mixed.id)!.click();
++  await expect.poll(() => heading(mixed.id)?.getAttribute("aria-expanded")).toBe("false");
++  expect(spinner(heading(mixed.id))).not.toBeNull();
++  heading(mixed.id)!.click();
++  await expect.poll(() => heading(mixed.id)?.getAttribute("aria-expanded")).toBe("true");
++  await screen.getByRole("tab", { name: "Working 2" }).click();
++  await expect.element(screen.getByText("Working member", { exact: true })).toBeVisible();
++  await expect.element(screen.getByText("Only member", { exact: true })).toBeVisible();
++
++  vi.mocked(useQuietThreadShells).mockReturnValue([idleMember, workingMember, {
++    ...onlyMember,
++    runtime: null,
++  }]);
++  await screen.rerender(ui(304));
++  await screen.getByRole("tab", { name: "Inbox 2" }).click();
++  await expect.element(screen.getByText("Only member", { exact: true })).toBeVisible();
++  await expect.poll(() => heading(allWorking.id)).not.toBeNull();
++  expect(spinner(heading(allWorking.id))).toBeNull();
++});
+diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
+index b439ee1..23abc98 100644
+--- a/apps/web/src/components/Sidebar.tsx
++++ b/apps/web/src/components/Sidebar.tsx
+@@ -57,6 +57,7 @@ import {
+   adjacentGroupMembers,
+   pinnedThreadsByGroup,
+   threadGroupPinTargets,
++  threadGroups,
+ } from "@t3tools/client-runtime/state/thread-groups";
+ import {
+   filterSearchableThreads,
+@@ -280,6 +281,7 @@ import {
+   outlineGroupId,
+   outlineSection,
+   SidebarThreadGroup,
++  SidebarWorkingGroupHeading,
+   useSidebarOutlines,
+ } from "./sidebar/SidebarThreadGroup";
+ import { SidebarTabSchema, SidebarThreadTabs, type SidebarTab } from "./sidebar/SidebarThreadTabs";
+@@ -690,11 +692,9 @@ function useSidebarThreads(input: {
+   ];
+   const sectionByThreadKey = new Map<string, SidebarSection>();
+   for (const [list, section] of [
+-    // A pinned or grouped thread that is running lists in two tabs. The shown one decides.
+-    ...(inboxTab ? ([[workingThreads, "working"]] as const) : []),
+     [pinnedThreads, "pinned"],
+     [activeThreads, "active"],
+-    ...(inboxTab ? [] : ([[workingThreads, "working"]] as const)),
++    [workingThreads, "working"],
+     [snoozedThreads, "snoozed"],
+     [settledThreads, "settled"],
+   ] as const) {
+@@ -826,34 +826,38 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
+     connectedEnvironmentIds: input.connectedEnvironmentIds,
+   });
+   const isWorking = workingShelfEnabled ? inboxObservation.isWorking : isThreadWorking;
++  // With the Working shelf off, running threads stay in the inbox as before.
++  const inInbox = (thread: EnvironmentThreadShell) => !workingShelfEnabled || !isWorking(thread);
++  const pinnedThreads = partition.pinnedThreads.filter(inInbox);
++  const activeThreads = partition.activeThreads.filter(inInbox);
++  const workingTabThreads = adjacentGroupMembers(
++    sortWorkingThreadsBySend([
++      ...partition.workingThreads,
++      ...partition.pinnedThreads.filter(isWorking),
++      ...partition.activeThreads.filter(isWorking),
++    ]),
++    true,
++  );
+   return {
+-    workingTabThreads: adjacentGroupMembers(
+-      sortWorkingThreadsBySend([
+-        ...partition.workingThreads,
+-        ...[...partition.pinnedThreads, ...partition.activeThreads].filter((thread) =>
+-          isWorking(thread),
+-        ),
+-      ]),
+-      true,
+-    ),
++    workingTabThreads,
+     pinnedThreads:
+       optimisticDrop?.section !== "pinned" || optimisticDrop.order === null
+-        ? partition.pinnedThreads
++        ? pinnedThreads
+         : orderItemsByPreferredIds({
+-            items: partition.pinnedThreads,
++            items: pinnedThreads,
+             preferredIds: optimisticDrop.order,
+             getId: threadShellKey,
+           }),
+     draggableThreadKeys,
+     activeThreads:
+       optimisticDrop?.section !== "active" || optimisticDrop.order === null
+-        ? partition.activeThreads
++        ? activeThreads
+         : orderItemsByPreferredIds({
+-            items: partition.activeThreads,
++            items: activeThreads,
+             preferredIds: optimisticDrop.order,
+             getId: threadShellKey,
+           }),
+-    workingThreads: partition.workingThreads,
++    workingThreads: workingTabThreads,
+     snoozedThreads: partition.snoozedThreads,
+     settledThreads: partition.settledThreads,
+     visibleThreads: partition.visibleThreads,
+@@ -1565,6 +1569,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+       settledThreads,
+       loadedThreads: threads,
+     });
++  const workingGroups = inboxTab ? threadGroups(workingThreads) : null;
++  const workingOnlyGroups = workingGroups
++    ? [...workingGroups].flatMap(([groupId, members]) =>
++        groupOutlinesByGroup.has(groupId) ? [] : [members[0]!.group!],
++      )
++    : [];
+   const pinnedByGroup = pinnedThreadsByGroup(threads);
+   const groupPinTargets = (outline: Parameters<typeof SidebarThreadGroup>[0]["outline"]) =>
+     threadGroupPinTargets(
+@@ -2588,6 +2598,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+     inboxTab &&
+     draftIds.length === 0 &&
+     !hasProjectFolders &&
++    workingOnlyGroups.length === 0 &&
+     pinnedThreads.length + activeThreads.length === 0;
+   const otherTabsHaveThreads =
+     workingThreads.length + snoozedThreads.length + archivedThreads.length > 0 ||
+@@ -4420,6 +4431,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+                                   threads: members,
+                                 });
+                             }}
++                            hasWorkingThreads={workingGroups?.has(outline.group.id)}
+                           />,
+                         );
+                         continue;
+@@ -4530,6 +4542,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+                           break;
+                       }
+                     }
++                    for (const group of workingOnlyGroups) {
++                      items.push(<SidebarWorkingGroupHeading key={group.id} group={group} />);
++                    }
+                     return items;
+                   })()}
+                   {settledShelfExpanded && hiddenSettledCount > 0 ? (
+diff --git a/apps/web/src/components/sidebar/SidebarThreadGroup.tsx b/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
+index cbc125e..6affbab 100644
+--- a/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
++++ b/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
+@@ -241,8 +241,32 @@ export function useSidebarOutlines(input: {
+   };
+ }
+ 
++function GroupWorkingStatus() {
++  const gt = useGT();
++  return (
++    <span className="flex shrink-0 items-center">
++      <TopStatusIcon icon="working" className="text-info-foreground" />
++      <span className="sr-only">{gt({ context: "thread status" })`Working`}</span>
++    </span>
++  );
++}
++
++export function SidebarWorkingGroupHeading({ group }: { group: ThreadGroup }) {
++  return (
++    <li className="flex h-9 shrink-0 list-none items-center gap-2 ps-1.5 pe-2.5 pt-1 text-sm font-medium text-sidebar-foreground/75">
++      <span className="size-3 shrink-0" aria-hidden />
++      {group.icon ? <ThreadGroupIcon icon={group.icon} className="size-4 shrink-0" /> : null}
++      <span className="min-w-0 flex-1 truncate" dir={textDirection(group.name)} title={group.name}>
++        {group.name}
++      </span>
++      <GroupWorkingStatus />
++    </li>
++  );
++}
++
+ export function SidebarThreadGroup(props: {
+   outline: Outline;
++  hasWorkingThreads?: boolean | undefined;
+   canEdit: boolean;
+   canSettle: boolean;
+   canPin: boolean;
+@@ -416,6 +440,7 @@ export function SidebarThreadGroup(props: {
+         >
+           {group.name}
+         </SharedTooltipTrigger>
++        {props.hasWorkingThreads ? <GroupWorkingStatus /> : null}
+         {sharedWake ? (
+           <span className="flex shrink-0 items-center gap-1 text-xs font-normal text-info-foreground">
+             <ClockIcon className="size-3" />
