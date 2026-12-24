@@ -1,5 +1,5 @@
 diff --git a/apps/web/src/components/sidebar/SidebarThreadUndoNotice.tsx b/apps/web/src/components/sidebar/SidebarThreadUndoNotice.tsx
-index a99425533c..43f8bde762 100644
+index a99425533c..86b071f668 100644
 --- a/apps/web/src/components/sidebar/SidebarThreadUndoNotice.tsx
 +++ b/apps/web/src/components/sidebar/SidebarThreadUndoNotice.tsx
 @@ -4,14 +4,17 @@ import { Undo2Icon } from "lucide-react";
@@ -20,7 +20,7 @@ index a99425533c..43f8bde762 100644
  
  const SHORT_SUMMARY = {
    Settled: ({ count }: { count: number }) =>
-@@ -56,8 +59,86 @@ const SHORT_SUMMARY = {
+@@ -56,8 +59,87 @@ const SHORT_SUMMARY = {
      )}`,
  };
  
@@ -74,6 +74,7 @@ index a99425533c..43f8bde762 100644
 +    <SidebarMenuItem className="ms-auto flex shrink-0 [-webkit-app-region:no-drag] [&~li]:ms-0">
 +      <Tooltip>
 +        <TooltipTrigger
++          delay={0}
 +          render={
 +            <span
 +              role="img"
