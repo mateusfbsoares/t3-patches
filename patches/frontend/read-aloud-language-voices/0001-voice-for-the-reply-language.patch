@@ -1,5 +1,5 @@
 diff --git a/apps/web/src/speech/readAloud.ts b/apps/web/src/speech/readAloud.ts
-index 33408fb..8ec53c7 100644
+index 70929c0..a525a0e 100644
 --- a/apps/web/src/speech/readAloud.ts
 +++ b/apps/web/src/speech/readAloud.ts
 @@ -12,6 +12,7 @@ import { spokenWordAt } from "@t3tools/shared/read-aloud";
@@ -10,17 +10,17 @@ index 33408fb..8ec53c7 100644
  
  function systemPlayback(
    text: string,
-@@ -76,7 +77,7 @@ const environmentReadAloud = createEnvironmentReadAloud({
- 
- export const warmReadAloud = environmentReadAloud.warm;
+@@ -89,7 +90,7 @@ function primeAudio() {
+   void audio.play().catch(() => {});
+ }
  
 -export const readAloudController = createReadAloudController(
 +const languageBlindController = createReadAloudController(
    async (text, settings, signal, from) => {
      if (settings.provider === "system")
        return systemPlayback(text, settings.voice, settings.speed, settings.language);
-@@ -151,6 +152,20 @@ export const readAloudController = createReadAloudController(
-   prepareReadAloudMath,
+@@ -169,6 +170,20 @@ export const readAloudController = createReadAloudController(
+   { primeAudio },
  );
  
 +// Replies read with the voice for their language; the settings preview keeps the chosen voice.
