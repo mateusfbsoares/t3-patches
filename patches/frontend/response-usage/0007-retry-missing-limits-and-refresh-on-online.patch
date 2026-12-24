@@ -1,0 +1,106 @@
+diff --git a/apps/web/src/components/RunUsageCoordinator.tsx b/apps/web/src/components/RunUsageCoordinator.tsx
+index 615bd5c18e..690690bb65 100644
+--- a/apps/web/src/components/RunUsageCoordinator.tsx
++++ b/apps/web/src/components/RunUsageCoordinator.tsx
+@@ -118,10 +118,16 @@ function ProviderLimitsWatcher({ environmentId }: { readonly environmentId: Envi
+   }, [environmentId, providers]);
+ 
+   const [asked] = useState(() => new Map<string, number>());
+-  const readDueLimits = useEffectEvent(() => {
++  const readDueLimits = useEffectEvent((forceMissing = false) => {
+     if (document.visibilityState !== "visible") return;
++    const list = providers ?? [];
++    if (forceMissing) {
++      for (const { instanceId, usageLimits } of list) {
++        if (!usageLimits?.windows.length) asked.delete(instanceId);
++      }
++    }
+     const now = Date.now();
+-    for (const { instanceId } of limitsDue(providers ?? [], asked, now)) {
++    for (const { instanceId } of limitsDue(list, asked, now)) {
+       asked.set(instanceId, now);
+       void runAtomCommand(
+         appAtomRegistry,
+@@ -133,12 +139,15 @@ function ProviderLimitsWatcher({ environmentId }: { readonly environmentId: Envi
+   });
+   useEffect(() => {
+     const check = () => readDueLimits();
++    const onOnline = () => readDueLimits(true);
+     check();
+     const timer = setInterval(check, LIMITS_CHECK_MS);
+     document.addEventListener("visibilitychange", check);
++    window.addEventListener("online", onOnline);
+     return () => {
+       clearInterval(timer);
+       document.removeEventListener("visibilitychange", check);
++      window.removeEventListener("online", onOnline);
+     };
+   }, []);
+   return null;
+diff --git a/apps/web/src/components/chat/runUsage.logic.test.ts b/apps/web/src/components/chat/runUsage.logic.test.ts
+index f81cc2f845..6a2a5c3106 100644
+--- a/apps/web/src/components/chat/runUsage.logic.test.ts
++++ b/apps/web/src/components/chat/runUsage.logic.test.ts
+@@ -335,6 +335,21 @@ describe("liveProviderRows", () => {
+     ]);
+   });
+ 
++  it("retries listed providers whose limits are missing after a short cooldown", () => {
++    const missing = {
++      driver: "antigravity",
++      instanceId: "antigravity",
++      enabled: true,
++      usageLimits: undefined,
++    } as unknown as ServerProvider;
++    const list = [missing];
++    expect(limitsDue(list, new Map(), now).map(({ driver }) => driver)).toEqual(["antigravity"]);
++    expect(limitsDue(list, new Map([["antigravity", now]]), now + 30_000)).toEqual([]);
++    expect(
++      limitsDue(list, new Map([["antigravity", now]]), now + 60_000).map(({ driver }) => driver),
++    ).toEqual(["antigravity"]);
++  });
++
+   it("marks a reading as stale once another read should have replaced it", () => {
+     expect(limitsAreStale("2026-12-22T11:55:00.000Z", now)).toBe(false);
+     expect(limitsAreStale("2026-12-22T11:45:00.000Z", now)).toBe(true);
+diff --git a/apps/web/src/components/chat/runUsage.logic.ts b/apps/web/src/components/chat/runUsage.logic.ts
+index 3f9c665eec..78f3d6acd0 100644
+--- a/apps/web/src/components/chat/runUsage.logic.ts
++++ b/apps/web/src/components/chat/runUsage.logic.ts
+@@ -305,6 +305,8 @@ export function liveProviderRows(
+ 
+ /** Limits older than this are read again while the app is on screen. */
+ export const LIMITS_MAX_AGE_MS = 5 * 60_000;
++/** Retry interval for a listed provider whose limits are currently missing (e.g. offline/wake). */
++const MISSING_LIMITS_RETRY_MS = 60_000;
+ /** Older than this, reading again has failed at least once, so the number may be wrong. */
+ const LIMITS_STALE_MS = 2 * LIMITS_MAX_AGE_MS;
+ 
+@@ -332,16 +334,19 @@ export function limitsDue<
+   asked: ReadonlyMap<string, number>,
+   now: number,
+ ): ReadonlyArray<Provider> {
+-  return providers.filter(
+-    ({ driver, instanceId, enabled, usageLimits }) =>
+-      enabled &&
+-      COMBINED_PROVIDERS.some((entry) => entry.driver === driver) &&
+-      usageLimits !== undefined &&
+-      usageLimits.windows.length > 0 &&
++  return providers.filter(({ driver, instanceId, enabled, usageLimits }) => {
++    if (!enabled || !COMBINED_PROVIDERS.some((entry) => entry.driver === driver)) return false;
++    const hasWindows = usageLimits !== undefined && usageLimits.windows.length > 0;
++    if (!hasWindows) {
++      // Retry listed providers whose initial or post-wake read failed without spamming.
++      return now - (asked.get(instanceId) ?? 0) >= MISSING_LIMITS_RETRY_MS;
++    }
++    return (
+       now - Date.parse(usageLimits.checkedAt) >= LIMITS_MAX_AGE_MS &&
+       // A refused read keeps its old time; asking again at once would only be refused again.
+-      now - (asked.get(instanceId) ?? 0) >= LIMITS_MAX_AGE_MS,
+-  );
++      now - (asked.get(instanceId) ?? 0) >= LIMITS_MAX_AGE_MS
++    );
++  });
+ }
+ 
+ /** Runs stored by the first version have no kind. */
