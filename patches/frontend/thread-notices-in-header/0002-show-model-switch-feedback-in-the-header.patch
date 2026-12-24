@@ -1,8 +1,8 @@
 diff --git a/apps/web/src/components/chat/HeaderThreadNotices.tsx b/apps/web/src/components/chat/HeaderThreadNotices.tsx
-index ee8992d986..ef75af8fd0 100644
+index ee8992d986..8636b9986a 100644
 --- a/apps/web/src/components/chat/HeaderThreadNotices.tsx
 +++ b/apps/web/src/components/chat/HeaderThreadNotices.tsx
-@@ -23,8 +23,15 @@ function NoticeRow(props: { notice: HeaderThreadNotice; onOpened?: () => void })
+@@ -23,8 +23,17 @@ function NoticeRow(props: { notice: HeaderThreadNotice; onOpened?: () => void })
    const open = () => {
      headerThreadNotices.close(notice.id);
      props.onOpened?.();
@@ -12,14 +12,16 @@ index ee8992d986..ef75af8fd0 100644
 +  const content = (
 +    <>
 +      <span className="shrink-0">{notice.icon}</span>
-+      <span className="max-w-full shrink-0 truncate font-medium text-foreground">{notice.title}</span>
-+      <span className="min-w-0 truncate text-muted-foreground">{notice.description}</span>
++      <span className="min-w-0 truncate font-medium text-foreground">{notice.title}</span>
++      {notice.description ? (
++        <span className="min-w-0 truncate text-muted-foreground">{notice.description}</span>
++      ) : null}
 +    </>
 +  );
    return (
      <div
        data-header-thread-notice={notice.tone}
-@@ -33,16 +40,27 @@ function NoticeRow(props: { notice: HeaderThreadNotice; onOpened?: () => void })
+@@ -33,16 +42,34 @@ function NoticeRow(props: { notice: HeaderThreadNotice; onOpened?: () => void })
          toneClass[notice.tone],
        )}
      >
@@ -36,7 +38,7 @@ index ee8992d986..ef75af8fd0 100644
 +      {notice.open ? (
 +        <button
 +          type="button"
-+          className="flex min-w-0 items-center gap-1.5 text-left"
++          className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden text-left"
 +          aria-label={`${notice.title}: ${notice.description}`}
 +          onClick={open}
 +        >
@@ -45,20 +47,27 @@ index ee8992d986..ef75af8fd0 100644
 +      ) : (
 +        <span
 +          role="status"
-+          title={`${notice.title}: ${notice.description}`}
-+          className="flex min-w-0 items-center gap-1.5"
++          title={notice.description ? `${notice.title}: ${notice.description}` : notice.title}
++          className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden"
 +        >
 +          {content}
 +        </span>
 +      )}
 +      {notice.actionProps ? (
-+        <Button size="xs" variant="ghost-muted" {...notice.actionProps} />
++        <button
++          type="button"
++          {...notice.actionProps}
++          className={cn(
++            "flex h-4.5 shrink-0 cursor-pointer items-center rounded-full px-1.5 font-medium text-[11px] text-foreground/85 transition-colors hover:bg-foreground/10 hover:text-foreground",
++            notice.actionProps.className,
++          )}
++        />
 +      ) : null}
        <button
          type="button"
          className="flex size-4.5 shrink-0 items-center justify-center rounded-full text-muted-foreground/70 transition-colors hover:bg-foreground/8 hover:text-foreground"
 diff --git a/apps/web/src/components/chat/headerThreadNotices.browser.test.tsx b/apps/web/src/components/chat/headerThreadNotices.browser.test.tsx
-index 01117c7240..aec50555fb 100644
+index 01117c7240..142dad1719 100644
 --- a/apps/web/src/components/chat/headerThreadNotices.browser.test.tsx
 +++ b/apps/web/src/components/chat/headerThreadNotices.browser.test.tsx
 @@ -6,6 +6,7 @@ import { expect, it, vi } from "vite-plus/test";
@@ -69,7 +78,7 @@ index 01117c7240..aec50555fb 100644
  import { ChatHeader } from "./ChatHeader";
  
  const environmentId = EnvironmentId.make("environment");
-@@ -79,3 +80,51 @@ it("stops counting the header once it unmounts, so toasts come back", async () =
+@@ -79,3 +80,60 @@ it("stops counting the header once it unmounts, so toasts come back", async () =
    }
    expect(headerThreadNotices.hasHost()).toBe(false);
  });
@@ -104,6 +113,15 @@ index 01117c7240..aec50555fb 100644
 +    .element(page.getByText("27 threads switched to GPT-6.2-Sol", { exact: true }))
 +    .toBeVisible();
 +  expect(document.querySelector("[data-slot=toast-title]")).toBeNull();
++  const pill = screen.container.querySelector("[data-header-thread-notice]")!;
++  const status = screen.container.querySelector("[role=status]")!;
++  const undoButton = page.getByRole("button", { name: "Undo", exact: true }).element();
++  const pillRect = pill.getBoundingClientRect();
++  const statusRect = status.getBoundingClientRect();
++  const undoRect = undoButton.getBoundingClientRect();
++  expect(undoRect.top).toBeGreaterThanOrEqual(pillRect.top);
++  expect(undoRect.bottom).toBeLessThanOrEqual(pillRect.bottom);
++  expect(statusRect.right).toBeLessThanOrEqual(undoRect.left);
 +  await page.getByRole("button", { name: "Undo", exact: true }).click();
 +  expect(undo).toHaveBeenCalledOnce();
 +  expect(screen.container.querySelector("[data-slot=header-thread-notices]")).toBeNull();
