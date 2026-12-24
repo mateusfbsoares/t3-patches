@@ -60,4 +60,24 @@ with tempfile.TemporaryDirectory() as tmp:
     agent("needs_mateus")
     journal("Traceback (most recent call last):", "f")
     assert "needs your decision" in watch()
+# The hooks: an agent's commit is marked and stays local until approved.
+with tempfile.TemporaryDirectory() as tmp:
+    tmp = Path(tmp)
+    agent_env = {**os.environ, "PATCH_WATCH_AGENT_RUN": "1"}
+
+    def git(*args, env=None, check=True):
+        return subprocess.run(["git", "-C", tmp / "work", "-c", "user.name=t", "-c", "user.email=t@t", *args],
+                              capture_output=True, text=True, env=env, check=check)
+
+    subprocess.run(["git", "init", "-q", "--bare", tmp / "remote"], check=True)
+    subprocess.run(["git", "clone", "-q", tmp / "remote", tmp / "work"], check=True, capture_output=True)
+    git("config", "core.hooksPath", str(ROOT / "services/patch-watch/hooks"))
+    git("commit", "-q", "--allow-empty", "-m", "mine")
+    git("push", "-q", "origin", "HEAD")
+    git("commit", "-q", "--allow-empty", "-m", "fix", env=agent_env)
+    assert "Patch-Watch: automatic fix" in git("log", "-1", "--format=%B").stdout
+    assert git("push", "origin", "HEAD", env=agent_env, check=False).returncode, "the agent cannot push"
+    git("commit", "-q", "--allow-empty", "-m", "mine again")
+    assert git("push", "origin", "HEAD", check=False).returncode, "others cannot take the held fix"
+    git("push", "-q", "origin", "HEAD", env={**os.environ, "PATCH_WATCH_APPROVED": "1"})
 print("patch-watch: ok")

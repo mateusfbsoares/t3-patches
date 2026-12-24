@@ -1,0 +1,18 @@
+#!/bin/sh
+# Automatic fixes are published only after Mateus approves them (`patch-watch push`). This also
+# stops another push from this checkout from taking a held fix with it.
+[ -z "$PATCH_WATCH_APPROVED" ] || exit 0
+if [ -n "$PATCH_WATCH_AGENT_RUN" ]; then
+  echo "patch-watch: the automatic agent does not push." >&2
+  exit 1
+fi
+while read -r _ local_sha _ remote_sha; do
+  case $local_sha in *[!0]*) ;; *) continue ;; esac
+  case $remote_sha in *[!0]*) range="$remote_sha..$local_sha" ;; *) range="$local_sha --not --remotes" ;; esac
+  # $range is left unquoted on purpose: it can be several arguments.
+  if [ -n "$(git log --grep='^Patch-Watch: automatic fix' --format=%h $range)" ]; then
+    echo "patch-watch: this push holds an automatic fix Mateus has not approved. Do not bypass this:" >&2
+    echo "ask him, then run services/patch-watch/patch-watch push." >&2
+    exit 1
+  fi
+done

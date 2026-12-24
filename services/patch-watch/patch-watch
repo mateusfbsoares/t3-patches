@@ -3,10 +3,12 @@
 
     patch-watch            one pass (the timer runs this)
     patch-watch status     what it has seen and what it did about it
+    patch-watch push       publish the held fixes, only after Mateus approves them
 
 Each pass is deterministic: it reads new journal entries of the t3code-* user units, restarts
 failed services, and groups problems by signature. Only a new or returning problem starts the
-optional AI step, one headless agent run. Without it (no `claude`, no usage left) the problem
+optional AI step, one headless agent run. Its fixes are committed
+locally and published only after Mateus approves (hooks/ enforces it). Without it (no `claude`, no usage left) the problem
 reaches Mateus through ask-mateus instead. Failed rebuilds stay with bin/patch-autofix.
 """
 import datetime as dt
@@ -138,8 +140,9 @@ app and not from a patch. More context: journalctl --user -u <unit>.
 
 Find the cause. If a patch or patch service is at fault, fix it, verify the fix really works (restart the
 service, or run `systemctl --user start t3code-custom-ui.service` and read the updater's status), then
-commit and push t3-patches, staging files by name and following the rules on private details.
-Do not post anything else anywhere, delete a patch, restart or quit the T3 Code app, or make any
+commit in t3-patches, staging files by name and following the rules on private details.
+Never push, and never skip git hooks: Mateus approves each fix before it is published, and the watcher
+asks him. Do not post anything anywhere, delete a patch, restart or quit the T3 Code app, or make any
 destructive change. If the fix needs any of those, or a choice between behaviours, or you cannot verify
 it, leave it to Mateus.
 
@@ -157,7 +160,8 @@ def investigate(problems):
     if model.exists():
         args += ["--model", model.read_text().strip()]
     try:
-        done = run(*args, input=prompt(problems), cwd=ROOT, timeout=2400)
+        done = run(*args, input=prompt(problems), cwd=ROOT, timeout=2400,
+                   env={**os.environ, "PATCH_WATCH_AGENT_RUN": "1"})
     except subprocess.TimeoutExpired:
         return None
     (STATE / "last-run.log").write_text(done.stdout + done.stderr)
@@ -176,6 +180,35 @@ def investigate(problems):
 def ask(key, title, detail):
     run(str(ASK), "ask", f"t3-patch-watch:{key}", title, detail,
         env={**os.environ, "ASK_MATEUS_SOURCE": "patch-watch"})
+
+
+def held():
+    """Automatic fixes committed here and not published."""
+    done = run("git", "-C", str(ROOT), "log", "@{u}..HEAD", "--grep=^Patch-Watch: automatic fix",
+               "--format=%h %s")
+    return done.stdout.strip()
+
+
+def ask_to_publish(state):
+    fixes = held()
+    if fixes and fixes != state.get("askedToPublish"):
+        state["askedToPublish"] = fixes
+        ask("push", "Approve publishing an automatic T3 patch fix",
+            f"Patch Watch fixed something and committed it in {ROOT}, but did not push. It is already live "
+            f"on this computer. Held commits:\n{fixes}\nShow him what changed (git show), and ask whether "
+            f"to publish to the public t3-patches repository. Only if he approves, run "
+            f"`{Path(__file__).resolve()} push`. If he refuses, ask whether to undo the fix too. Until "
+            f"then, other pushes from that checkout are blocked.")
+
+
+def push():
+    fixes = held()
+    env = {**os.environ, "PATCH_WATCH_APPROVED": "1"}
+    for args in (["pull", "--rebase", "--autostash"], ["push"]):
+        done = run("git", "-C", str(ROOT), *args, env=env)
+        if done.returncode != 0:
+            sys.exit(done.stderr)
+    print(f"Published:\n{fixes or '(no held fixes)'}")
 
 
 def handle(state):
@@ -215,7 +248,8 @@ def handle(state):
         else:
             problem["status"] = "harmless" if verdict == "harmless" else "asked"
     if verdict == "fixed":
-        notify("T3 patch problem fixed", summary)
+        waiting = " Not published: approve it in the thread." if held() else ""
+        notify("T3 patch problem fixed", summary[:300] + waiting)
     elif verdict == "harmless":
         notify("Nothing broken in the T3 patches", summary)
     else:
@@ -223,6 +257,8 @@ def handle(state):
 
 
 def main():
+    if sys.argv[1:] == ["push"]:
+        return push()
     STATE.mkdir(parents=True, exist_ok=True)
     state = load()
     if sys.argv[1:] == ["status"]:
@@ -237,6 +273,7 @@ def main():
         read_journal(state)
         restart_failed(state)
         handle(state)
+        ask_to_publish(state)
         save(state)
         if ASK.exists():
             run(str(ASK), "deliver")

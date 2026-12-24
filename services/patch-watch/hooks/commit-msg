@@ -1,0 +1,3 @@
+#!/bin/sh
+# Marks the commits of Patch Watch's agent, so pre-push holds them until Mateus approves.
+[ -z "$PATCH_WATCH_AGENT_RUN" ] || git interpret-trailers --in-place --trailer "Patch-Watch: automatic fix" "$1"
