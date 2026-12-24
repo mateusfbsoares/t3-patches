@@ -1,0 +1,180 @@
+diff --git a/apps/web/src/components/sidebar/SidebarThreadRow.tsx b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
+index cb7fc76fe3..9623040bff 100644
+--- a/apps/web/src/components/sidebar/SidebarThreadRow.tsx
++++ b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
+@@ -1490,6 +1490,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+   };
+   const [snoozeMenuOpenRaw, setSnoozeMenuOpen] = useState(false);
+   const [snoozeHoverOpenRaw, setSnoozeHoverOpen] = useState(false);
++  const [notesHoverOpen, setNotesHoverOpen] = useState(false);
+   // If the turn isn't queued even at zero message age, no clock reading
+   // could make it queued. Skip the clock reset and its extra render as the
+   // thread streams. Otherwise keep the clock in state so the compiler can't freeze it.
+@@ -1969,7 +1970,10 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+             data-testid="sidebar-thread-model"
+             className="pointer-events-none inline-flex min-w-0 max-w-full shrink items-center gap-1"
+           >
+-            <ThreadNotesCount threadKey={`${thread.environmentId}:${thread.id}`} />
++            <ThreadNotesCount
++              threadKey={`${thread.environmentId}:${thread.id}`}
++              onOpenChange={setNotesHoverOpen}
++            />
+             {providerIcon}
+             {resolvedModel.currentLabel ? (
+               <span className="max-w-32 min-w-0 truncate text-2xs leading-none font-normal text-secondary-label/80">
+@@ -2237,7 +2241,12 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+         <ThreadHoverCardTrigger
+           card={detailsTooltip}
+           disabled={
+-            isRenaming || snoozeMenuOpen || snoozeHoverOpen || sortable?.isDragging || props.preview
++            isRenaming ||
++            snoozeMenuOpen ||
++            snoozeHoverOpen ||
++            notesHoverOpen ||
++            sortable?.isDragging ||
++            props.preview
+           }
+           render={
+             <div
+@@ -2533,7 +2542,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+     >
+       <ThreadHoverCardTrigger
+         card={detailsTooltip}
+-        disabled={isRenaming || snoozeMenuOpen || sortable?.isDragging || props.preview}
++        disabled={
++          isRenaming || snoozeMenuOpen || notesHoverOpen || sortable?.isDragging || props.preview
++        }
+         render={
+           <div
+             ref={rowRef}
+diff --git a/apps/web/src/components/sidebar/ThreadNotesCount.browser.test.tsx b/apps/web/src/components/sidebar/ThreadNotesCount.browser.test.tsx
+index 7716d15cab..7cb751ebd8 100644
+--- a/apps/web/src/components/sidebar/ThreadNotesCount.browser.test.tsx
++++ b/apps/web/src/components/sidebar/ThreadNotesCount.browser.test.tsx
+@@ -1,6 +1,8 @@
+ import { describe, expect, it } from "vite-plus/test";
++import { page, userEvent } from "vite-plus/test/browser";
+ 
+ import {
++  addThreadHighlight,
+   addThreadNote,
+   removeThreadAnnotation,
+   THREAD_HIGHLIGHTS_STORAGE_KEY,
+@@ -20,4 +22,24 @@ describe("ThreadNotesCount", () => {
+     await expect.poll(badge).toBeNull();
+     await screen.unmount();
+   });
++
++  it("lists the passages and comments in a card on hover", async () => {
++    window.localStorage.removeItem(THREAD_HIGHLIGHTS_STORAGE_KEY);
++    addThreadHighlight(
++      "env:thread",
++      { messageId: "m", text: "pastel yellow", start: 0, end: 13, prefix: "", suffix: "" },
++      "Why yellow",
++    );
++    addThreadNote("env:thread", "Come back");
++    const opened: boolean[] = [];
++    const screen = await render(
++      <ThreadNotesCount threadKey="env:thread" onOpenChange={(open) => opened.push(open)} />,
++    );
++    await userEvent.hover(page.getByTestId("sidebar-thread-notes-count"));
++    const preview = page.getByTestId("sidebar-thread-notes-preview");
++    const text = () => preview.element().textContent;
++    await expect.poll(text).toBe("pastel yellowWhy yellowCome back");
++    expect(opened).toEqual([true]);
++    await screen.unmount();
++  });
+ });
+diff --git a/apps/web/src/components/sidebar/ThreadNotesCount.tsx b/apps/web/src/components/sidebar/ThreadNotesCount.tsx
+index dcf2888595..9b4b5021d4 100644
+--- a/apps/web/src/components/sidebar/ThreadNotesCount.tsx
++++ b/apps/web/src/components/sidebar/ThreadNotesCount.tsx
+@@ -1,23 +1,74 @@
+ import { MessageSquareTextIcon } from "lucide-react";
+-import { useSyncExternalStore } from "react";
++import { useState, useSyncExternalStore } from "react";
+ 
+ import { getThreadAnnotations, subscribeThreadAnnotations } from "~/lib/threadHighlights";
++import { PreviewCard, PreviewCardPopup, PreviewCardTrigger } from "../ui/preview-card";
+ 
+-/** How many highlights and notes a thread holds: the number on its Thread notes tab. */
+-export function ThreadNotesCount({ threadKey }: { threadKey: string }) {
+-  const count = useSyncExternalStore(
++const OPEN_DELAY_MS = 100;
++const CLOSE_DELAY_MS = 180;
++
++/**
++ * How many highlights and notes a thread holds: the number on its Thread notes tab. Hovering it
++ * lists them beside the card.
++ */
++export function ThreadNotesCount({
++  threadKey,
++  onOpenChange,
++}: {
++  threadKey: string;
++  onOpenChange?: ((open: boolean) => void) | undefined;
++}) {
++  const annotations = useSyncExternalStore(
+     subscribeThreadAnnotations,
+-    () => getThreadAnnotations(threadKey).length,
+-    () => 0,
++    () => getThreadAnnotations(threadKey),
++    () => getThreadAnnotations(null),
+   );
+-  if (count === 0) return null;
++  const [open, setOpen] = useState(false);
++  if (annotations.length === 0) return null;
++  const handleOpenChange = (next: boolean) => {
++    setOpen(next);
++    onOpenChange?.(next);
++  };
+   return (
+-    <span
+-      data-testid="sidebar-thread-notes-count"
+-      className="mr-1 inline-flex shrink-0 items-center gap-0.5 text-2xs leading-none font-medium tabular-nums text-warning"
+-    >
+-      <MessageSquareTextIcon className="size-3" />
+-      {count}
+-    </span>
++    <PreviewCard open={open} onOpenChange={handleOpenChange}>
++      <PreviewCardTrigger
++        delay={OPEN_DELAY_MS}
++        closeDelay={CLOSE_DELAY_MS}
++        render={
++          <span
++            data-testid="sidebar-thread-notes-count"
++            className="pointer-events-auto mr-1 inline-flex shrink-0 items-center gap-0.5 text-2xs leading-none font-medium tabular-nums text-warning"
++          />
++        }
++      >
++        <MessageSquareTextIcon className="size-3" />
++        {annotations.length}
++      </PreviewCardTrigger>
++      <PreviewCardPopup
++        side="right"
++        align="start"
++        sideOffset={8}
++        className="max-h-96 w-72 overflow-y-auto p-2"
++        data-testid="sidebar-thread-notes-preview"
++        // Portalled, but React still bubbles these to the row, which would open the thread.
++        onClick={(event) => event.stopPropagation()}
++        onDoubleClick={(event) => event.stopPropagation()}
++        onPointerDown={(event) => event.stopPropagation()}
++        onContextMenu={(event) => event.stopPropagation()}
++      >
++        <ul className="flex flex-col gap-2 text-left text-xs leading-snug break-words">
++          {annotations.map((item) => (
++            <li key={item.id}>
++              {item.kind === "highlight" ? (
++                <p className="line-clamp-4 border-l-2 border-warning pl-1.5 text-muted-foreground">
++                  {item.text}
++                </p>
++              ) : null}
++              {item.comment ? <p className="mt-1 whitespace-pre-wrap">{item.comment}</p> : null}
++            </li>
++          ))}
++        </ul>
++      </PreviewCardPopup>
++    </PreviewCard>
+   );
+ }

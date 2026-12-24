@@ -50,7 +50,7 @@ Unofficial patches for the T3 Code desktop app. This project is independent of T
 | [Thread Snooze Hover](patches/frontend/thread-snooze-hover) | Hover a snoozed thread's remaining time in the sidebar or tab hover preview to open a right-side picker and change its snooze duration in one click. |
 | [Usage Limit Failover](patches/frontend/usage-limit-failover) | When a thread stops at a usage limit, it continues on your Default Model if that one still has limit left, except in threads you locked. Requires Response Usage. |
 | [Visible Thread Model](patches/frontend/visible-thread-model) | Show each thread's provider icon and model name in sidebar thread cards and in the Sidebar Tabs hover previews (current or last used). |
-| [Thread Notes Count](patches/frontend/visible-thread-notes) | Thread cards show a comment icon and count beside the model name when the thread has highlights or notes. Requires Thread Highlights and Visible Thread Model. |
+| [Thread Notes Count](patches/frontend/visible-thread-notes) | Thread cards show a comment icon and count beside the model name when the thread has highlights or notes, and hovering it lists them beside the card. Requires Thread Highlights and Visible Thread Model. |
 | [Working Side Chats](patches/frontend/working-side-chats) | A thread stays in the Working tab while its side chats run, with each running side chat listed under it by title. Click one to open it. Requires Sidebar Tabs. |
 | [Working Time Without Idle](patches/frontend/working-time-without-idle) | Working and Waiting times in the sidebar count only time the computer was awake, with sleep and closed-app time shown beside them as idle. |
 
