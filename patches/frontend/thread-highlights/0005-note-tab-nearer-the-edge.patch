@@ -1,0 +1,13 @@
+diff --git a/apps/web/src/components/chat/ThreadHighlightsLayer.tsx b/apps/web/src/components/chat/ThreadHighlightsLayer.tsx
+index 6b282c966b..83a6444b94 100644
+--- a/apps/web/src/components/chat/ThreadHighlightsLayer.tsx
++++ b/apps/web/src/components/chat/ThreadHighlightsLayer.tsx
+@@ -960,7 +960,7 @@ export function ThreadHighlightsLayer({ viewport, threadRef }: ThreadHighlightsL
+       {/* Standalone thread notes: a tab hanging under the header, at the right edge */}
+       <div
+         data-thread-notes-container="true"
+-        className="pointer-events-auto absolute top-0 right-3 flex max-h-[60%] max-w-64 flex-col items-end gap-1.5"
++        className="pointer-events-auto absolute top-0 right-1.5 flex max-h-[60%] max-w-64 flex-col items-end gap-1.5"
+         onMouseEnter={() => setNotesOpen(true)}
+         onMouseLeave={() => setNotesOpen(false)}
+       >
