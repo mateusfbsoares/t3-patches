@@ -1,12 +1,6 @@
 # Patch catalog
 
-Almost all changes target the desktop frontend. The updater reads only [patches/frontend](patches/frontend), in folder and filename order. Companion programs with their own installer live in [services](services). Desktop app changes live in [patches/desktop](patches/desktop) with [their own installer](install-desktop.sh); reserve the same for future server changes.
-
-| Desktop app | Patch | Effect |
-| --- | --- | --- |
-| [Disable Alt Menu](patches/desktop/disable-alt-menu) | [bin/desktop-patch](bin/desktop-patch) | Tapping Alt no longer opens the application menu on Linux. |
-
-## Frontend
+All current changes target the desktop frontend. The updater reads only [patches/frontend](patches/frontend), in folder and filename order. Companion programs with their own installer live in [services](services). Reserve separate directories and installers for future native desktop or server changes.
 
 | Feature | Patch | Effect |
 | --- | --- | --- |
