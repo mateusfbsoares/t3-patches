@@ -7,6 +7,7 @@ so Spotify, Firefox, Chromium, VLC and most others work. A player is resumed onl
 paused it and it is still paused, so pressing play or stop yourself in between always wins.
 Listens on 127.0.0.1 only. No AI, no network beyond loopback.
 """
+import contextlib
 import re
 import sys
 import threading
@@ -46,8 +47,12 @@ def status(bus, name):
     return str(player(bus, name).Get(PLAYER, "PlaybackStatus", dbus_interface=dbus.PROPERTIES_IFACE))
 
 
-def pause_playing():
-    bus = dbus.SessionBus()
+def connect():
+    """A new connection for each request. The cached one stays broken for good once it drops."""
+    return contextlib.closing(dbus.SessionBus(private=True))
+
+
+def pause_playing(bus):
     for name in players(bus):
         try:
             if status(bus, name) == "Playing":
@@ -58,8 +63,7 @@ def pause_playing():
             log(f"could not pause {name[len(MPRIS):]}: {error.get_dbus_name()}")
 
 
-def resume_ours():
-    bus = dbus.SessionBus()
+def resume_ours(bus):
     for name in sorted(paused_by_us):
         try:
             if status(bus, name) == "Paused":
@@ -76,14 +80,16 @@ def act(action, client):
     with lock:
         if action == "pause":
             holders[client] = time.monotonic()
-            pause_playing()
+            with connect() as bus:
+                pause_playing(bus)
         elif action == "hold":
             if client in holders:
                 holders[client] = time.monotonic()
         elif action == "resume":
             holders.pop(client, None)
             if not holders:
-                resume_ours()
+                with connect() as bus:
+                    resume_ours(bus)
 
 
 def expire():
@@ -96,7 +102,11 @@ def expire():
                 del holders[client]
             if stale and not holders:
                 log("a dictating window went quiet; resuming")
-                resume_ours()
+                try:
+                    with connect() as bus:
+                        resume_ours(bus)
+                except dbus.DBusException as error:
+                    log(f"session bus unavailable: {error.get_dbus_name()}")
 
 
 class Handler(BaseHTTPRequestHandler):
