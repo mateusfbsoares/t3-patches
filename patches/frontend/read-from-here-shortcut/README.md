@@ -2,6 +2,7 @@
 
 Press **Ctrl+Shift+R** to read a reply aloud from the start of the selected text, like clicking **Read from here**. With nothing selected, it starts at the word closest to the mouse.
 
+- The starting word is tinted as soon as you press it, while the speech is still being prepared.
 - Press it again while reading to start over from the new place.
 - **Esc** stops reading. A second **Esc** does what it did before, such as stopping the agent.
 - **F5** now reloads the app, and **Ctrl+Shift+R** no longer does.

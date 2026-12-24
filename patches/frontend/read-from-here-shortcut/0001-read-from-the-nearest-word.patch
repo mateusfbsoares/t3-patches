@@ -39,7 +39,7 @@ index 4177fd2..d353e77 100644
      // Capture phase, so the key also leaves widgets that swallow keys, such as the terminal.
      registerCommands(
 diff --git a/apps/web/src/components/chat/AssistantSelectionToolbar.tsx b/apps/web/src/components/chat/AssistantSelectionToolbar.tsx
-index a087c6f..f98fb1e 100644
+index a087c6f..92fec10 100644
 --- a/apps/web/src/components/chat/AssistantSelectionToolbar.tsx
 +++ b/apps/web/src/components/chat/AssistantSelectionToolbar.tsx
 @@ -25,6 +25,9 @@ import {
@@ -48,11 +48,11 @@ index a087c6f..f98fb1e 100644
  import { isEditableFocused } from "~/lib/editableFocus";
 +import { useClientSettings } from "~/hooks/useSettings";
 +import { distanceToRect, lastPointer, type Point, trackPointer } from "~/lib/lastPointer";
-+import { nearestSpokenWord } from "~/speech/readAloudHighlight";
++import { markReadAloudStart, nearestSpokenWord } from "~/speech/readAloudHighlight";
  import {
    isSelectionRectVisible,
    observeSelectionActions,
-@@ -173,6 +176,57 @@ export function AssistantSelectionToolbar({
+@@ -173,6 +176,59 @@ export function AssistantSelectionToolbar({
      toolbar.style.top = `${position.y}px`;
    });
  
@@ -74,6 +74,7 @@ index a087c6f..f98fb1e 100644
 +    if (selected && selectedId && readFromHere.canRead(MessageId.make(selectedId))) {
 +      const { startContainer, startOffset } = selected.range;
 +      readFromHere.read(MessageId.make(selectedId), startContainer, startOffset);
++      markReadAloudStart(startContainer, startOffset);
 +      view.getSelection()?.removeAllRanges();
 +      actionsRef.current?.cancel();
 +      setSelection(null);
@@ -97,6 +98,7 @@ index a087c6f..f98fb1e 100644
 +      word.node,
 +      word.offset,
 +    );
++    markReadAloudStart(word.node, word.offset);
 +  });
 +  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to document keydown while this timeline is on screen
 +  useEffect(() => {
@@ -110,7 +112,7 @@ index a087c6f..f98fb1e 100644
    // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the working row can move the selection without a scroll or selectionchange
    useEffect(() => {
      if (!isWorking && toolbarRef.current) actionsRef.current?.selectionChanged();
-@@ -365,3 +419,16 @@ export function AssistantSelectionToolbar({
+@@ -365,3 +421,16 @@ export function AssistantSelectionToolbar({
      portalContainer ?? document.body,
    );
  }
@@ -182,10 +184,10 @@ index 84251a7..240d0cf 100644
    const toggle = paused ? gt`Resume reading` : gt`Pause reading`;
 diff --git a/apps/web/src/components/chat/readFromHereShortcut.browser.test.tsx b/apps/web/src/components/chat/readFromHereShortcut.browser.test.tsx
 new file mode 100644
-index 0000000..664725a
+index 0000000..d68d08d
 --- /dev/null
 +++ b/apps/web/src/components/chat/readFromHereShortcut.browser.test.tsx
-@@ -0,0 +1,157 @@
+@@ -0,0 +1,180 @@
 +import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 +import { DEFAULT_READ_ALOUD_SETTINGS } from "@t3tools/contracts/readAloud";
 +import { useState } from "react";
@@ -195,6 +197,7 @@ index 0000000..664725a
 +import "~/index.css";
 +import { startReloadKeys } from "~/lib/reloadKeys";
 +import { readAloudController } from "~/speech/readAloud";
++import { markReadAloudStart, readAloudHighlightRoot } from "~/speech/readAloudHighlight";
 +import { render } from "../../../test/render";
 +import { AssistantSelectionToolbar } from "./AssistantSelectionToolbar";
 +import { ReadAloudBar } from "./ReadAloudBar";
@@ -325,6 +328,28 @@ index 0000000..664725a
 +  expect(stopAgent).toHaveBeenCalledOnce();
 +});
 +
++it("tints the starting word while speech is prepared, until reading stops", async () => {
++  vi.spyOn(speechSynthesis, "speak").mockImplementation(() => {});
++  onTestFinished(() => {
++    readAloudController.stop();
++    vi.restoreAllMocks();
++  });
++  const screen = await render(<p ref={readAloudHighlightRoot("reply")}>Alpha bravo charlie.</p>);
++  const words = () =>
++    [...(CSS.highlights.get("t3-read-aloud-word") ?? [])].map((range) => String(range));
++
++  void readAloudController.start("reply", "Alpha bravo charlie.", {
++    ...DEFAULT_READ_ALOUD_SETTINGS,
++    provider: "system",
++  });
++  markReadAloudStart(screen.container.querySelector("p")!.firstChild!, 6);
++  await Promise.resolve();
++  expect(words()).toEqual(["bravo"]);
++
++  readAloudController.stop();
++  await expect.poll(words).toEqual([]);
++});
++
 +it("reloads with F5 and keeps Mod+Shift+R from the app menu", async () => {
 +  const reload = vi.fn();
 +  onTestFinished(startReloadKeys(window, reload));
@@ -425,7 +450,7 @@ index 0000000..1525d9a
 +  return () => view.removeEventListener("keydown", onKeyDown);
 +}
 diff --git a/apps/web/src/speech/readAloudHighlight.ts b/apps/web/src/speech/readAloudHighlight.ts
-index ea0daec..911304c 100644
+index ea0daec..1487e7d 100644
 --- a/apps/web/src/speech/readAloudHighlight.ts
 +++ b/apps/web/src/speech/readAloudHighlight.ts
 @@ -7,6 +7,7 @@ import {
@@ -436,7 +461,50 @@ index ea0daec..911304c 100644
  import { isElementOfAnyWindow } from "../lib/ownerWindow";
  import { readAloudController } from "./readAloud";
  
-@@ -347,6 +348,50 @@ export function readAloudSourceAt(id: string, markdown: string, node: Node, offs
+@@ -165,6 +166,30 @@ function formulaAt(root: HTMLElement, start: number, end: number) {
+   return null;
+ }
+ 
++/**
++ * Tints the word reading is about to start from while its speech is prepared. Call it after
++ * starting the reading: the first word spoken repaints the same highlight.
++ */
++export function markReadAloudStart(node: Node, offset: number) {
++  if (!highlights) return;
++  let text = node;
++  let at = offset;
++  // A selection can start at an element, such as after a triple click.
++  if (!isText(text)) {
++    text = text.childNodes[at] ?? text;
++    while (text.firstChild) text = text.firstChild;
++    at = 0;
++  }
++  if (!isText(text)) return;
++  const { start, end } = spokenWordAt(text.data, at);
++  if (start === end) return;
++  const word = text.ownerDocument.createRange();
++  word.setStart(text, start);
++  word.setEnd(text, end);
++  highlights.word.clear();
++  highlights.word.add(word);
++}
++
+ /** The hover underline shows as soon as a reply is being read, before its first word is spoken. */
+ function markReading() {
+   const { status } = readAloudController.getSnapshot();
+@@ -172,6 +197,11 @@ function markReading() {
+     HIGHLIGHT_MARKER,
+     status !== "idle" && status !== "error",
+   );
++  // Stopped before a word was spoken. Checked later, as a new reading passes through idle.
++  queueMicrotask(() => {
++    const next = readAloudController.getSnapshot().status;
++    if (next === "idle" || next === "error") highlights?.word.clear();
++  });
+ }
+ 
+ function paint() {
+@@ -347,6 +377,50 @@ export function readAloudSourceAt(id: string, markdown: string, node: Node, offs
    return from !== null && from >= own.start && from < own.end ? from : own.start;
  }
  
