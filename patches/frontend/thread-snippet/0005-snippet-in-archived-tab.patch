@@ -1,8 +1,8 @@
 diff --git a/apps/web/src/components/sidebar/SidebarArchivedThreads.tsx b/apps/web/src/components/sidebar/SidebarArchivedThreads.tsx
-index 633f51eb58..070745a22c 100644
+index 01b25c1b10..03aa88b1fc 100644
 --- a/apps/web/src/components/sidebar/SidebarArchivedThreads.tsx
 +++ b/apps/web/src/components/sidebar/SidebarArchivedThreads.tsx
-@@ -5,6 +5,7 @@ import { ArchiveRestoreIcon } from "lucide-react";
+@@ -5,6 +5,7 @@ import { ArchiveRestoreIcon, CheckIcon } from "lucide-react";
  import { textDirection } from "~/textDirection";
  import { RelativeTime } from "../RelativeTime";
  import { SharedTooltipTrigger } from "../ui/shared-tooltip";
@@ -10,18 +10,18 @@ index 633f51eb58..070745a22c 100644
  
  /** Archived threads, newest first. The app cannot open an archived thread, so opening one unarchives it. */
  export function SidebarArchivedThreads({
-@@ -47,7 +48,8 @@ function ArchivedThreadRow({
-   onUnarchive: () => void;
+@@ -52,7 +53,8 @@ function ArchivedThreadRow({
+   onSettle: () => void;
  }) {
    const gt = useGT();
 -  const title = thread.title;
 +  const lines = useThreadLines(thread);
 +  const title = lines.title ?? thread.title;
    const unarchiveLabel = gt`Unarchive without opening`;
+   const settleLabel = gt`Unarchive and settle`;
    return (
-     <div
-@@ -91,12 +93,12 @@ function ArchivedThreadRow({
-           <ArchiveRestoreIcon aria-hidden className="size-3.5" />
+@@ -113,12 +115,12 @@ function ArchivedThreadRow({
+           <CheckIcon aria-hidden className="size-3.5" />
          </SharedTooltipTrigger>
        </span>
 -      {projectName ? (

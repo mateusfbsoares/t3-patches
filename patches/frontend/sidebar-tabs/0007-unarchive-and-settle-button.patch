@@ -1,0 +1,120 @@
+diff --git a/apps/web/src/components/Sidebar.archived.browser.test.tsx b/apps/web/src/components/Sidebar.archived.browser.test.tsx
+index 7fced79b5b..7786d1df0e 100644
+--- a/apps/web/src/components/Sidebar.archived.browser.test.tsx
++++ b/apps/web/src/components/Sidebar.archived.browser.test.tsx
+@@ -99,9 +99,11 @@ it("lists archived threads newest first and unarchives the one opened", async ()
+   const actual = await vi.importActual<typeof import("../hooks/useThreadActions")>(
+     "../hooks/useThreadActions",
+   );
++  const settleThread = vi.fn().mockResolvedValue(AsyncResult.success(undefined));
+   vi.mocked(useThreadActions).mockImplementation(() => ({
+     ...actual.useThreadActions(),
+     unarchiveThread,
++    settleThread,
+   }));
+ 
+   await using screen = await render(
+@@ -133,4 +135,9 @@ it("lists archived threads newest first and unarchives the one opened", async ()
+   expect(unarchiveThread).toHaveBeenLastCalledWith(
+     scopeThreadRef(environmentId, ThreadId.make("Older")),
+   );
++
++  olderRow?.querySelector<HTMLButtonElement>('button[aria-label="Unarchive and settle"]')?.click();
++  await expect
++    .poll(() => settleThread.mock.lastCall)
++    .toEqual([scopeThreadRef(environmentId, ThreadId.make("Older"))]);
+ });
+diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
+index 7958bf4c47..fdf8c70af6 100644
+--- a/apps/web/src/components/Sidebar.tsx
++++ b/apps/web/src/components/Sidebar.tsx
+@@ -4145,6 +4145,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+               onUnarchive={(thread) =>
+                 void unarchiveThread(scopeThreadRef(thread.environmentId, thread.id))
+               }
++              onSettle={(thread) => {
++                const threadRef = scopeThreadRef(thread.environmentId, thread.id);
++                // The server refuses to settle a thread that is still archived.
++                void unarchiveThread(threadRef).then((result) => {
++                  if (result._tag === "Success") attemptSettle(threadRef);
++                });
++              }}
+             />
+           ) : null}
+           {showThreadList ? (
+diff --git a/apps/web/src/components/sidebar/SidebarArchivedThreads.tsx b/apps/web/src/components/sidebar/SidebarArchivedThreads.tsx
+index 82118ce7fb..01b25c1b10 100644
+--- a/apps/web/src/components/sidebar/SidebarArchivedThreads.tsx
++++ b/apps/web/src/components/sidebar/SidebarArchivedThreads.tsx
+@@ -1,6 +1,6 @@
+ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
+ import { useGT } from "gt-react";
+-import { ArchiveRestoreIcon } from "lucide-react";
++import { ArchiveRestoreIcon, CheckIcon } from "lucide-react";
+ 
+ import { textDirection } from "~/textDirection";
+ import { RelativeTime } from "../RelativeTime";
+@@ -12,11 +12,13 @@ export function SidebarArchivedThreads({
+   projectNameOf,
+   onOpen,
+   onUnarchive,
++  onSettle,
+ }: {
+   threads: readonly EnvironmentThreadShell[];
+   projectNameOf: (thread: EnvironmentThreadShell) => string | null;
+   onOpen: (thread: EnvironmentThreadShell) => void;
+   onUnarchive: (thread: EnvironmentThreadShell) => void;
++  onSettle: (thread: EnvironmentThreadShell) => void;
+ }) {
+   const gt = useGT();
+   return (
+@@ -28,6 +30,7 @@ export function SidebarArchivedThreads({
+             projectName={projectNameOf(thread)}
+             onOpen={() => onOpen(thread)}
+             onUnarchive={() => onUnarchive(thread)}
++            onSettle={() => onSettle(thread)}
+           />
+         </li>
+       ))}
+@@ -40,15 +43,18 @@ function ArchivedThreadRow({
+   projectName,
+   onOpen,
+   onUnarchive,
++  onSettle,
+ }: {
+   thread: EnvironmentThreadShell;
+   projectName: string | null;
+   onOpen: () => void;
+   onUnarchive: () => void;
++  onSettle: () => void;
+ }) {
+   const gt = useGT();
+   const title = thread.title;
+   const unarchiveLabel = gt`Unarchive without opening`;
++  const settleLabel = gt`Unarchive and settle`;
+   return (
+     <div
+       role="button"
+@@ -90,6 +96,22 @@ function ArchivedThreadRow({
+         >
+           <ArchiveRestoreIcon aria-hidden className="size-3.5" />
+         </SharedTooltipTrigger>
++        <SharedTooltipTrigger
++          label={settleLabel}
++          render={
++            <button
++              type="button"
++              aria-label={settleLabel}
++              onClick={(event) => {
++                event.stopPropagation();
++                onSettle();
++              }}
++              className="hidden size-4 shrink-0 cursor-pointer items-center justify-center rounded-sm text-sidebar-muted-foreground hover:text-sidebar-foreground group-any-hover/archived:inline-flex focus-visible:inline-flex"
++            />
++          }
++        >
++          <CheckIcon aria-hidden className="size-3.5" />
++        </SharedTooltipTrigger>
+       </span>
+       {projectName ? (
+         <span
