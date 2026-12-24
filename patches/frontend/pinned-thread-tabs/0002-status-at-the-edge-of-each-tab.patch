@@ -1,0 +1,142 @@
+diff --git a/apps/web/src/components/sidebar/PinnedThreadTabs.browser.test.tsx b/apps/web/src/components/sidebar/PinnedThreadTabs.browser.test.tsx
+index b836105f52..e76b1a0a99 100644
+--- a/apps/web/src/components/sidebar/PinnedThreadTabs.browser.test.tsx
++++ b/apps/web/src/components/sidebar/PinnedThreadTabs.browser.test.tsx
+@@ -17,6 +17,12 @@ import { pinThreadTab, usePinnedThreadTabsStore } from "~/pinnedThreadTabsStore"
+ import { render } from "../../../test/render";
+ import { PinnedThreadTabs } from "./PinnedThreadTabs";
+ 
++const shells = vi.hoisted(() => new Map<string, unknown>());
++vi.mock("../../state/entities", async (importOriginal) => ({
++  ...(await importOriginal<typeof import("../../state/entities")>()),
++  useThreadShell: (ref: { threadId: string } | null) => shells.get(ref?.threadId ?? "") ?? null,
++}));
++
+ function pinTabs(count: number) {
+   localStorage.clear();
+   usePinnedThreadTabsStore.setState({ tabs: [] });
+@@ -115,3 +121,28 @@ it("returns to the previous thread when clicking an active pinned tab again", as
+   await tab.click();
+   expect(router.state.location.pathname).toBe("/environment/thread-0");
+ });
++
++it("shows each thread's status at the right edge of its tab and nothing when idle", async () => {
++  pinTabs(3);
++  const idle = {
++    environmentId: "environment",
++    runtime: null,
++    latestRun: null,
++    hasPendingApprovals: false,
++    hasPendingUserInput: false,
++    hasActionableProposedPlan: false,
++    interactionMode: "default",
++  };
++  shells.set("thread-0", { ...idle, id: "thread-0", hasPendingUserInput: true });
++  shells.set("thread-1", { ...idle, id: "thread-1", runtime: { status: "running" } });
++  shells.set("thread-2", { ...idle, id: "thread-2" });
++  await using _tabs = await render(
++    <div className="flex" style={{ width: 240, height: 72 }}>
++      <PinnedThreadTabs onBackdrop={false} />
++    </div>,
++  );
++  await expect.element(page.getByRole("img", { name: "Input" })).toBeVisible();
++  await expect.element(page.getByRole("img", { name: "Working" })).toBeVisible();
++  expect(page.getByRole("img").elements()).toHaveLength(2);
++  shells.clear();
++});
+diff --git a/apps/web/src/components/sidebar/PinnedThreadTabs.tsx b/apps/web/src/components/sidebar/PinnedThreadTabs.tsx
+index 2dbe1054ed..0a024686e1 100644
+--- a/apps/web/src/components/sidebar/PinnedThreadTabs.tsx
++++ b/apps/web/src/components/sidebar/PinnedThreadTabs.tsx
+@@ -9,10 +9,13 @@ import { useEffect, useRef, useState } from "react";
+ import { observeResize } from "~/lib/observeResize";
+ import { cn } from "~/lib/utils";
+ import { unpinThreadTab, usePinnedThreadTabsStore } from "../../pinnedThreadTabsStore";
+-import { useQuietThreadShell } from "../../state/entities";
++import { useQuietThreadShell, useThreadShell } from "../../state/entities";
+ import { buildThreadRouteParams } from "../../threadRoutes";
++import { useUiStateStore } from "../../uiStateStore";
++import { resolveThreadLastVisitedAt } from "../Sidebar.logic";
+ import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
+ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
++import { resolveSidebarThreadStatus, TopStatusIcon } from "./SidebarThreadRow";
+ 
+ /** Minimum width per tab when there are several columns. */
+ const MIN_TAB_WIDTH = 96;
+@@ -46,6 +49,59 @@ function useThreadTitle(threadRef: ScopedThreadRef): string {
+   return useQuietThreadShell(threadRef)?.title ?? "";
+ }
+ 
++/** Colors that differ from the sidebar rows: anything waiting on you is indigo, a wait is faint blue. */
++const NEEDS_YOU_CLASS = "text-indigo-600 dark:text-indigo-300";
++const TAB_STATUS_CLASS: Partial<Record<string, string>> = {
++  approval: NEEDS_YOU_CLASS,
++  input: NEEDS_YOU_CLASS,
++  action: NEEDS_YOU_CLASS,
++  waiting: "text-info-foreground/55",
++};
++
++/** The thread's status at the right edge of its tab. Nothing for a read, idle thread. */
++function PinnedThreadTabStatus({
++  threadRef,
++  className,
++}: {
++  readonly threadRef: ScopedThreadRef;
++  readonly className?: string;
++}) {
++  // The live shell: the quiet one holds recorded opens, so "Done" would outlive reading it.
++  const shell = useThreadShell(threadRef);
++  const gt = useGT();
++  const localLastVisitedAt = useUiStateStore(
++    (state) => state.threadLastVisitedAtById[scopedThreadKey(threadRef)],
++  );
++  if (shell === null) return null;
++  const { topStatus } = resolveSidebarThreadStatus(
++    shell,
++    resolveThreadLastVisitedAt(shell.lastVisitedAt, localLastVisitedAt),
++    null,
++    gt,
++  );
++  if (topStatus === null) return null;
++  return (
++    <span
++      role="img"
++      aria-label={topStatus.label}
++      className={cn(
++        "ml-auto flex shrink-0 pl-1",
++        TAB_STATUS_CLASS[topStatus.icon] ?? topStatus.className,
++        className,
++      )}
++      data-pinned-tab-status={topStatus.icon}
++    >
++      <TopStatusIcon
++        icon={topStatus.icon}
++        className={cn(
++          "size-2.5 translate-y-0",
++          topStatus.icon === "working" && "animate-spin motion-reduce:animate-none",
++        )}
++      />
++    </span>
++  );
++}
++
+ /** Automatically unpins a tab when its thread is settled or deleted. */
+ function PinnedThreadTabWatcher({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
+   const shell = useQuietThreadShell(threadRef);
+@@ -111,6 +167,8 @@ function PinnedThreadTabButton({
+         side="bottom"
+       >
+         <span className="min-w-0 truncate">{title}</span>
++        {/* The close button takes this place on hover. */}
++        <PinnedThreadTabStatus threadRef={threadRef} className="group-hover/pinned-tab:hidden" />
+       </SharedTooltipTrigger>
+       <button
+         type="button"
+@@ -154,6 +212,7 @@ function PinnedThreadTabMenuItem({
+     >
+       <PinIcon className="size-3.5 shrink-0 opacity-70" />
+       <span className="min-w-0 flex-1 truncate">{title}</span>
++      <PinnedThreadTabStatus threadRef={threadRef} />
+     </MenuItem>
+   );
+ }
