@@ -1,0 +1,611 @@
+diff --git a/apps/web/src/components/chat/ChatComposer.tsx b/apps/web/src/components/chat/ChatComposer.tsx
+index c14838887f..f3510467c9 100644
+--- a/apps/web/src/components/chat/ChatComposer.tsx
++++ b/apps/web/src/components/chat/ChatComposer.tsx
+@@ -3775,10 +3775,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+       runtimeMode: compatibleRuntimeMode,
+       runtimeModeCeilingDenial,
+       runtimeModeLimits,
+-      // Writing to customAnswer clears selected options and is ignored when selections are required.
++      // Writing to customAnswer is not enough where selections are required.
+       canInsertComposerText:
+         acceptsComposerText &&
+-        (activePendingProgress?.selectedOptionValues.length ?? 0) === 0 &&
+         !requiresSelections,
+       target,
+     });
+@@ -5123,7 +5122,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+                       answers={activePendingDraftAnswers}
+                       questionIndex={activePendingQuestionIndex}
+                       onToggleOption={onSelectActivePendingUserInputOption}
+-                      onAdvance={onAdvanceActivePendingUserInput}
+                       onDismiss={onDismissActivePendingUserInput}
+                     />
+                   </FileLinkOpenerContext>
+@@ -5390,7 +5388,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+                             ? gt`Choose an option above`
+                             : activePendingProgress.activeQuestion?.options.length === 0
+                               ? gt`Type your answer`
+-                              : gt`Type your own answer, or leave this blank to use the selected option`
++                              : gt`Add a note to your choice, or type your own answer`
+                           : projectSelectionRequired
+                             ? gt`Choose a project above to start a thread`
+                             : showProviderUnavailable
+diff --git a/apps/web/src/components/chat/ComposerPendingUserInputPanel.browser.test.tsx b/apps/web/src/components/chat/ComposerPendingUserInputPanel.browser.test.tsx
+index 48f07cd0e3..b449490546 100644
+--- a/apps/web/src/components/chat/ComposerPendingUserInputPanel.browser.test.tsx
++++ b/apps/web/src/components/chat/ComposerPendingUserInputPanel.browser.test.tsx
+@@ -39,7 +39,6 @@ function panel(onToggleOption: (questionId: string, optionValue: string) => bool
+       answers={{}}
+       questionIndex={0}
+       onToggleOption={onToggleOption}
+-      onAdvance={vi.fn()}
+       onDismiss={vi.fn()}
+     />
+   );
+@@ -222,7 +221,6 @@ it("shows the next question from the top after the previous one was scrolled", a
+         answers={{}}
+         questionIndex={questionIndex}
+         onToggleOption={vi.fn(() => true)}
+-        onAdvance={vi.fn()}
+         onDismiss={vi.fn()}
+       />
+     </div>
+diff --git a/apps/web/src/components/chat/ComposerPendingUserInputPanel.navigation.browser.test.tsx b/apps/web/src/components/chat/ComposerPendingUserInputPanel.navigation.browser.test.tsx
+index a2db06dd8d..78eab4ecf5 100644
+--- a/apps/web/src/components/chat/ComposerPendingUserInputPanel.navigation.browser.test.tsx
++++ b/apps/web/src/components/chat/ComposerPendingUserInputPanel.navigation.browser.test.tsx
+@@ -5,7 +5,6 @@ import {
+   ThreadId,
+   TurnItemId,
+ } from "@t3tools/contracts/baseSchemas";
+-import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@t3tools/contracts/chatAttachment";
+ import type { OrchestrationV2ThreadProjection } from "@t3tools/contracts/orchestrationV2";
+ import {
+   derivePendingThreadRequests,
+@@ -21,13 +20,9 @@ vi.mock(import("../ChatMarkdown"), async (importOriginal) => ({
+ }));
+ 
+ import { act, fakeTimers, render } from "../../../test/render";
+-import { threadContextRecord } from "@t3tools/shared/composerContextReferences";
+ import { DraftId, useComposerDraftStore } from "../../composerDraftStore";
+-import { threadContextReference } from "../../lib/composerContextRecords";
+-import { formatInlineContextReference } from "@t3tools/client-runtime/composer-editor/inline-context-references";
+ import { questionAttachmentDraftId } from "../../questionAttachments";
+ import { makeThreadProjectionFixture } from "../../test-fixtures";
+-import { ComposerPendingUserInputPanel } from "./ComposerPendingUserInputPanel";
+ import { pendingDraftWork } from "./pendingDraftWork";
+ import { usePendingThreadRequests, usePendingUserInputDraft } from "./usePendingThreadRequests";
+ 
+@@ -211,52 +206,6 @@ it("stays on an unanswered question or one with pending draft work when the comp
+   await expect.element(screen.getByRole("status")).toHaveTextContent("Question 2");
+ });
+ 
+-function PanelProbe(props: ProbeProps) {
+-  const state = useProbeRequests(props);
+-  return (
+-    <>
+-      <button type="button">Elsewhere</button>
+-      <ComposerPendingUserInputPanel
+-        pendingUserInputs={state.pendingUserInputs}
+-        cwd={undefined}
+-        threadRef={threadRef}
+-        respondingRequestIds={[]}
+-        answers={state.activePendingDraftAnswers}
+-        questionIndex={state.activePendingQuestionIndex}
+-        onToggleOption={state.onSelectActivePendingUserInputOption}
+-        onAdvance={state.onAdvanceActivePendingUserInput}
+-        onDismiss={() => {}}
+-      />
+-    </>
+-  );
+-}
+-
+-it("keeps keyboard focus on the options when an answer moves to the next question", async () => {
+-  await using screen = await render(
+-    <PanelProbe
+-      environmentId={EnvironmentId.make("focus-environment")}
+-      projection={questionProjection(threadRef.threadId)}
+-    />,
+-  );
+-  using _timers = fakeTimers();
+-  const option = screen.getByRole("button", { name: /Incremental/ });
+-  option.element().focus();
+-  await userEvent.keyboard("{Enter}");
+-  await act(() => vi.advanceTimersByTime(200));
+-  await expect.element(screen.getByText("Choose for question 2")).toBeVisible();
+-  await expect.element(option).toHaveFocus();
+-  await expect
+-    .element(screen.getByRole("group", { name: "Choose for question 2" }))
+-    .toContainElement(option.element() as HTMLElement);
+-
+-  const elsewhere = screen.getByRole("button", { name: "Elsewhere" });
+-  elsewhere.element().focus();
+-  await userEvent.keyboard("1");
+-  await act(() => vi.advanceTimersByTime(200));
+-  await expect.element(screen.getByText("Choose for question 3")).toBeVisible();
+-  await expect.element(elsewhere).toHaveFocus();
+-});
+-
+ it("isolates drafts by environment, thread and request and discards only resolved requests", async () => {
+   using _timers = fakeTimers();
+   const environmentId = EnvironmentId.make("scope-environment");
+@@ -311,113 +260,17 @@ it("isolates drafts by environment, thread and request and discards only resolve
+   }
+ });
+ 
+-it.each([
+-  { name: "sets the custom answer's image aside with its text", text: "Maybe this shade", held: 0 },
+-  { name: "sets an image-only custom answer aside", text: "", held: 0 },
+-  {
+-    name: "keeps the custom answer and its image when the composer has no room for it",
+-    text: "Maybe this shade",
+-    held: PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
+-  },
+-])("$name when an option replaces it", async ({ text, held }) => {
+-  using _timers = fakeTimers();
+-  const environmentId = EnvironmentId.make(
+-    `displaced-attachments-environment-${held}-${text.length}`,
+-  );
+-  const projection = questionProjection(threadRef.threadId, ["displaced"]);
+-  const threadDraft = { environmentId, threadId: projection.thread.id };
+-  const questionDraft = questionAttachmentDraftId(
+-    environmentId,
+-    projection.thread.id,
+-    "displaced",
+-    "question-0",
+-  );
++it("sends the typed note along with the chosen option, in either order", async () => {
++  const environmentId = EnvironmentId.make("note-environment");
++  const projection = questionProjection(threadRef.threadId, ["note"]);
+   await using _screen = await render(
+     <PendingRequestsProbe environmentId={environmentId} projection={projection} />,
+   );
+-  if (text) {
+-    await act(() => requests.onChangeActivePendingUserInputCustomAnswer("question-0", text));
+-  }
+-  const image = (id: string) => ({
+-    type: "image" as const,
+-    id,
+-    name: `${id}.png`,
+-    mimeType: "image/png",
+-    sizeBytes: 5,
+-    previewUrl: `blob:${id}`,
+-    file: new File([id], `${id}.png`, { type: "image/png" }),
+-  });
+-  useComposerDraftStore.getState().addImages(
+-    threadDraft,
+-    Array.from({ length: held }, (_, index) => image(`held-${index}`)),
+-  );
+-  useComposerDraftStore.getState().addImages(questionDraft, [image("shade")]);
+-
+-  let taken = false;
+-  await act(() => {
+-    taken = requests.onSelectActivePendingUserInputOption("question-0", "Incremental");
+-  });
+-
+-  const store = useComposerDraftStore.getState();
+-  const ids = (draft: typeof threadDraft | typeof questionDraft) =>
+-    (store.getComposerDraft(draft)?.images ?? []).map(({ id }) => id);
+-  const moved = held === 0;
+-  expect(taken).toBe(moved);
+-  expect(store.getComposerDraft(threadDraft)?.prompt ?? "").toBe(moved ? text : "");
+-  expect(ids(moved ? threadDraft : questionDraft)).toContain("shade");
+-  expect(ids(moved ? questionDraft : threadDraft)).not.toContain("shade");
+-  // What is submitted: the option alone, or still the custom answer with its image.
+-  expect(requests.activePendingDraftAnswers["question-0"]).toMatchObject(
+-    moved
+-      ? { customAnswer: "", selectedOptionValues: ["Incremental"], attachmentCount: 0 }
+-      : { customAnswer: text, attachmentCount: 1 },
+-  );
+-  if (!moved) {
+-    expect(requests.activePendingDraftAnswers["question-0"]?.selectedOptionValues).toBeUndefined();
+-  }
+-});
+-
+-it("gives the image back to a custom answer restored with undo, which keeps its thread chip", async () => {
+-  using _timers = fakeTimers();
+-  const environmentId = EnvironmentId.make("restored-attachments-environment");
+-  const projection = questionProjection(threadRef.threadId, ["restored"]);
+-  const threadDraft = { environmentId, threadId: projection.thread.id };
+-  const questionDraft = questionAttachmentDraftId(
+-    environmentId,
+-    projection.thread.id,
+-    "restored",
+-    "question-0",
+-  );
+-  const reference = threadContextRecord(
+-    { environmentId, threadId: ThreadId.make("reference-thread") },
+-    "Reference work",
+-  );
+-  const answer = `Like ${formatInlineContextReference(threadContextReference(reference))}`;
+-  await using _screen = await render(
+-    <PendingRequestsProbe environmentId={environmentId} projection={projection} />,
+-  );
+-  const store = useComposerDraftStore.getState();
+-  await act(() => requests.onChangeActivePendingUserInputCustomAnswer("question-0", answer));
+-  store.setThreadContexts(questionDraft, [reference]);
+-  store.addImages(questionDraft, [
+-    {
+-      type: "image",
+-      id: "shade",
+-      name: "shade.png",
+-      mimeType: "image/png",
+-      sizeBytes: 5,
+-      previewUrl: "blob:shade",
+-      file: new File(["shade"], "shade.png", { type: "image/png" }),
+-    },
+-  ]);
+-
++  await act(() => requests.onChangeActivePendingUserInputCustomAnswer("question-0", "but slowly"));
+   await act(() => requests.onSelectActivePendingUserInputOption("question-0", "Incremental"));
+-  expect(store.getComposerDraft(threadDraft)?.images).toHaveLength(1);
+-  await act(() => requests.onChangeActivePendingUserInputCustomAnswer("question-0", answer));
++  expect(requests.activePendingQuestionIndex).toBe(0);
++  expect(requests.activePendingProgress?.resolvedAnswer).toBe("Incremental\n\nbut slowly");
+ 
+-  expect(store.getComposerDraft(threadDraft)?.images ?? []).toEqual([]);
+-  expect(store.getComposerDraft(questionDraft)).toMatchObject({
+-    images: [expect.objectContaining({ id: "shade", previewUrl: "blob:shade" })],
+-    threadContexts: [reference],
+-  });
++  await act(() => requests.onChangeActivePendingUserInputCustomAnswer("question-0", "one by one"));
++  expect(requests.activePendingProgress?.resolvedAnswer).toBe("Incremental\n\none by one");
+ });
+diff --git a/apps/web/src/components/chat/ComposerPendingUserInputPanel.tsx b/apps/web/src/components/chat/ComposerPendingUserInputPanel.tsx
+index 548b1055e4..1ffb49a953 100644
+--- a/apps/web/src/components/chat/ComposerPendingUserInputPanel.tsx
++++ b/apps/web/src/components/chat/ComposerPendingUserInputPanel.tsx
+@@ -8,13 +8,10 @@ import {
+   useEffect,
+   useEffectEvent,
+   useId,
+-  useRef,
+   useState,
+   useSyncExternalStore,
+ } from "react";
+-import { flushSync } from "react-dom";
+ import { BackgroundThreadContext } from "./backgroundThread";
+-import { useStableCallback } from "~/hooks/useStableCallback";
+ import { type PendingUserInput } from "../../session-logic";
+ import type { PendingUserInputDraftAnswer } from "@t3tools/client-runtime/state/pending-user-input";
+ import { derivePendingUserInputProgress } from "../../pendingUserInput";
+@@ -38,7 +35,6 @@ interface PendingUserInputPanelProps {
+   questionIndex: number;
+   /** False when the option could not be taken; the panel then neither selects nor advances. */
+   onToggleOption: (questionId: string, optionValue: string) => boolean;
+-  onAdvance: () => void;
+   onDismiss: (requestId: RuntimeRequestId) => void;
+ }
+ 
+@@ -51,7 +47,6 @@ export const ComposerPendingUserInputPanel = memo(function ComposerPendingUserIn
+   answers,
+   questionIndex,
+   onToggleOption,
+-  onAdvance,
+   onDismiss,
+ }: PendingUserInputPanelProps) {
+   if (pendingUserInputs.length === 0) return null;
+@@ -69,7 +64,6 @@ export const ComposerPendingUserInputPanel = memo(function ComposerPendingUserIn
+       answers={answers}
+       questionIndex={questionIndex}
+       onToggleOption={onToggleOption}
+-      onAdvance={onAdvance}
+       onDismiss={onDismiss}
+     />
+   );
+@@ -84,7 +78,6 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
+   answers,
+   questionIndex,
+   onToggleOption,
+-  onAdvance,
+   onDismiss,
+ }: {
+   prompt: PendingUserInput;
+@@ -95,82 +88,30 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
+   answers: Record<string, PendingUserInputDraftAnswer>;
+   questionIndex: number;
+   onToggleOption: (questionId: string, optionValue: string) => boolean;
+-  onAdvance: () => void;
+   onDismiss: (requestId: RuntimeRequestId) => void;
+ }) {
+   const gt = useGT();
+   // Message-mode requests remain answerable after their provider turn ends.
+   const canRespond = prompt.responseCapability !== "not_resumable";
+   const responseDisabled = disabled || isResponding || !canRespond;
+-  const autoAdvanceTimerRef = useRef<number | null>(null);
+-  const optionsRef = useRef<HTMLDivElement>(null);
+   const questionTextId = useId();
+-  const advance = useStableCallback(onAdvance);
+-  const [optimisticSingleSelect, setOptimisticSingleSelect] = useState<{
+-    questionId: string;
+-    optionValue: string;
+-  } | null>(null);
+   const [collapsedQuestionId, setCollapsedQuestionId] = useState<string | null>(null);
+   // Keep question identity stable for its shortcut listener.
+   const progress = derivePendingUserInputProgress(prompt.questions, answers, questionIndex);
+   const activeQuestion = progress.activeQuestion;
+-  const customAnswerActive = progress.customAnswer.trim().length > 0;
+   // Read before later hooks to preserve the question's compiler cache.
+-  const draftSelectedOptions = activeQuestion?.options.map(
+-    (option) =>
+-      !customAnswerActive && progress.selectedOptionValues.includes(option.value ?? option.label),
++  const draftSelectedOptions = activeQuestion?.options.map((option) =>
++    progress.selectedOptionValues.includes(option.value ?? option.label),
+   );
+   const isCollapsed = collapsedQuestionId !== null && collapsedQuestionId === activeQuestion?.id;
+ 
+-  if (
+-    optimisticSingleSelect &&
+-    activeQuestion &&
+-    !activeQuestion.multiSelect &&
+-    (optimisticSingleSelect.questionId !== activeQuestion.id ||
+-      (!customAnswerActive &&
+-        progress.selectedOptionValues.includes(optimisticSingleSelect.optionValue)))
+-  ) {
+-    setOptimisticSingleSelect(null);
+-  }
+-
+-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears the auto-advance timer when the question changes, input is disabled, or the panel unmounts
+-  useEffect(() => {
+-    const clearAutoAdvance = () => {
+-      if (autoAdvanceTimerRef.current !== null) {
+-        window.clearTimeout(autoAdvanceTimerRef.current);
+-        autoAdvanceTimerRef.current = null;
+-      }
+-    };
+-    if (disabled || activeQuestion?.id === undefined) clearAutoAdvance();
+-    return clearAutoAdvance;
+-  }, [activeQuestion?.id, disabled]);
+-
+   // The panel's own window: a thread pop-out has its own keys and focus.
+   const ownerDocument = useOwnerWindow().document;
+ 
++  // Selecting never advances, so a note can still be typed before Enter or Submit.
+   const handleOptionSelection = (questionId: string, optionValue: string) => {
+     if (disabled || isResponding) return;
+-    if (activeQuestion?.multiSelect) {
+-      onToggleOption(questionId, optionValue);
+-      return;
+-    }
+-    if (!onToggleOption(questionId, optionValue)) return;
+-    setOptimisticSingleSelect({ questionId, optionValue });
+-    if (autoAdvanceTimerRef.current !== null) {
+-      window.clearTimeout(autoAdvanceTimerRef.current);
+-    }
+-    autoAdvanceTimerRef.current = window.setTimeout(() => {
+-      autoAdvanceTimerRef.current = null;
+-      const hadFocus = optionsRef.current?.contains(ownerDocument.activeElement) ?? false;
+-      flushSync(advance);
+-      // The next question's options replace the focused one, so focus would fall to <body>.
+-      const options = optionsRef.current;
+-      if (!hadFocus || !options || options.contains(ownerDocument.activeElement)) return;
+-      (
+-        options.querySelector<HTMLElement>('[aria-pressed="true"]') ??
+-        options.querySelector<HTMLElement>("button")
+-      )?.focus();
+-    }, 200);
++    onToggleOption(questionId, optionValue);
+   };
+ 
+   const selectOptionFromShortcut = useEffectEvent(handleOptionSelection);
+@@ -325,18 +266,13 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
+             </div>
+             {/* Rows span the header row's width so the radios align with the question text and the shortcut column sits under the dismiss button. */}
+             <div
+-              ref={optionsRef}
+               role="group"
+               aria-labelledby={questionTextId}
+               className="-ms-2 mt-1.5 sm:-ms-1.5"
+             >
+               {activeQuestion.options.map((option, index) => {
+                 const optionValue = option.value ?? option.label;
+-                const isOptimisticallySelected =
+-                  optimisticSingleSelect?.questionId === activeQuestion.id &&
+-                  optimisticSingleSelect.optionValue === optionValue;
+-                const isSelected =
+-                  isOptimisticallySelected || draftSelectedOptions?.[index] === true;
++                const isSelected = draftSelectedOptions?.[index] === true;
+                 const className = cn(
+                   questionTextAlign,
+                   "group flex w-full items-start gap-2.5 rounded-md bg-transparent py-1.5 ps-2 sm:ps-1.5 outline-none transition-colors duration-150 focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary/25",
+@@ -381,6 +317,8 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
+                       type="button"
+                       aria-pressed={isSelected}
+                       disabled={disabled || isResponding}
++                      // Focus stays in the composer, so typing and Enter go there after a click.
++                      onMouseDown={(event) => event.preventDefault()}
+                       onClick={() => {
+                         handleOptionSelection(activeQuestion.id, optionValue);
+                       }}
+diff --git a/apps/web/src/components/chat/usePendingThreadRequests.ts b/apps/web/src/components/chat/usePendingThreadRequests.ts
+index 80374194be..1975d5609b 100644
+--- a/apps/web/src/components/chat/usePendingThreadRequests.ts
++++ b/apps/web/src/components/chat/usePendingThreadRequests.ts
+@@ -559,64 +559,6 @@ export function usePendingThreadRequests(input: {
+     if (!activePendingUserInput) {
+       return false;
+     }
+-    // The option replaces the custom answer. Anything typed there is the user's text, so it
+-    // goes back to the thread draft instead of vanishing, with what was attached to it.
+-    const displacedAnswer =
+-      readPendingUserInputDraft(draftScope).activePendingDraftAnswers[questionId]?.customAnswer;
+-    const currentPrompt =
+-      useComposerDraftStore.getState().getComposerDraft(composerDraftTarget)?.prompt ?? "";
+-    const nextPrompt = carryDisplacedCustomAnswerIntoPrompt(currentPrompt, displacedAnswer);
+-    const questionTarget = activeThreadId
+-      ? questionAttachmentDraftId(
+-          environmentId,
+-          activeThreadId,
+-          activePendingUserInput.requestId,
+-          questionId,
+-        )
+-      : null;
+-    // The answer can be attachments alone, so they leave the question with or without text.
+-    // Without room for them the option is not taken: they would be sent with it.
+-    const attachmentIds =
+-      activeThreadId && questionTarget
+-        ? setQuestionAttachmentsAside(questionTarget, composerDraftTarget, {
+-            environmentId,
+-            threadId: activeThreadId,
+-          })
+-        : [];
+-    if (attachmentIds === null) {
+-      toastManager.add({
+-        type: "error",
+-        title: m(msg("The attachment limit has been reached.")),
+-        data: { threadRef: activeThreadId ? { environmentId, threadId: activeThreadId } : null },
+-      });
+-      return false;
+-    }
+-    if (nextPrompt !== currentPrompt) {
+-      setComposerDraftPrompt(composerDraftTarget, nextPrompt);
+-      displacedAnswers.current.push({
+-        draft: displacedDraftKey,
+-        key: `${activePendingRequestKey}:${questionId}`,
+-        text: displacedAnswer ?? "",
+-        attachmentIds,
+-      });
+-      toastManager.add({
+-        type: "info",
+-        title: m(msg("Your typed text was set aside")),
+-        description: m(msg("It will be back in the composer once the question is answered.")),
+-        data: { threadRef: activeThreadId ? { environmentId, threadId: activeThreadId } : null },
+-      });
+-      if (questionTarget) {
+-        const store = useComposerDraftStore.getState();
+-        store.addThreadContexts(
+-          composerDraftTarget,
+-          threadContextsReferencedByAnswer(
+-            displacedAnswer ?? "",
+-            store.getComposerDraft(questionTarget)?.threadContexts ?? [],
+-          ),
+-          { appendReference: false },
+-        );
+-      }
+-    }
+     setPendingUserInputAnswersByRequestId((existing) => {
+       const question = activePendingUserInput.questions.find((entry) => entry.id === questionId);
+       if (!question) {
+@@ -635,8 +577,6 @@ export function usePendingThreadRequests(input: {
+         },
+       };
+     });
+-    promptRef.current = "";
+-    composerRef.current?.resetCursorState({ cursor: 0 });
+     return true;
+   };
+   const onSelectActivePendingUserInputOptionStable = useStableCallback(
+diff --git a/packages/client-runtime/src/state/pendingUserInput.test.ts b/packages/client-runtime/src/state/pendingUserInput.test.ts
+index 6500629971..9ddc6627ea 100644
+--- a/packages/client-runtime/src/state/pendingUserInput.test.ts
++++ b/packages/client-runtime/src/state/pendingUserInput.test.ts
+@@ -32,13 +32,15 @@ const nativeChoiceQuestion = {
+ } as const;
+ 
+ describe("resolvePendingUserInputAnswer", () => {
+-  it("prefers a custom answer over selected options", () => {
++  it("sends typed text along with the selected options", () => {
++    const draft = { selectedOptionValues: ["Node.js"], customAnswer: " for now " };
++    expect(resolvePendingUserInputAnswer(singleSelectQuestion, draft)).toBe("Node.js\n\nfor now");
+     expect(
+-      resolvePendingUserInputAnswer(singleSelectQuestion, {
+-        selectedOptionValues: ["Orchestration-first"],
+-        customAnswer: "Keep the existing envelope for one release",
+-      }),
+-    ).toBe("Keep the existing envelope for one release");
++      resolvePendingUserInputAnswer({ ...singleSelectQuestion, multiSelect: true }, draft),
++    ).toEqual(["Node.js", "for now"]);
++    expect(resolvePendingUserInputAnswer(singleSelectQuestion, { customAnswer: "Rust" })).toBe(
++      "Rust",
++    );
+   });
+ 
+   it("lets an optional text question stay blank", () => {
+diff --git a/packages/client-runtime/src/state/pendingUserInput.ts b/packages/client-runtime/src/state/pendingUserInput.ts
+index b1d0de07f2..a7fb59d441 100644
+--- a/packages/client-runtime/src/state/pendingUserInput.ts
++++ b/packages/client-runtime/src/state/pendingUserInput.ts
+@@ -75,14 +75,17 @@ export function resolvePendingUserInputAnswer(
+       : question.initialAnswer !== undefined
+         ? (draft?.customAnswer ?? null)
+         : normalizeDraftAnswer(draft?.customAnswer);
+-  if (customAnswer !== null && customAnswer.length > 0 && !selectionsRequired) {
++  const hasText = customAnswer !== null && customAnswer.length > 0;
++  const selectedOptionValues = normalizeSelectedOptionValues(question, draft?.selectedOptionValues);
++  // An edited initial answer replaces the options. Any other text goes along with them.
++  const note = hasText && question.initialAnswer === undefined ? customAnswer : null;
++  if (hasText && !selectionsRequired && (note === null || selectedOptionValues.length === 0)) {
+     return customAnswer;
+   }
+   if (question.required === false && question.options.length === 0) {
+     return "";
+   }
+ 
+-  const selectedOptionValues = normalizeSelectedOptionValues(question, draft?.selectedOptionValues);
+   const fallback =
+     customAnswer ??
+     (question.allowCustomAnswer !== false && (draft?.attachmentCount ?? 0) > 0 ? "" : null);
+@@ -91,11 +94,12 @@ export function resolvePendingUserInputAnswer(
+     if (selectedOptionValues.length === 0) {
+       return selectionsRequired ? null : (fallback ?? (question.required ? null : []));
+     }
+-    return selectedOptionValues.length >= (question.minSelections ?? 1)
+-      ? selectedOptionValues
+-      : null;
++    if (selectedOptionValues.length < (question.minSelections ?? 1)) return null;
++    return note === null ? selectedOptionValues : [...selectedOptionValues, note];
+   }
+-  return selectedOptionValues[0] ?? fallback;
++  const selected = selectedOptionValues[0];
++  if (selected === undefined) return fallback;
++  return note === null ? selected : `${selected}\n\n${note}`;
+ }
+ 
+ export function setPendingUserInputCustomAnswer(
+@@ -108,7 +112,7 @@ export function setPendingUserInputCustomAnswer(
+   }
+ 
+   const selectedOptionValues =
+-    question.initialAnswer !== undefined || customAnswer.trim().length > 0
++    question.initialAnswer !== undefined
+       ? undefined
+       : normalizeSelectedOptionValues(question, draft?.selectedOptionValues);
+   return {
+@@ -122,7 +126,7 @@ export function isPendingUserInputOptionSelected(
+   draft: PendingUserInputDraftAnswer | undefined,
+   optionValue: string,
+ ): boolean {
+-  if (question.allowCustomAnswer !== false && normalizeDraftAnswer(draft?.customAnswer)) {
++  if (question.initialAnswer !== undefined && normalizeDraftAnswer(draft?.customAnswer)) {
+     return false;
+   }
+ 
+@@ -146,6 +150,9 @@ export function togglePendingUserInputOptionSelection(
+     return draft ?? {};
+   }
+ 
++  // Typed text stays beside the choice, except where it was an edit of the initial answer.
++  const customAnswer = question.initialAnswer === undefined ? (draft?.customAnswer ?? "") : "";
++
+   if (question.multiSelect) {
+     const selectedOptionValues = normalizeSelectedOptionValues(
+       question,
+@@ -156,7 +163,7 @@ export function togglePendingUserInputOptionSelection(
+       : [...selectedOptionValues, resolvedOptionValue];
+ 
+     return {
+-      customAnswer: "",
++      customAnswer,
+       ...(nextSelectedOptionValues.length > 0
+         ? { selectedOptionValues: nextSelectedOptionValues }
+         : {}),
+@@ -164,7 +171,7 @@ export function togglePendingUserInputOptionSelection(
+   }
+ 
+   return {
+-    customAnswer: "",
++    customAnswer,
+     selectedOptionValues: [resolvedOptionValue],
+   };
+ }
