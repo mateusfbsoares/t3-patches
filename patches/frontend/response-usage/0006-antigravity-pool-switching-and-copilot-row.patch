@@ -94,7 +94,7 @@ index f78162c..bb53fd9 100644
                </span>
              )}
            </span>
-@@ -191,27 +211,59 @@ function RowCells({
+@@ -191,27 +211,62 @@ function RowCells({
    readonly hasResets: boolean;
  }) {
    const gt = useGT();
