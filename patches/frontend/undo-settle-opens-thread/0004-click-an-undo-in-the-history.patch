@@ -1,0 +1,376 @@
+diff --git a/apps/web/src/components/sidebar/SidebarThreadUndoNotice.tsx b/apps/web/src/components/sidebar/SidebarThreadUndoNotice.tsx
+index 86b071f668..ff11b8b269 100644
+--- a/apps/web/src/components/sidebar/SidebarThreadUndoNotice.tsx
++++ b/apps/web/src/components/sidebar/SidebarThreadUndoNotice.tsx
+@@ -7,6 +7,7 @@ import {
+   type ThreadUndoHistoryEntry,
+   threadUndoLabel,
+   undoLatestThreadAction,
++  undoThreadHistoryEntry,
+   useThreadUndoNotice,
+ } from "../../hooks/showThreadUndoNotice";
+ import { shortcutLabelForCommand } from "../../keybindings";
+@@ -79,26 +80,32 @@ function UndoHistory({ history }: { history: ThreadUndoHistoryEntry[] }) {
+   const m = useMessages();
+   const shortcut = shortcutLabelForCommand(keybindings, "thread.undo");
+   return (
+-    <ul className="flex max-w-72 flex-col gap-1">
++    <ul className="-mx-1 flex max-w-72 flex-col gap-0.5">
+       {history.map((entry, index) => (
+-        <li
+-          key={entry.id}
+-          className={cn("flex justify-between gap-4", index > 0 && "text-muted-foreground")}
+-        >
+-          <span className="min-w-0 truncate">
+-            {m(ACTION_LABEL[entry.action])}{" "}
+-            {entry.count > 1 ? `×${entry.count}` : entry.title && `“${entry.title}”`}
+-          </span>
+-          <span className="shrink-0 text-muted-foreground">
+-            {index === 0 && shortcut ? shortcut : ageLabel(entry.at)}
+-          </span>
++        <li key={entry.id}>
++          <button
++            type="button"
++            className={cn(
++              "flex w-full cursor-pointer justify-between gap-4 rounded-sm px-1 text-start hover:bg-accent hover:text-accent-foreground",
++              index > 0 && "text-muted-foreground",
++            )}
++            onClick={() => undoThreadHistoryEntry(entry.id)}
++          >
++            <span className="min-w-0 truncate">
++              {m(ACTION_LABEL[entry.action])}{" "}
++              {entry.count > 1 ? `×${entry.count}` : entry.title && `“${entry.title}”`}
++            </span>
++            <span className="shrink-0 text-muted-foreground">
++              {index === 0 && shortcut ? shortcut : ageLabel(entry.at)}
++            </span>
++          </button>
+         </li>
+       ))}
+     </ul>
+   );
+ }
+ 
+-/** Stays after the notice leaves; hovering it says what undo would do next. */
++/** Stays after the notice leaves; hovering it lists the undos, each one clickable. */
+ function UndoHistoryIndicator() {
+   const history = useThreadUndoNotice((state) => state.notice?.history);
+   const m = useMessages();
+@@ -121,7 +128,12 @@ function UndoHistoryIndicator() {
+           <Undo2Icon className="size-3.5" />
+           {history.length}
+         </TooltipTrigger>
+-        <TooltipPopup side="top" align="end">
++        {/* Tooltips ignore the pointer by default; these rows are clicked. */}
++        <TooltipPopup
++          side="top"
++          align="end"
++          className="data-open:pointer-events-auto [-webkit-app-region:no-drag]"
++        >
+           <UndoHistory history={history} />
+         </TooltipPopup>
+       </Tooltip>
+diff --git a/apps/web/src/hooks/showThreadUndoNotice.test.ts b/apps/web/src/hooks/showThreadUndoNotice.test.ts
+index f5b9662057..2623ec2010 100644
+--- a/apps/web/src/hooks/showThreadUndoNotice.test.ts
++++ b/apps/web/src/hooks/showThreadUndoNotice.test.ts
+@@ -6,6 +6,7 @@ import {
+   noteThreadUndoFieldEdit,
+   showThreadUndoNotice,
+   threadUndoClaimsShortcut,
++  undoThreadHistoryEntry,
+   useThreadUndoNotice,
+ } from "./showThreadUndoNotice";
+ import * as ThreadUndo from "@t3tools/client-runtime/state/thread-undo";
+@@ -84,11 +85,51 @@ describe("thread undo notice", () => {
+     const { options } = setup();
+     showThreadUndoNotice({ ...options, title: "first" });
+     vi.advanceTimersByTime(10_000);
+-    showThreadUndoNotice({ ...options, title: "second", claim: ThreadUndo.begin("pin", "env/next") });
+-    showThreadUndoNotice({ ...options, title: "third", claim: ThreadUndo.begin("pin", "env/later") });
++    showThreadUndoNotice({
++      ...options,
++      title: "second",
++      claim: ThreadUndo.begin("pin", "env/next"),
++    });
++    showThreadUndoNotice({
++      ...options,
++      title: "third",
++      claim: ThreadUndo.begin("pin", "env/later"),
++    });
+     expect(notice().history.map(({ title, count }) => [title, count])).toEqual([
+       ["third", 2],
+       ["first", 1],
+     ]);
+   });
++
++  it("undoes one history row and keeps the others in order", async () => {
++    const { options } = setup();
++    const undos = ["env/thread", "env/next", "env/later"].map((key) => {
++      const undo = vi.fn().mockResolvedValue({ _tag: "Success" });
++      showThreadUndoNotice({ ...options, title: key, undo, claim: ThreadUndo.begin("pin", key) });
++      vi.advanceTimersByTime(10_000);
++      return undo;
++    });
++    undoThreadHistoryEntry(notice().history[1]!.id);
++    await vi.runAllTimersAsync();
++    expect(undos.map((undo) => undo.mock.calls.length)).toEqual([0, 1, 0]);
++    expect(notice().history.map(({ title }) => title)).toEqual(["env/later", "env/thread"]);
++  });
++
++  it("leaves a refused older row where it was", async () => {
++    const { options } = setup();
++    showThreadUndoNotice({
++      ...options,
++      title: "older",
++      undo: async () => ({ _tag: "Refused", message: "busy" }),
++    });
++    vi.advanceTimersByTime(10_000);
++    showThreadUndoNotice({
++      ...options,
++      title: "newer",
++      claim: ThreadUndo.begin("pin", "env/next"),
++    });
++    undoThreadHistoryEntry(notice().history[1]!.id);
++    await vi.runAllTimersAsync();
++    expect(notice().history.map(({ title }) => title)).toEqual(["newer", "older"]);
++  });
+ });
+diff --git a/apps/web/src/hooks/showThreadUndoNotice.ts b/apps/web/src/hooks/showThreadUndoNotice.ts
+index 7ee74fbbd9..e97006b7ae 100644
+--- a/apps/web/src/hooks/showThreadUndoNotice.ts
++++ b/apps/web/src/hooks/showThreadUndoNotice.ts
+@@ -31,7 +31,7 @@ type UndoOptions = {
+   reveal?: () => void;
+ };
+ 
+-/** What one press of mod+z restores. */
++/** What one press of mod+z, or one click on its row, restores. */
+ export type ThreadUndoHistoryEntry = {
+   id: number;
+   action: UndoOptions["action"];
+@@ -209,6 +209,82 @@ function scheduleExpiry() {
+   }, NOTICE_MS);
+ }
+ 
++/** The actions restored together, newest first. */
++function undoGroup(id: number): typeof liveUndos {
++  return liveUndos.filter((entry) => entry.batch === id).reverse();
++}
++
++async function undoEntries(group: typeof liveUndos) {
++  const current = group.filter((entry) => liveUndos.includes(entry) && entry.claim.isCurrent());
++  if (current.length === 0) return;
++  // Remove before awaiting to prevent repeated actions restoring a group twice.
++  liveUndos = liveUndos.filter((entry) => !group.includes(entry));
++  refreshNotice();
++  let undone = 0;
++  const refused: typeof liveUndos = [];
++  const restored = new Set<UndoOptions>();
++  await Promise.all(
++    current.map(async (entry) => {
++      const { undo, failureTitle, claim } = entry;
++      const m = await getMessages();
++      const reportFailure = (error: unknown) => {
++        toastManager.add(
++          stackedThreadToast({
++            type: "error",
++            title: m(failureTitle),
++            description: thrownErrorMessage(error, m) ?? m(msg("An error occurred.")),
++          }),
++        );
++      };
++      try {
++        const result = await undo();
++        if (result._tag === "Refused") {
++          reportFailure(new Error(result.message));
++          if (claim.isCurrent()) {
++            refused.push(entry);
++          } else {
++            entry.commit?.();
++          }
++          return;
++        }
++        claim.finish();
++        if (result._tag === "Success") {
++          undone++;
++          restored.add(entry);
++        } else if (!isAtomCommandInterrupted(result)) {
++          reportFailure(squashAtomCommandFailure(result));
++        }
++      } catch (error) {
++        claim.finish();
++        reportFailure(error);
++      }
++    }),
++  );
++  // `current` is newest first, whatever order the replies arrived in.
++  current.find((entry) => restored.has(entry) && entry.reveal)?.reveal?.();
++  if (refused.length > 0) {
++    const stillCurrent: typeof liveUndos = [];
++    for (const entry of refused) {
++      if (entry.claim.isCurrent()) {
++        stillCurrent.push(entry);
++      } else {
++        entry.commit?.();
++      }
++    }
++    if (stillCurrent.length > 0) {
++      liveUndos.push(...stillCurrent.reverse());
++      // Back where they were: a refused older row must not become the next mod+z.
++      liveUndos.sort((left, right) => left.batch - right.batch);
++      refreshNotice();
++      scheduleExpiry();
++    }
++  }
++  // Failures already raise a toast, so only what was actually restored is spoken.
++  if (undone > 0) {
++    announce((await getMessages())(UNDONE[current[0]!.action]({ count: undone })));
++  }
++}
++
+ function refreshNotice() {
+   const stale = liveUndos.filter(({ claim }) => !claim.isCurrent());
+   liveUndos = liveUndos.filter((entry) => !stale.includes(entry));
+@@ -220,86 +296,13 @@ function refreshNotice() {
+     setNotice(null);
+     return;
+   }
+-  const group: typeof liveUndos = [];
+-  for (let index = liveUndos.length - 1; index >= 0; index--) {
+-    const entry = liveUndos[index]!;
+-    if (entry.batch !== latest.batch) break;
+-    group.push(entry);
+-  }
++  const group = undoGroup(latest.batch);
+   setNotice({
+     action: latest.action,
+     count: group.length,
+     visible: noticeVisible,
+     history: undoHistory(),
+-    undo: async () => {
+-      const current = group.filter((entry) => liveUndos.includes(entry) && entry.claim.isCurrent());
+-      if (current.length === 0) return;
+-      // Remove before awaiting to prevent repeated actions restoring a group twice.
+-      liveUndos = liveUndos.filter((entry) => !group.includes(entry));
+-      refreshNotice();
+-      let undone = 0;
+-      const refused: typeof liveUndos = [];
+-      const restored = new Set<UndoOptions>();
+-      await Promise.all(
+-        current.map(async (entry) => {
+-          const { undo, failureTitle, claim } = entry;
+-          const m = await getMessages();
+-          const reportFailure = (error: unknown) => {
+-            toastManager.add(
+-              stackedThreadToast({
+-                type: "error",
+-                title: m(failureTitle),
+-                description: thrownErrorMessage(error, m) ?? m(msg("An error occurred.")),
+-              }),
+-            );
+-          };
+-          try {
+-            const result = await undo();
+-            if (result._tag === "Refused") {
+-              reportFailure(new Error(result.message));
+-              if (claim.isCurrent()) {
+-                refused.push(entry);
+-              } else {
+-                entry.commit?.();
+-              }
+-              return;
+-            }
+-            claim.finish();
+-            if (result._tag === "Success") {
+-              undone++;
+-              restored.add(entry);
+-            } else if (!isAtomCommandInterrupted(result)) {
+-              reportFailure(squashAtomCommandFailure(result));
+-            }
+-          } catch (error) {
+-            claim.finish();
+-            reportFailure(error);
+-          }
+-        }),
+-      );
+-      // `current` is newest first, whatever order the replies arrived in.
+-      current.find((entry) => restored.has(entry) && entry.reveal)?.reveal?.();
+-      if (refused.length > 0) {
+-        const stillCurrent: typeof liveUndos = [];
+-        for (const entry of refused) {
+-          if (entry.claim.isCurrent()) {
+-            stillCurrent.push(entry);
+-          } else {
+-            entry.commit?.();
+-          }
+-        }
+-        if (stillCurrent.length > 0) {
+-          stillCurrent.reverse();
+-          liveUndos.push(...stillCurrent);
+-          refreshNotice();
+-          scheduleExpiry();
+-        }
+-      }
+-      // Failures already raise a toast, so only what was actually restored is spoken.
+-      if (undone > 0) {
+-        announce((await getMessages())(UNDONE[latest.action]({ count: undone })));
+-      }
+-    },
++    undo: () => undoEntries(group),
+   });
+ }
+ 
+@@ -312,6 +315,11 @@ export function undoLatestThreadAction(): boolean {
+   return true;
+ }
+ 
++/** Undoes one history row, leaving the ones before and after it undoable. */
++export function undoThreadHistoryEntry(id: number): void {
++  void undoEntries(undoGroup(id));
++}
++
+ /** Whether mod+z should undo the latest action although this text field is focused. */
+ export function threadUndoClaimsShortcut(field: EventTarget | null): boolean {
+   return (
+diff --git a/apps/web/src/components/sidebar/SidebarThreadUndoNotice.browser.test.tsx b/apps/web/src/components/sidebar/SidebarThreadUndoNotice.browser.test.tsx
+new file mode 100644
+index 0000000000..22ba079780
+--- /dev/null
++++ b/apps/web/src/components/sidebar/SidebarThreadUndoNotice.browser.test.tsx
+@@ -0,0 +1,35 @@
++import "../../index.css";
++
++import * as ThreadUndo from "@t3tools/client-runtime/state/thread-undo";
++import { describe, expect, it, vi } from "vite-plus/test";
++import { page, userEvent } from "vite-plus/test/browser";
++import { render } from "../../../test/render";
++
++import { showThreadUndoNotice } from "../../hooks/showThreadUndoNotice";
++import { SidebarThreadUndoNotice } from "./SidebarThreadUndoNotice";
++
++describe("undo history", () => {
++  it("undoes just the row that is clicked", async () => {
++    const [older, newer] = ["older", "newer"].map((title) => {
++      const undo = vi.fn().mockResolvedValue({ _tag: "Success" });
++      showThreadUndoNotice({
++        action: title === "older" ? "Settled" : "Unpinned",
++        title,
++        undo,
++        failureTitle: "Failed",
++        claim: ThreadUndo.begin("pin", `env/${title}`),
++      });
++      return undo;
++    });
++    await using _screen = await render(
++      <ul style={{ position: "fixed", bottom: 0, right: 0, display: "flex", width: 280 }}>
++        <SidebarThreadUndoNotice />
++      </ul>,
++    );
++    await userEvent.hover(page.getByRole("img", { name: "Undo history" }));
++    await userEvent.click(page.getByRole("button", { name: /older/ }));
++    await expect.poll(() => older!.mock.calls.length).toBe(1);
++    expect(newer).not.toHaveBeenCalled();
++    await expect.element(page.getByRole("button", { name: /newer/ })).toBeVisible();
++  });
++});

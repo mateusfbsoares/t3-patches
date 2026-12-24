@@ -1,12 +1,12 @@
 diff --git a/apps/web/src/components/Sidebar.browser.test.tsx b/apps/web/src/components/Sidebar.browser.test.tsx
-index d59d6b13d3..f81e2c6746 100644
+index d59d6b13d3..a906526208 100644
 --- a/apps/web/src/components/Sidebar.browser.test.tsx
 +++ b/apps/web/src/components/Sidebar.browser.test.tsx
-@@ -1697,6 +1697,70 @@ describe("sidebar thread group collapse", () => {
+@@ -1697,6 +1697,62 @@ describe("sidebar thread group collapse", () => {
      await userEvent.click(heading());
      await expect.poll(rows).toBe(2);
    });
-+  it("collapses a group when a thread outside it opens, unless switched off", async () => {
++  it("collapses a group when a thread outside it opens", async () => {
 +    using stack = new DisposableStack();
 +    const key = "t3code:sidebar:collapsed-groups";
 +    const previous = window.localStorage.getItem(key);
@@ -16,8 +16,6 @@ index d59d6b13d3..f81e2c6746 100644
 +        : window.localStorage.setItem(key, previous),
 +    );
 +    window.localStorage.removeItem(key);
-+    const setting = "t3code:sidebar:collapse-left-groups";
-+    stack.defer(() => window.localStorage.removeItem(setting));
 +
 +    const proj = project("t3code");
 +    const group = { id: "open-group", name: "Open Group" };
@@ -63,12 +61,6 @@ index d59d6b13d3..f81e2c6746 100644
 +    await screen.rerender(show(other!.id));
 +    await expect.poll(() => heading().getAttribute("aria-expanded")).toBe("false");
 +
-+    await userEvent.click(heading());
-+    window.localStorage.setItem(setting, "false");
-+    window.dispatchEvent(new StorageEvent("storage", { key: setting }));
-+    await screen.rerender(show(open!.id));
-+    await screen.rerender(show(other!.id));
-+    await expect.element(heading()).toHaveAttribute("aria-expanded", "true");
 +  });
  });
  
@@ -102,97 +94,20 @@ index 7306efc416..5a71189e82 100644
      });
    const workingGroups = inboxTab ? threadGroups(workingThreads) : null;
    const workingOnlyGroups = workingGroups
-diff --git a/apps/web/src/components/sidebar/SidebarChrome.tsx b/apps/web/src/components/sidebar/SidebarChrome.tsx
-index 981f3cfc85..f7a6eec0cf 100644
---- a/apps/web/src/components/sidebar/SidebarChrome.tsx
-+++ b/apps/web/src/components/sidebar/SidebarChrome.tsx
-@@ -1,4 +1,10 @@
--import { ArrowLeftIcon, ArrowRightIcon, ChartNoAxesColumnIcon, SettingsIcon } from "lucide-react";
-+import {
-+  ArrowLeftIcon,
-+  ArrowRightIcon,
-+  ChartNoAxesColumnIcon,
-+  FoldVerticalIcon,
-+  SettingsIcon,
-+} from "lucide-react";
- import type { ReactNode } from "react";
- import { T, useGT } from "gt-react";
- import { memo } from "react";
-@@ -41,6 +47,7 @@ import { readPullRequestListPreferences } from "../pullRequest/pullRequestListPr
- import { readIssueListPreferences } from "../issue/issueListPreferences";
- import { IssueGlyph } from "../issue/issuePresentation";
- import { isSidebarUtilityPage, useNavigateToMainApp } from "./mainAppLocation";
-+import { useCollapseLeftGroups } from "./collapseLeftGroups";
- import { SidebarThreadUndoNotice } from "./SidebarThreadUndoNotice";
- import { ThreadPopoutList } from "./ThreadPopoutList";
- import { SidebarHostPressureWarning } from "./SidebarHostPressureWarning";
-@@ -239,17 +246,26 @@ function SidebarUtilityItem({
-   icon,
-   label,
-   onClick,
-+  pressed,
- }: {
-   icon: ReactNode;
-   label: string;
-   onClick: () => void;
-+  /** Set on a switch, which keeps its highlight while on. */
-+  pressed?: boolean;
- }) {
-   return (
-     // Shrinks only when the footer row runs out of room.
-     <SidebarMenuItem className="min-w-0 *:max-w-full">
-       <SharedTooltipTrigger
-         render={
--          <SidebarMenuButton aria-label={label} onClick={onClick} size="icon">
-+          <SidebarMenuButton
-+            aria-label={label}
-+            aria-pressed={pressed}
-+            isActive={pressed ?? false}
-+            onClick={onClick}
-+            size="icon"
-+          >
-             {icon}
-           </SidebarMenuButton>
-         }
-@@ -299,6 +315,8 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
-     void navigate({ to: "/usage" });
-   };
- 
-+  const [collapseLeft, setCollapseLeft] = useCollapseLeftGroups();
-+
-   const handleBackClick = () => {
-     closeMobileSidebar();
-     void navigateToMainApp();
-@@ -354,6 +372,14 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
-               onClick={handleUsageClick}
-             />
-           ) : null}
-+          <SidebarUtilityItem
-+            icon={<FoldVerticalIcon />}
-+            label={
-+              collapseLeft ? gt`Close groups when you leave: on` : gt`Close groups when you leave: off`
-+            }
-+            pressed={collapseLeft}
-+            onClick={() => setCollapseLeft((on) => !on)}
-+          />
-         </>
-       )}
-       <SidebarThreadUndoNotice />
 diff --git a/apps/web/src/components/sidebar/SidebarThreadGroup.tsx b/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
-index 7a69198e52..12031c7c95 100644
+index 7a69198e52..09decc4d15 100644
 --- a/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
 +++ b/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
-@@ -20,7 +20,8 @@ import type { TimestampFormat } from "@t3tools/contracts/settings";
+@@ -20,7 +20,7 @@ import type { TimestampFormat } from "@t3tools/contracts/settings";
  import { useSortable } from "@dnd-kit/sortable";
  import { CSS } from "@dnd-kit/utilities";
  import * as Schema from "effect/Schema";
 -import { useLayoutEffect, useState } from "react";
 +import { useLayoutEffect, useState, useEffect, useRef } from "react";
-+import { useCollapseLeftGroups } from "./collapseLeftGroups";
  import { useLocalStorage } from "../../hooks/useLocalStorage";
  import { useDeadlinePassed } from "../../hooks/useDeadline";
  import { observeResize } from "~/lib/observeResize";
-@@ -190,6 +191,18 @@ const CollapsedGroupIds = Schema.Array(Schema.String);
+@@ -190,6 +190,18 @@ const CollapsedGroupIds = Schema.Array(Schema.String);
  const MAX_COLLAPSED_GROUPS = 200;
  const NO_COLLAPSED_GROUPS: ReadonlyArray<string> = [];
  
@@ -211,7 +126,7 @@ index 7a69198e52..12031c7c95 100644
  /**
   * The sidebar's group outlines and the collapse state they depend on. This is a hook so that
   * its maps are frozen for the sidebar: a map built in the sidebar's render and read on both
-@@ -204,6 +217,8 @@ export function useSidebarOutlines(input: {
+@@ -204,6 +216,8 @@ export function useSidebarOutlines(input: {
    readonly settledThreads: readonly Thread[];
    /** Every loaded thread, so a heading finds its group's icon in a closed section. */
    readonly loadedThreads: readonly Thread[];
@@ -220,11 +135,10 @@ index 7a69198e52..12031c7c95 100644
  }) {
    const { routeKey, threadKeys } = input;
    const [stored, setStored] = useLocalStorage(
-@@ -220,6 +235,20 @@ export function useSidebarOutlines(input: {
+@@ -220,6 +234,19 @@ export function useSidebarOutlines(input: {
          : [...ids, key].slice(-MAX_COLLAPSED_GROUPS),
      );
    };
-+  const [collapseLeft] = useCollapseLeftGroups();
 +  const openKey = input.open?.key;
 +  const openGroupId = input.open?.groupId;
 +  const lastOpen = useRef<{ key: string; groupId: string | null } | null>(null);
@@ -233,42 +147,11 @@ index 7a69198e52..12031c7c95 100644
 +    const last = lastOpen.current;
 +    lastOpen.current = { key: openKey, groupId: openGroupId };
 +    // Only opening something else leaves a group, not regrouping the open thread.
-+    if (!collapseLeft || !last?.groupId || last.key === openKey) return;
++    if (!last?.groupId || last.key === openKey) return;
 +    if (last.groupId === openGroupId) return;
 +    const left = last.groupId;
 +    setStored((ids) => collapseEverywhere(ids, left) ?? ids);
-+  }, [collapseLeft, openKey, openGroupId, setStored]);
++  }, [openKey, openGroupId, setStored]);
    const outlines = sidebarOutlines(
      input.sections,
      new Set(stored),
-diff --git a/apps/web/src/components/sidebar/SidebarUpdatePill.browser.test.tsx b/apps/web/src/components/sidebar/SidebarUpdatePill.browser.test.tsx
-index a6b26ae68e..16205ef6fd 100644
---- a/apps/web/src/components/sidebar/SidebarUpdatePill.browser.test.tsx
-+++ b/apps/web/src/components/sidebar/SidebarUpdatePill.browser.test.tsx
-@@ -217,8 +217,8 @@ describe("SidebarUpdatePill install", () => {
- 
- describe("SidebarChromeFooter at the narrowest sidebar", () => {
-   it.each([
--    ["one update button", "up-to-date", 5],
--    ["the manual update notice and Update everything", "manual", 6],
-+    ["one update button", "up-to-date", 6],
-+    ["the manual update notice and Update everything", "manual", 7],
-   ] as const)("keeps every button inside with %s", async (_, status, count) => {
-     await page.viewport(1280, 800);
-     setup({ ...nightlyUpdate([]), status }, { hasUpdates: true });
-diff --git a/apps/web/src/components/sidebar/collapseLeftGroups.ts b/apps/web/src/components/sidebar/collapseLeftGroups.ts
-new file mode 100644
-index 0000000000..05e152254f
---- /dev/null
-+++ b/apps/web/src/components/sidebar/collapseLeftGroups.ts
-@@ -0,0 +1,10 @@
-+import * as Schema from "effect/Schema";
-+
-+import { useLocalStorage } from "../../hooks/useLocalStorage";
-+
-+const KEY = "t3code:sidebar:collapse-left-groups";
-+
-+/** Whether opening a thread outside a group collapses that group. On until switched off. */
-+export function useCollapseLeftGroups() {
-+  return useLocalStorage(KEY, true, Schema.Boolean);
-+}
