@@ -1,0 +1,311 @@
+diff --git a/apps/web/src/components/ThreadChipHoverCard.tsx b/apps/web/src/components/ThreadChipHoverCard.tsx
+index 66ea908976..bd26a36c4e 100644
+--- a/apps/web/src/components/ThreadChipHoverCard.tsx
++++ b/apps/web/src/components/ThreadChipHoverCard.tsx
+@@ -10,6 +10,7 @@ import { useQuietThreadShell, type useProject } from "~/state/entities";
+ import { EMPTY_SERVER_PROVIDERS, providersIgnoringCheckedAtAtom } from "~/state/server";
+ import { textDirection } from "~/textDirection";
+ import { getTriggerDisplayModelName } from "./chat/providerIconUtils";
++import { getModelEffortLabel, withEffort } from "./chat/modelEffortLabel";
+ import { ProviderInstanceIcon } from "./chat/ProviderInstanceIcon";
+ import { ProjectFavicon } from "./ProjectFavicon";
+ import { ThreadHoverCard } from "./ThreadHoverCard";
+@@ -96,7 +97,12 @@ export function ThreadChipHoverCard(props: {
+             acpRegistryIconUrl={provider.iconUrl}
+             iconClassName="size-3 shrink-0 opacity-60"
+           />
+-          <div className="min-w-0 truncate text-foreground/75">{modelLabel}</div>
++          <div className="min-w-0 truncate text-foreground/75">
++            {withEffort(
++              modelLabel,
++              getModelEffortLabel(shell?.modelSelection, provider.models, provider.driver),
++            )}
++          </div>
+         </div>
+       ) : null}
+       {props.unreadable ? (
+diff --git a/apps/web/src/components/chat/ThreadSubagentsPanel.tsx b/apps/web/src/components/chat/ThreadSubagentsPanel.tsx
+index 4ea0001aa6..0c58d92ac1 100644
+--- a/apps/web/src/components/chat/ThreadSubagentsPanel.tsx
++++ b/apps/web/src/components/chat/ThreadSubagentsPanel.tsx
+@@ -86,6 +86,7 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+ import { Spinner } from "../ui/spinner";
+ import { toastManager } from "../ui/toast";
+ import { Tooltip, TooltipPopup, TooltipProvider, TooltipTrigger } from "../ui/tooltip";
++import { getModelEffortLabel, withEffort } from "./modelEffortLabel";
+ import { AgentElapsed, WorkflowMemberElapsed } from "./AgentElapsed";
+ import { SubagentTooltipContent } from "./SubagentTooltipContent";
+ import { phaseElapsed } from "./ThreadLineageWorkflowRow";
+@@ -497,7 +498,15 @@ function SubagentRowItem(props: {
+     },
+     m,
+   );
+-  const modelLabel = metadata.modelSlug !== null ? metadata.modelLabel : null;
++  const modelLabel =
++    metadata.modelSlug !== null
++      ? withEffort(
++          metadata.modelLabel,
++          metadataSelection?.model === metadata.modelSlug
++            ? getModelEffortLabel(metadataSelection, provider?.models, provider?.driver)
++            : null,
++        )
++      : null;
+   const branchLabel =
+     childShell?.branch && childShell.branch !== ctx.currentThread?.branch
+       ? childShell.branch
+diff --git a/apps/web/src/components/chat/modelEffortLabel.ts b/apps/web/src/components/chat/modelEffortLabel.ts
+new file mode 100644
+index 0000000000..06662775f1
+--- /dev/null
++++ b/apps/web/src/components/chat/modelEffortLabel.ts
+@@ -0,0 +1,20 @@
++import type { ModelSelection } from "@t3tools/contracts/modelSelection";
++import type { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
++import type { ServerProviderModel } from "@t3tools/contracts/server";
++
++import { getComposerReasoningLabel } from "./composerProviderState";
++
++/** The effort the composer would show for this selection, or null when the model has none. */
++export function getModelEffortLabel(
++  selection: Pick<ModelSelection, "model" | "options"> | null | undefined,
++  models: ReadonlyArray<ServerProviderModel> | undefined,
++  driver: ProviderDriverKind | null | undefined,
++): string | null {
++  if (!selection || !driver || !models?.some((model) => model.slug === selection.model))
++    return null;
++  return getComposerReasoningLabel(models, selection.model, driver, selection.options);
++}
++
++export function withEffort(label: string, effort: string | null): string {
++  return effort ? `${label} ${effort}` : label;
++}
+diff --git a/apps/web/src/components/sidebar/SidebarThreadRow.tsx b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
+index deaaa735ea..32119db22a 100644
+--- a/apps/web/src/components/sidebar/SidebarThreadRow.tsx
++++ b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
+@@ -154,6 +154,7 @@ import { ThreadSearchMatchExcerpt } from "../ThreadSearchMatch";
+ import { makeWorkspaceFileDropHandlers } from "../chat/workspaceFileDrop";
+ import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
+ import { getTriggerDisplayModelName } from "../chat/providerIconUtils";
++import { getModelEffortLabel, withEffort } from "../chat/modelEffortLabel";
+ import { shouldShowInstanceBadge, type ProviderInstanceEntry } from "../../providerInstances";
+ import { useThreadRunningTerminalIds } from "../../state/terminalSessions";
+ import { InlineButton } from "../ui/button";
+@@ -308,6 +309,8 @@ export interface SidebarThreadModelDisplay {
+   readonly currentLabel: string;
+   readonly nextInstanceId: ThreadModelInstanceId | null;
+   readonly nextLabel: string | null;
++  readonly currentEffort: string | null;
++  readonly nextEffort: string | null;
+   readonly label: string;
+ }
+ 
+@@ -323,6 +326,15 @@ function formatSidebarModelLabel(
+     : formatModelSlugName(modelSlug);
+ }
+ 
++function sidebarModelEffort(
++  instanceId: string,
++  selection: SidebarThreadSummary["modelSelection"],
++  providerEntryByInstanceId: ReadonlyMap<string, SidebarProviderEntry>,
++): string | null {
++  const entry = providerEntryByInstanceId.get(instanceId);
++  return getModelEffortLabel(selection, entry?.models, entry?.driverKind);
++}
++
+ export function resolveSidebarThreadModelLabel(
+   thread: Pick<SidebarThreadSummary, "modelSelection" | "runtime">,
+   providerEntryByInstanceId: ReadonlyMap<string, SidebarProviderEntry>,
+@@ -363,21 +375,34 @@ export function useSidebarThreadModel(
+     currentModel,
+     providerEntryByInstanceId,
+   );
++  const currentEffort = sidebarModelEffort(
++    currentInstanceId,
++    thread.modelSelection,
++    providerEntryByInstanceId,
++  );
+   const queuedSelection =
+     draftModelState.modelSelectionExplicit && draftModelState.activeProvider !== null
+       ? (draftModelState.modelSelectionByProvider[draftModelState.activeProvider] ?? null)
+       : null;
++  const queuedEffort =
++    queuedSelection === null
++      ? null
++      : sidebarModelEffort(queuedSelection.instanceId, queuedSelection, providerEntryByInstanceId);
+   const hasDifferentQueued =
+     queuedSelection !== null &&
+-    (queuedSelection.instanceId !== currentInstanceId || queuedSelection.model !== currentModel);
++    (queuedSelection.instanceId !== currentInstanceId ||
++      queuedSelection.model !== currentModel ||
++      queuedEffort !== currentEffort);
+ 
+   if (!hasDifferentQueued) {
+     return {
+       displayInstanceId: currentInstanceId,
+       currentLabel,
++      currentEffort,
+       nextInstanceId: null,
+       nextLabel: null,
+-      label: currentLabel,
++      nextEffort: null,
++      label: withEffort(currentLabel, currentEffort),
+     };
+   }
+ 
+@@ -390,18 +415,22 @@ export function useSidebarThreadModel(
+     return {
+       displayInstanceId: currentInstanceId,
+       currentLabel,
++      currentEffort,
+       nextInstanceId: queuedSelection.instanceId,
+       nextLabel,
+-      label: `${currentLabel} → ${nextLabel}`,
++      nextEffort: queuedEffort,
++      label: `${withEffort(currentLabel, currentEffort)} → ${withEffort(nextLabel, queuedEffort)}`,
+     };
+   }
+ 
+   return {
+     displayInstanceId: queuedSelection.instanceId,
+     currentLabel: nextLabel,
++    currentEffort: queuedEffort,
+     nextInstanceId: null,
+     nextLabel: null,
+-    label: nextLabel,
++    nextEffort: null,
++    label: withEffort(nextLabel, queuedEffort),
+   };
+ }
+ 
+@@ -2108,6 +2137,11 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+                 {resolvedModel.currentLabel}
+               </span>
+             ) : null}
++            {resolvedModel.currentEffort ? (
++              <span className="shrink-0 text-2xs leading-none font-normal text-secondary-label/60">
++                {resolvedModel.currentEffort}
++              </span>
++            ) : null}
+             {resolvedModel.nextLabel ? (
+               <>
+                 <span className="shrink-0 text-2xs leading-none text-secondary-label/60">→</span>
+@@ -2121,6 +2155,11 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+                 <span className="max-w-24 min-w-0 truncate text-2xs leading-none font-normal text-secondary-label/80">
+                   {resolvedModel.nextLabel}
+                 </span>
++                {resolvedModel.nextEffort ? (
++                  <span className="shrink-0 text-2xs leading-none font-normal text-secondary-label/60">
++                    {resolvedModel.nextEffort}
++                  </span>
++                ) : null}
+               </>
+             ) : null}
+           </span>
+@@ -2991,9 +3030,12 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
+   const selectedModel = providerEntry?.models.find(
+     (model) => model.slug === thread.modelSelection.model,
+   );
+-  const modelLabel = selectedModel
+-    ? getTriggerDisplayModelName(selectedModel, providerEntry?.driverKind)
+-    : thread.modelSelection.model;
++  const modelLabel = withEffort(
++    selectedModel
++      ? getTriggerDisplayModelName(selectedModel, providerEntry?.driverKind)
++      : thread.modelSelection.model,
++    sidebarModelEffort(modelInstanceId, thread.modelSelection, props.providerEntryByInstanceId),
++  );
+   const runningTerminalIds = useThreadRunningTerminalIds({
+     environmentId: thread.environmentId,
+     threadId: thread.id,
+diff --git a/apps/web/src/components/sidebar/SidebarThreadTabs.tsx b/apps/web/src/components/sidebar/SidebarThreadTabs.tsx
+index 2c9620275d..5761584b01 100644
+--- a/apps/web/src/components/sidebar/SidebarThreadTabs.tsx
++++ b/apps/web/src/components/sidebar/SidebarThreadTabs.tsx
+@@ -63,9 +63,7 @@ export function SidebarThreadTabs({
+   tabs: Readonly<Record<SidebarTab, SidebarTabContent>>;
+   projectNameOf: (thread: EnvironmentThreadShell) => string | null;
+   environmentLabelOf: (thread: EnvironmentThreadShell) => string | null;
+-  providerEntriesOf?: (
+-    thread: EnvironmentThreadShell,
+-  ) => ReadonlyMap<string, SidebarProviderEntry>;
++  providerEntriesOf?: (thread: EnvironmentThreadShell) => ReadonlyMap<string, SidebarProviderEntry>;
+   timestampFormat?: TimestampFormat;
+   onSelect: (tab: SidebarTab) => void;
+   onOpenThread: (thread: EnvironmentThreadShell) => void;
+@@ -200,9 +198,7 @@ export function SidebarThreadTabs({
+                           onSnooze={
+                             onSnoozeThread ? (preset) => onSnoozeThread(thread, preset) : undefined
+                           }
+-                          onUnsnooze={
+-                            onUnsnoozeThread ? () => onUnsnoozeThread(thread) : undefined
+-                          }
++                          onUnsnooze={onUnsnoozeThread ? () => onUnsnoozeThread(thread) : undefined}
+                           onSnoozePickerOpenChange={
+                             value === "snoozed" ? setSnoozePickerOpen : undefined
+                           }
+@@ -346,6 +342,11 @@ function PreviewThread({
+                 {resolvedModel.currentLabel}
+               </span>
+             ) : null}
++            {resolvedModel.currentEffort ? (
++              <span className="shrink-0 leading-none font-normal text-muted-foreground/60">
++                {resolvedModel.currentEffort}
++              </span>
++            ) : null}
+             {resolvedModel.nextLabel ? (
+               <>
+                 <span className="shrink-0 leading-none text-muted-foreground/60">→</span>
+@@ -359,6 +360,11 @@ function PreviewThread({
+                 <span className="max-w-36 truncate leading-none font-normal">
+                   {resolvedModel.nextLabel}
+                 </span>
++                {resolvedModel.nextEffort ? (
++                  <span className="shrink-0 leading-none font-normal text-muted-foreground/60">
++                    {resolvedModel.nextEffort}
++                  </span>
++                ) : null}
+               </>
+             ) : null}
+           </span>
+diff --git a/apps/web/src/components/workflows/WorkflowRunFeed.tsx b/apps/web/src/components/workflows/WorkflowRunFeed.tsx
+index f00693f2ce..0e2d190a04 100644
+--- a/apps/web/src/components/workflows/WorkflowRunFeed.tsx
++++ b/apps/web/src/components/workflows/WorkflowRunFeed.tsx
+@@ -13,6 +13,7 @@ import type {
+   WorkflowRunReference,
+ } from "@t3tools/contracts/workflow";
+ import { formatModelSlugName } from "@t3tools/shared/model";
++import { getModelEffortLabel, withEffort } from "../chat/modelEffortLabel";
+ import { formatDuration } from "@t3tools/shared/orchestrationTimingCopy";
+ import {
+   getMessages,
+@@ -1333,7 +1334,13 @@ function WorkflowBeatRow({
+   // A question waits on a person until its step ends, answered or not; the list of open
+   // questions drops it a moment before the step reports done.
+   const needsYou = (under && (asks || beat.kind === "ask")) || agentAsks !== null;
+-  const model = modelSlug === null ? null : formatModelSlugName(modelSlug);
++  const model =
++    modelSlug === null
++      ? null
++      : withEffort(
++          formatModelSlugName(modelSlug),
++          getModelEffortLabel(modelSelection, provider?.models, provider?.driver),
++        );
+   const verb = (() => {
+     if (!under) return null;
+     if (agentAsks !== null) return agentAsks;
+@@ -1817,7 +1824,12 @@ function WorkflowAgentCard({
+           ? gt`starting`
+           : gt`working`;
+   const sub = [
+-    modelSlug === null ? null : formatModelSlugName(modelSlug),
++    modelSlug === null
++      ? null
++      : withEffort(
++          formatModelSlugName(modelSlug),
++          getModelEffortLabel(modelSelection, provider?.models, provider?.driver),
++        ),
+     liveWord,
+     length,
+     beat.attempts > 1 ? nthTry(beat.attempts, m) : null,
