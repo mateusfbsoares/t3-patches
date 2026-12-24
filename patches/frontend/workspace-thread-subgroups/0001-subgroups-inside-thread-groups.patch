@@ -224,6 +224,103 @@ index f2e5348677..cf2a17d8fc 100644
                          if (!item.hidden)
                            items.push(renderThreadRow(threadByKey.get(item.key)!, item.section));
                          continue;
+diff --git a/apps/web/src/components/ThreadGroupDialog.tsx b/apps/web/src/components/ThreadGroupDialog.tsx
+index 8db928ec9c..9cc7add485 100644
+--- a/apps/web/src/components/ThreadGroupDialog.tsx
++++ b/apps/web/src/components/ThreadGroupDialog.tsx
+@@ -19,6 +19,12 @@ import { lazy, Suspense, useState } from "react";
+ import { create } from "zustand";
+ 
+ import { environmentCatalog } from "../connection/catalog";
++import {
++  assignSubgroupIn,
++  subgroupNames,
++  subgroupOf,
++  useSubgroupStore,
++} from "../lib/threadSubgroups";
+ import { appAtomRegistry } from "../rpc/atomRegistry";
+ import { readEnvironmentThreadGroupsEnabled, readThreadShells } from "../state/entities";
+ import { environmentThreadShells, threadEnvironment, threadFamilies } from "../state/threads";
+@@ -226,6 +232,26 @@ function ThreadGroupDialog({ request, close }: { request: Request; close: () =>
+     groups.find((g) => g.lowercaseName === groupName?.toLowerCase())?.group ??
+     retryGroups.find((g) => g.name === groupName);
+   const matchesSearch = threadGroupSearch(groupName ?? "");
++  const byThread = useSubgroupStore((state) => state.byThread);
++  // Subgroups are destinations too, also those of the group the threads are already in.
++  const liveThreads =
++    request.kind === "add" ? readThreadShells().filter((thread) => thread.archivedAt === null) : [];
++  const subgroups = (request.kind === "add" ? groups : []).flatMap(({ group }) =>
++    subgroupNames(liveThreads, group.id, byThread)
++      .filter((sub) =>
++        pendingThreads.some(
++          (thread) => thread.group?.id !== group.id || subgroupOf(thread, byThread) !== sub,
++        ),
++      )
++      .map((sub) => ({ group, sub })),
++  );
++  const search = (groupName ?? "").toLowerCase();
++  const shownSubgroups = subgroups.filter(({ group, sub }) =>
++    `${group.name} / ${sub}`.toLowerCase().includes(search),
++  );
++  // A typed subgroup name joins that subgroup instead of creating a group with its name.
++  const sameName = subgroups.filter(({ sub }) => sub.toLowerCase() === search);
++  const namedSubgroup = !namedGroup && sameName.length === 1 ? sameName[0] : undefined;
+ 
+   const apply = async (target: ThreadGroup | null) => {
+     setBusy(true);
+@@ -278,12 +304,19 @@ function ThreadGroupDialog({ request, close }: { request: Request; close: () =>
+     setBusy(false);
+   };
+ 
++  const applySubgroup = ({ group, sub }: { group: ThreadGroup; sub: string }) => {
++    assignSubgroupIn(pendingThreads, group.id, sub);
++    if (pendingThreads.every((thread) => thread.group?.id === group.id)) close();
++    else void apply(group);
++  };
++
+   const title =
+     request.kind === "rename" ? gt`Edit group` : removing ? gt`Ungroup threads` : gt`Add to group`;
+   const submit = () => {
+     if (busy) return;
+     if (removing) return void apply(null);
+     if (groupName === null || icon === null) return;
++    if (namedSubgroup) return applySubgroup(namedSubgroup);
+     void apply(
+       request.kind === "rename"
+         ? { id: request.group.id, name: groupName, ...(icon ? { icon } : {}) }
+@@ -368,6 +401,23 @@ function ThreadGroupDialog({ request, close }: { request: Request; close: () =>
+                       </span>
+                     </button>
+                   ))}
++                {shownSubgroups.map(({ group: g, sub }) => (
++                  <button
++                    key={`${g.id}/${sub}`}
++                    type="button"
++                    disabled={busy}
++                    onClick={() => applySubgroup({ group: g, sub })}
++                    className="flex h-9 cursor-pointer items-center gap-2 rounded-md px-2 text-left text-sm hover:bg-accent"
++                  >
++                    <ThreadGroupIcon
++                      icon={g.icon}
++                      className="size-4 shrink-0 text-muted-foreground"
++                    />
++                    <span className="truncate" dir={textDirection(sub)}>
++                      {g.name} / {sub}
++                    </span>
++                  </button>
++                ))}
+               </div>
+             ) : null}
+           </DialogPanel>
+@@ -383,7 +433,7 @@ function ThreadGroupDialog({ request, close }: { request: Request; close: () =>
+                 ? title
+                 : request.kind === "rename"
+                   ? gt`Save`
+-                  : namedGroup
++                  : namedGroup || namedSubgroup
+                     ? gt`Add to group`
+                     : gt`Create group`}
+             </Button>
 diff --git a/apps/web/src/components/sidebar/SidebarSubgroup.tsx b/apps/web/src/components/sidebar/SidebarSubgroup.tsx
 new file mode 100644
 index 0000000000..e543f5ca9c
@@ -640,8 +737,30 @@ index c76078daf2..deaaa735ea 100644
            // One opacity group: the rail and the branch share pixels where they meet, and two
            // translucent lines add up there. It ends at the row surface.
            <span
+diff --git a/apps/web/src/components/threadActionMenu.logic.test.ts b/apps/web/src/components/threadActionMenu.logic.test.ts
+index 9308386e8b..452155185b 100644
+--- a/apps/web/src/components/threadActionMenu.logic.test.ts
++++ b/apps/web/src/components/threadActionMenu.logic.test.ts
+@@ -115,3 +115,17 @@ describe("buildSidebarThreadMenuItems", () => {
+     ]);
+   });
+ });
++
++describe("sidebar row subgroup menu", () => {
++  it("offers the group's subgroups under Organize", () => {
++    const items = buildSidebarThreadMenuItems({
++      ...baseState,
++      grouped: true,
++      subgroups: { names: ["Rules"], assigned: false },
++      confirmsDelete: true,
++    });
++    const organize = items.find((item) => item.id === "organize");
++    const subgroups = organize?.children?.find((item) => item.id === "subgroups");
++    expect(subgroups?.children?.map((item) => item.id)).toEqual(["subgroup:Rules", "subgroup-new"]);
++  });
++});
 diff --git a/apps/web/src/components/threadActionMenu.logic.ts b/apps/web/src/components/threadActionMenu.logic.ts
-index 7a6b4b34ec..e07297da1f 100644
+index 7a6b4b34ec..e4118ccaec 100644
 --- a/apps/web/src/components/threadActionMenu.logic.ts
 +++ b/apps/web/src/components/threadActionMenu.logic.ts
 @@ -42,7 +42,15 @@ export type ThreadActionMenuId =
@@ -672,7 +791,40 @@ index 7a6b4b34ec..e07297da1f 100644
    readonly branch: string | null;
    readonly isPinned: boolean;
    readonly isTabPinned?: boolean;
-@@ -218,10 +230,13 @@ export function buildGroupMenuItems(
+@@ -212,16 +224,46 @@ export function isThreadTriageAction(action: string): boolean {
+   );
+ }
+ 
++type SubgroupMenuState = {
++  readonly names: ReadonlyArray<string>;
++  readonly assigned: boolean;
++};
++
++function subgroupMenuItem(
++  subgroups: SubgroupMenuState,
++  resolve: MessageResolver,
++): ContextMenuItem<GroupMenuId> {
++  return {
++    id: "subgroups",
++    label: resolve(msg("Subgroup")),
++    icon: "list-tree",
++    children: [
++      ...subgroups.names.map((name) => ({ id: `subgroup:${name}` as const, label: name })),
++      {
++        id: "subgroup-new",
++        label: resolve(msg("New subgroup…")),
++        separatorBefore: subgroups.names.length > 0,
++      },
++      ...(subgroups.assigned
++        ? [{ id: "subgroup-remove" as const, label: resolve(msg("Remove from subgroup")) }]
++        : []),
++    ],
++  };
++}
++
+ /** Lists the groups to join. With none to join, the entry opens the dialog for a new group. */
+ export function buildGroupMenuItems(
+   state: {
      readonly grouped: boolean;
      readonly groups: ReadonlyArray<ThreadGroup>;
      readonly disabled?: boolean;
@@ -687,37 +839,23 @@ index 7a6b4b34ec..e07297da1f 100644
    const lock = state.disabled ? { disabled: true } : {};
    return [
      groups.length === 0
-@@ -255,6 +270,29 @@ export function buildGroupMenuItems(
+@@ -255,6 +297,7 @@ export function buildGroupMenuItems(
            },
          ]
        : []),
-+    ...(subgroups
-+      ? [
-+          {
-+            id: "subgroups" as const,
-+            label: resolve(msg("Subgroup")),
-+            icon: "list-tree" as const,
-+            children: [
-+              ...subgroups.names.map((name) => ({
-+                id: `subgroup:${name}` as const,
-+                label: name,
-+              })),
-+              {
-+                id: "subgroup-new" as const,
-+                label: resolve(msg("New subgroup…")),
-+                separatorBefore: subgroups.names.length > 0,
-+              },
-+              ...(subgroups.assigned
-+                ? [{ id: "subgroup-remove" as const, label: resolve(msg("Remove from subgroup")) }]
-+                : []),
-+            ],
-+          },
-+        ]
-+      : []),
++    ...(subgroups ? [subgroupMenuItem(subgroups, resolve)] : []),
    ];
  }
  
-@@ -627,7 +665,10 @@ export function buildThreadActionMenuItems(
+@@ -445,6 +488,7 @@ export function buildSidebarThreadMenuItems(
+           ...(state.grouped
+             ? [{ id: "ungroup" as const, label: resolve(msg("Remove from group")) }]
+             : []),
++          ...(state.subgroups ? [subgroupMenuItem(state.subgroups, resolve)] : []),
+         ]
+       : []),
+     ...(state.canMoveWorkspace
+@@ -627,7 +671,10 @@ export function buildThreadActionMenuItems(
          ]
        : []),
      ...(state.grouped !== undefined

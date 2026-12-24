@@ -13,6 +13,7 @@ Split a sidebar thread group into collapsible subgroups, one level deep.
 ```
 
 - **Make one:** right-click a grouped thread (or a selection from one group) → **Subgroup → New subgroup…**. The same menu moves it to another subgroup or takes it out.
+- **Join one:** **Move to group…** also lists subgroups, as **Group / Subgroup**.
 - **Nest a whole group:** on its heading, **Move into group** makes it a subgroup of the group you pick. Any subgroups it had merge into that one.
 - **On a subgroup heading** (right-click or ⋯): rename it, **Make it its own group**, or remove it, which leaves its threads in the parent group.
 - Click the heading to collapse it. A collapsed subgroup still shows its most urgent status.
