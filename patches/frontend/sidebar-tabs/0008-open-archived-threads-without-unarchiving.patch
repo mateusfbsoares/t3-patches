@@ -1,0 +1,363 @@
+diff --git a/apps/web/src/components/ChatView.browser.test.tsx b/apps/web/src/components/ChatView.browser.test.tsx
+index f34683a233..53ae4db848 100644
+--- a/apps/web/src/components/ChatView.browser.test.tsx
++++ b/apps/web/src/components/ChatView.browser.test.tsx
+@@ -186,34 +186,42 @@ it("patch gate observes real draft updates and clearing", async () => {
+   expect(uiContextTracker.isActive()).toBe(false);
+ });
+ 
+-it.each(["start", "peekFormattedContext"] as const)("patch gate survives %s failure", async method => {
+-  const thread = threadWithHistory("patch-fault", 1);
+-  using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+-  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+-  await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+-  using fault = vi.spyOn(uiContextTracker, method).mockImplementation(() => {
+-    throw new Error("private diagnostic sentinel");
+-  });
+-  const store = useComposerDraftStore.getState();
+-  if (method === "start") {
+-    const draft = DraftId.make("fault-draft");
+-    store.setProjectDraftThreadId(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID), draft, {
+-      threadId: ThreadId.make("fault-thread"),
++it.each(["start", "peekFormattedContext"] as const)(
++  "patch gate survives %s failure",
++  async (method) => {
++    const thread = threadWithHistory("patch-fault", 1);
++    using _environment = installFakeEnvironment([thread], { acceptCommands: true });
++    await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
++    await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
++    using fault = vi.spyOn(uiContextTracker, method).mockImplementation(() => {
++      throw new Error("private diagnostic sentinel");
+     });
+-    store.setPrompt(draft, "first");
++    const store = useComposerDraftStore.getState();
++    if (method === "start") {
++      const draft = DraftId.make("fault-draft");
++      store.setProjectDraftThreadId(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID), draft, {
++        threadId: ThreadId.make("fault-thread"),
++      });
++      store.setPrompt(draft, "first");
++      expect(fault).toHaveBeenCalledTimes(1);
++      store.clearComposerContent(draft);
++    }
++    const editor = page.getByTestId("composer-editor");
++    await userEvent.click(editor);
++    await userEvent.keyboard("ac{ArrowLeft}b{Enter}");
++    await vi.waitFor(() =>
++      expect(
++        dispatchedCommands().flatMap((command) =>
++          command.type === "message.dispatch" ? [command.text] : [],
++        ),
++      ).toEqual(["abc"]),
++    );
+     expect(fault).toHaveBeenCalledTimes(1);
+-    store.clearComposerContent(draft);
+-  }
+-  const editor = page.getByTestId("composer-editor");
+-  await userEvent.click(editor);
+-  await userEvent.keyboard("ac{ArrowLeft}b{Enter}");
+-  await vi.waitFor(() => expect(dispatchedCommands().flatMap(command =>
+-    command.type === "message.dispatch" ? [command.text] : [])).toEqual(["abc"]));
+-  expect(fault).toHaveBeenCalledTimes(1);
+-  const incident = localStorage.getItem("t3-patches:last-ui-context-incident");
+-  expect(incident).toContain(method === "start" ? "draft update" : "formatting");
+-  expect(incident).not.toContain("private diagnostic sentinel");
+-});
++    const incident = localStorage.getItem("t3-patches:last-ui-context-incident");
++    expect(incident).toContain(method === "start" ? "draft update" : "formatting");
++    expect(incident).not.toContain("private diagnostic sentinel");
++  },
++);
+ 
+ it("patch gate sends UI context to the local writer, not the message", async () => {
+   const thread = threadWithHistory("patch-writer", 1);
+@@ -246,7 +254,9 @@ it("patch gate records pointer gestures with the layout regions", async () => {
+   const editor = page.getByTestId("composer-editor");
+   await userEvent.click(editor);
+   await userEvent.keyboard("ab");
+-  const area = document.querySelector('[data-workspace-area="conversation"]')!.getBoundingClientRect();
++  const area = document
++    .querySelector('[data-workspace-area="conversation"]')!
++    .getBoundingClientRect();
+   const cx = area.left + area.width / 2;
+   const cy = area.top + area.height / 3;
+   for (let i = 0; i <= 48; i++) {
+@@ -1571,7 +1581,12 @@ it("sends a Codex follow-up on a cold Claude thread without compacting first", a
+   const messages = () =>
+     dispatchedCommands().flatMap((command) =>
+       command.type === "message.dispatch"
+-        ? [{ text: stripUiContextFromPrompt(command.text).text, instanceId: command.modelSelection?.instanceId }]
++        ? [
++            {
++              text: stripUiContextFromPrompt(command.text).text,
++              instanceId: command.modelSelection?.instanceId,
++            },
++          ]
+         : [],
+     );
+   const sent = { text: "keep going", instanceId: CODEX_PROVIDER.instanceId };
+@@ -1717,3 +1732,19 @@ it("a tool call's start and finish reach the timeline without rendering the chat
+   await expect.element(page.getByText("Ran ls")).toBeVisible();
+   expect(renders, "ChatView rendered for a tool status change").not.toHaveBeenCalled();
+ });
++
++it("an archived thread opens read-only and only its button unarchives it", async () => {
++  const archived = { ...threadWithHistory("thread-archived", 1), archived: true as const };
++  using _environment = installFakeEnvironment([archived], { acceptCommands: true });
++  await page.viewport(1400, 900);
++  await using app = await openApp(`/${ENVIRONMENT_ID}/${archived.id}`);
++  await expect.element(page.getByText(`Answer 0 for ${archived.id}.`)).toBeVisible();
++  await expect.element(page.getByText("This thread is archived")).toBeVisible();
++  expect(app.router.state.location.pathname).toContain(archived.id);
++  const unarchives = () =>
++    dispatchedCommands().filter((command) => command.type === "thread.unarchive");
++  expect(unarchives()).toEqual([]);
++
++  await page.getByRole("button", { name: "Unarchive", exact: true }).click();
++  await vi.waitFor(() => expect(unarchives()).toHaveLength(1));
++});
+diff --git a/apps/web/src/components/ChatView.tsx b/apps/web/src/components/ChatView.tsx
+index 612ed5d725..f0e512eccc 100644
+--- a/apps/web/src/components/ChatView.tsx
++++ b/apps/web/src/components/ChatView.tsx
+@@ -439,6 +439,7 @@ import { useThreadLinkedPullRequest } from "./pullRequest/useThreadLinkedPullReq
+ import { useProactivePanels } from "../hooks/useProactivePanels";
+ import { useIncrementalTimelineEntries } from "../hooks/useIncrementalTimelineEntries";
+ import { useRightPanelSurfaceClose } from "../hooks/useRightPanelSurfaceClose";
++import { useArchivedThreadBannerItem } from "./chat/ArchivedThreadBanner";
+ import { ComposerBannerStack, type ComposerBannerStackItem } from "./chat/ComposerBannerStack";
+ import { modelFallbackBannerItem } from "./chat/ComposerUsageLimits";
+ import { ComposerSurface } from "./chat/ComposerSurface";
+@@ -3199,8 +3200,10 @@ export default function ChatView(props: ChatViewProps) {
+     messages,
+   );
+   const threadHandoffBannerItem = useThreadHandoffBannerItem(activeThreadShell);
++  const archivedThreadBannerItem = useArchivedThreadBannerItem(activeThreadShell);
+   const composerBannerItems = (() => {
+     const handoffItems = threadHandoffBannerItem === null ? [] : [threadHandoffBannerItem];
++    const archivedItems = archivedThreadBannerItem === null ? [] : [archivedThreadBannerItem];
+     const fallbackSelection = draftFallback?.selection;
+     const defaultSelection =
+       draftDefaultModelSelection ??
+@@ -3281,6 +3284,7 @@ export default function ChatView(props: ChatViewProps) {
+         ...heldSendItems,
+         ...systemComposerBannerItems,
+         ...handoffItems,
++        ...archivedItems,
+       ];
+     }
+     return [
+@@ -3294,6 +3298,7 @@ export default function ChatView(props: ChatViewProps) {
+       ...heldSendItems,
+       ...systemComposerBannerItems,
+       ...handoffItems,
++      ...archivedItems,
+       branchMismatchBannerItem(
+         {
+           mismatchKey: activeBranchMismatchKey,
+@@ -4610,7 +4615,10 @@ export default function ChatView(props: ChatViewProps) {
+                                 sendDisabledReason={
+                                   !canOperateThread
+                                     ? gt`This connection cannot change threads.`
+-                                    : ((missingWorkspace && !queuedRunEdit.isEditing
++                                    : ((archivedThreadBannerItem !== null
++                                        ? gt`Unarchive this thread to send`
++                                        : null) ??
++                                      (missingWorkspace && !queuedRunEdit.isEditing
+                                         ? gt`Workspace folder missing`
+                                         : null) ??
+                                       threadHandoffSendBlockReason(activeThreadShell, messages) ??
+diff --git a/apps/web/src/components/Sidebar.archived.browser.test.tsx b/apps/web/src/components/Sidebar.archived.browser.test.tsx
+index 7786d1df0e..1d8d1d5ba7 100644
+--- a/apps/web/src/components/Sidebar.archived.browser.test.tsx
++++ b/apps/web/src/components/Sidebar.archived.browser.test.tsx
+@@ -42,7 +42,7 @@ const thread = (id: string, archivedAt?: string) =>
+     ...(archivedAt ? { archivedAt } : {}),
+   });
+ 
+-it("lists archived threads newest first and unarchives the one opened", async () => {
++it("lists archived threads newest first and opens one without unarchiving it", async () => {
+   window.localStorage.removeItem("t3code:sidebar:tab");
+   vi.mocked(useProjects).mockReturnValue([
+     {
+@@ -121,10 +121,7 @@ it("lists archived threads newest first and unarchives the one opened", async ()
+   expect(screen.container.querySelector("[data-thread-item]")).toBeNull();
+ 
+   await list.getByText("Older").click();
+-  expect(unarchiveThread).toHaveBeenLastCalledWith(
+-    scopeThreadRef(environmentId, ThreadId.make("Older")),
+-    { navigate: true },
+-  );
++  expect(unarchiveThread).not.toHaveBeenCalled();
+   // The button shows only on hover, which headless runs do not always apply; click it directly.
+   const olderRow = [...list.element().querySelectorAll("li")].find((row) =>
+     row.textContent?.includes("Older"),
+diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
+index 3d8e06dad6..10ada9d6fc 100644
+--- a/apps/web/src/components/Sidebar.tsx
++++ b/apps/web/src/components/Sidebar.tsx
+@@ -1372,7 +1372,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+         right.id.localeCompare(left.id),
+     );
+   const openArchivedThread = (thread: EnvironmentThreadShell) =>
+-    void unarchiveThread(scopeThreadRef(thread.environmentId, thread.id), { navigate: true });
++    void navigateToThread(scopeThreadRef(thread.environmentId, thread.id));
+   const searchEnvironmentLabels =
+     environmentLabelById.size > 1
+       ? Object.fromEntries(
+diff --git a/apps/web/src/components/chat/ArchivedThreadBanner.tsx b/apps/web/src/components/chat/ArchivedThreadBanner.tsx
+new file mode 100644
+index 0000000000..d32f37098c
+--- /dev/null
++++ b/apps/web/src/components/chat/ArchivedThreadBanner.tsx
+@@ -0,0 +1,33 @@
++import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
++import { scopeThreadRef } from "@t3tools/client-runtime/environment";
++import { useGT } from "gt-react";
++import { ArchiveIcon } from "lucide-react";
++
++import { useThreadActions } from "../../hooks/useThreadActions";
++import { Button } from "../ui/button";
++import type { ComposerBannerStackItem } from "./ComposerBannerStack";
++
++/** Says an open thread is archived. Only the button unarchives it. */
++export function useArchivedThreadBannerItem(
++  shell: Pick<EnvironmentThreadShell, "environmentId" | "id" | "archivedAt"> | null | undefined,
++): ComposerBannerStackItem | null {
++  const gt = useGT();
++  const { unarchiveThread } = useThreadActions();
++  if (shell == null || shell.archivedAt == null) return null;
++  return {
++    id: `thread-archived:${shell.id}`,
++    variant: "info",
++    icon: <ArchiveIcon />,
++    title: gt`This thread is archived`,
++    description: gt`Unarchive it to send messages.`,
++    actions: (
++      <Button
++        size="xs"
++        variant="ghost"
++        onClick={() => void unarchiveThread(scopeThreadRef(shell.environmentId, shell.id))}
++      >
++        {gt`Unarchive`}
++      </Button>
++    ),
++  };
++}
+diff --git a/apps/web/src/components/sidebar/SidebarArchivedThreads.tsx b/apps/web/src/components/sidebar/SidebarArchivedThreads.tsx
+index 01b25c1b10..e6e25b58a3 100644
+--- a/apps/web/src/components/sidebar/SidebarArchivedThreads.tsx
++++ b/apps/web/src/components/sidebar/SidebarArchivedThreads.tsx
+@@ -6,7 +6,7 @@ import { textDirection } from "~/textDirection";
+ import { RelativeTime } from "../RelativeTime";
+ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+ 
+-/** Archived threads, newest first. The app cannot open an archived thread, so opening one unarchives it. */
++/** Archived threads, newest first. Opening one leaves it archived. */
+ export function SidebarArchivedThreads({
+   threads,
+   projectNameOf,
+@@ -59,7 +59,7 @@ function ArchivedThreadRow({
+     <div
+       role="button"
+       tabIndex={0}
+-      title={gt`Unarchive and open`}
++      title={gt`Open (stays archived)`}
+       onClick={onOpen}
+       onKeyDown={(event) => {
+         if (event.target !== event.currentTarget) return;
+diff --git a/apps/web/src/threadRoutes.test.ts b/apps/web/src/threadRoutes.test.ts
+index 09843a8a8e..6e48a750f5 100644
+--- a/apps/web/src/threadRoutes.test.ts
++++ b/apps/web/src/threadRoutes.test.ts
+@@ -164,7 +164,7 @@ describe("threadRoutes", () => {
+     ).toBe("ready");
+   });
+ 
+-  it.each(["missing", "deleted", "archived"] as const)(
++  it.each(["missing", "deleted"] as const)(
+     "redirects an unlisted thread only after detail confirms it is %s",
+     (outcome) => {
+       const route = {
+@@ -199,7 +199,6 @@ describe("threadRoutes", () => {
+                     thread: {
+                       ...projection.thread,
+                       deletedAt: outcome === "deleted" ? removedAt : null,
+-                      archivedAt: outcome === "archived" ? removedAt : null,
+                     },
+                   }),
+                 },
+@@ -208,6 +207,24 @@ describe("threadRoutes", () => {
+     },
+   );
+ 
++  it("opens an archived thread once the list is live", () => {
++    const projection = makeThreadProjectionFixture();
++    const archivedAt = DateTime.makeUnsafe("2026-01-02T00:00:00Z");
++    expect(
++      resolveThreadRouteRenderState({
++        bootstrapComplete: isThreadRouteSnapshotAuthoritative("live"),
++        serverThreadExists: false,
++        serverThreadDeleted: false,
++        draftThreadExists: false,
++        unlistedThreadDetail: {
++          ...EMPTY_ENVIRONMENT_THREAD_STATE,
++          status: "live",
++          data: Option.some({ ...projection, thread: { ...projection.thread, archivedAt } }),
++        },
++      }),
++    ).toBe("ready");
++  });
++
+   it("opens a thread the saved list left out from its saved conversation while the list is not live", () => {
+     const projection = makeThreadProjectionFixture();
+     const removedAt = DateTime.makeUnsafe("2026-01-02T00:00:00Z");
+diff --git a/apps/web/src/threadRoutes.ts b/apps/web/src/threadRoutes.ts
+index 1278f145e9..906250ecf5 100644
+--- a/apps/web/src/threadRoutes.ts
++++ b/apps/web/src/threadRoutes.ts
+@@ -68,9 +68,8 @@ export function resolveThreadRouteRenderState(input: {
+   if (projection === null) {
+     return Option.isSome(input.unlistedThreadDetail.error) ? "failed" : "loading";
+   }
+-  return projection.thread.deletedAt !== null || projection.thread.archivedAt !== null
+-    ? "missing"
+-    : "ready";
++  // An archived thread is in no list but still opens, read-only until it is unarchived.
++  return projection.thread.deletedAt !== null ? "missing" : "ready";
+ }
+ 
+ export function buildThreadRouteParams(ref: ScopedThreadRef): {
+diff --git a/apps/web/test/fakeEnvironment.ts b/apps/web/test/fakeEnvironment.ts
+index b0e14001b4..499270a81f 100644
+--- a/apps/web/test/fakeEnvironment.ts
++++ b/apps/web/test/fakeEnvironment.ts
+@@ -248,6 +248,8 @@ export interface FakeThread {
+   readonly woke?: true;
+   /** Makes this a thread deleted on the server: the shell leaves it out and its detail says so. */
+   readonly deleted?: true;
++  /** Makes this an archived thread: the shell leaves it out and its detail says so. */
++  readonly archived?: true;
+   readonly id: ThreadId;
+   readonly title: string;
+   /** Defaults to GPT-5.4 on Codex. */
+@@ -372,7 +374,7 @@ function projectionOf(thread: FakeThread): OrchestrationV2ThreadProjection {
+       creationSource: shell.creationSource,
+       createdAt: AT,
+       updatedAt: AT,
+-      archivedAt: null,
++      archivedAt: thread.archived ? AT : null,
+       settledOverride: shell.settledOverride,
+       settledAt: shell.settledAt,
+       lastVisitedAt: AT,
+@@ -426,7 +428,9 @@ const shellSnapshot = (): OrchestrationV2ShellStreamItem => ({
+     schemaVersion: 1,
+     snapshotSequence: sequence,
+     projects,
+-    threads: threads.filter((thread) => !thread.olderSettled && !thread.deleted).map(shellOf),
++    threads: threads
++      .filter((thread) => !thread.olderSettled && !thread.deleted && !thread.archived)
++      .map(shellOf),
+     archivedThreads: [],
+   },
+ });

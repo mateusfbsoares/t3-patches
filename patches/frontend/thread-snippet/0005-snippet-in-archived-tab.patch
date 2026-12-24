@@ -8,7 +8,7 @@ index 01b25c1b10..03aa88b1fc 100644
  import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 +import { useThreadLines } from "./threadSummaryStore";
  
- /** Archived threads, newest first. The app cannot open an archived thread, so opening one unarchives it. */
+ /** Archived threads, newest first. Opening one leaves it archived. */
  export function SidebarArchivedThreads({
 @@ -52,7 +53,8 @@ function ArchivedThreadRow({
    onSettle: () => void;

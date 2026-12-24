@@ -1,0 +1,136 @@
+diff --git a/apps/web/src/components/ThreadNotificationCoordinator.tsx b/apps/web/src/components/ThreadNotificationCoordinator.tsx
+index e6c00b43c1..8796c17a63 100644
+--- a/apps/web/src/components/ThreadNotificationCoordinator.tsx
++++ b/apps/web/src/components/ThreadNotificationCoordinator.tsx
+@@ -273,7 +273,10 @@ export function startThreadNotifications(
+         : notificationMode;
+     const title =
+       kind === "completion"
+-        ? m(msg("Thread completed"))
++        ? // The header pill adds its own live label instead.
++          thread.settledOverride === "settled" && !headerThreadNotices.hasHost()
++          ? m(msg("Thread completed and settled"))
++          : m(msg("Thread completed"))
+         : status === "approval"
+           ? m(msg("Approval needed"))
+           : status === "limited"
+@@ -310,6 +313,7 @@ export function startThreadNotifications(
+           tone: kind === "completion" ? "success" : status === "failed" ? "error" : "warning",
+           title,
+           description: thread.title,
++          ...(kind === "completion" ? { completedThread: threadRef } : {}),
+           icon:
+             kind === "completion" ? (
+               <CircleCheckIcon aria-hidden className="size-3.5 text-success-foreground" />
+diff --git a/apps/web/src/components/chat/HeaderThreadNotices.tsx b/apps/web/src/components/chat/HeaderThreadNotices.tsx
+index 0bceb598d2..3c5206cd59 100644
+--- a/apps/web/src/components/chat/HeaderThreadNotices.tsx
++++ b/apps/web/src/components/chat/HeaderThreadNotices.tsx
+@@ -1,5 +1,5 @@
+ import { useGT } from "gt-react";
+-import { ChevronDownIcon, XIcon } from "lucide-react";
++import { CheckCheckIcon, ChevronDownIcon, XIcon } from "lucide-react";
+ import { useEffect, useState } from "react";
+ 
+ import { Button } from "~/components/ui/button";
+@@ -8,6 +8,7 @@ import {
+   useHeaderThreadNotices,
+   type HeaderThreadNotice,
+ } from "~/headerThreadNotices";
++import { useThreadShell } from "~/state/entities";
+ import { cn } from "~/lib/utils";
+ 
+ const toneClass: Record<HeaderThreadNotice["tone"], string> = {
+@@ -20,6 +21,9 @@ const toneClass: Record<HeaderThreadNotice["tone"], string> = {
+ function NoticeRow(props: { notice: HeaderThreadNotice; onOpened?: () => void }) {
+   const gt = useGT();
+   const { notice } = props;
++  // Read live: a thread can settle itself before this notice shows, or be settled after.
++  const shell = useThreadShell(notice.completedThread ?? null);
++  const settled = shell?.settledOverride === "settled";
+   const open = () => {
+     headerThreadNotices.close(notice.id);
+     props.onOpened?.();
+@@ -29,6 +33,12 @@ function NoticeRow(props: { notice: HeaderThreadNotice; onOpened?: () => void })
+     <>
+       <span className="shrink-0">{notice.icon}</span>
+       <span className="min-w-0 truncate font-medium text-foreground">{notice.title}</span>
++        {settled ? (
++          <span className="flex shrink-0 items-center gap-0.5 rounded-full bg-foreground/10 px-1.5 font-medium text-[11px] text-foreground leading-4">
++            <CheckCheckIcon aria-hidden className="size-3" />
++            {gt`Settled`}
++          </span>
++        ) : null}
+       {notice.description ? (
+         <span className="min-w-0 truncate text-muted-foreground">{notice.description}</span>
+       ) : null}
+@@ -46,7 +56,7 @@ function NoticeRow(props: { notice: HeaderThreadNotice; onOpened?: () => void })
+         <button
+           type="button"
+           className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden text-left"
+-          aria-label={`${notice.title}: ${notice.description}`}
++          aria-label={`${notice.title}${settled ? `, ${gt`Settled`}` : ""}: ${notice.description}`}
+           onClick={open}
+         >
+           {content}
+diff --git a/apps/web/src/components/chat/headerThreadNotices.browser.test.tsx b/apps/web/src/components/chat/headerThreadNotices.browser.test.tsx
+index c0d55b9217..49effda624 100644
+--- a/apps/web/src/components/chat/headerThreadNotices.browser.test.tsx
++++ b/apps/web/src/components/chat/headerThreadNotices.browser.test.tsx
+@@ -11,6 +11,17 @@ import { ChatHeader } from "./ChatHeader";
+ 
+ const environmentId = EnvironmentId.make("environment");
+ 
++vi.mock(import("~/state/entities"), async (importOriginal) => {
++  const actual = await importOriginal();
++  return {
++    ...actual,
++    useThreadShell: (ref) =>
++      ref?.threadId === "settled"
++        ? ({ settledOverride: "settled" } as ReturnType<typeof actual.useThreadShell>)
++        : actual.useThreadShell(ref),
++  };
++});
++
+ function Header() {
+   return (
+     <div style={{ width: 1100 }} className="flex h-12 items-center">
+@@ -137,3 +148,20 @@ it("falls back to a toast when the chat header is absent", async () => {
+   await expect.element(page.getByText("Default model set")).toBeVisible();
+   expect(document.querySelector("[data-slot=header-thread-notices]")).toBeNull();
+ });
++
++it("says when the finished thread is settled", async () => {
++  using _notices = { [Symbol.dispose]: () => headerThreadNotices.closeAll() };
++  await using _screen = await render(<Header />);
++  headerThreadNotices.add({
++    tone: "success",
++    title: "Thread completed",
++    description: "Cleanup",
++    icon: null,
++    open: () => {},
++    completedThread: { environmentId, threadId: ThreadId.make("settled") },
++  });
++  await expect
++    .element(page.getByRole("button", { name: "Thread completed, Settled: Cleanup" }))
++    .toBeVisible();
++  await expect.element(page.getByText("Settled", { exact: true })).toBeVisible();
++});
+diff --git a/apps/web/src/headerThreadNotices.ts b/apps/web/src/headerThreadNotices.ts
+index f3c6c7eeed..ddd626f259 100644
+--- a/apps/web/src/headerThreadNotices.ts
++++ b/apps/web/src/headerThreadNotices.ts
+@@ -1,3 +1,4 @@
++import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+ import { useSyncExternalStore, type ComponentPropsWithoutRef, type ReactNode } from "react";
+ 
+ export type HeaderThreadNoticeTone = "success" | "warning" | "error" | "info";
+@@ -8,6 +9,8 @@ export type HeaderThreadNotice = {
+   description: string;
+   tone: HeaderThreadNoticeTone;
+   icon: ReactNode;
++  /** The finished thread, so its notice can say once it is settled. */
++  completedThread?: ScopedThreadRef;
+   open?: () => void;
+   actionProps?: ComponentPropsWithoutRef<"button">;
+   onRemove?: () => void;
