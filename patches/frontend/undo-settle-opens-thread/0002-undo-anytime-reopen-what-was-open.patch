@@ -1,0 +1,447 @@
+diff --git a/apps/web/src/components/AppSidebarLayout.tsx b/apps/web/src/components/AppSidebarLayout.tsx
+index a1431069fb..ab9316f390 100644
+--- a/apps/web/src/components/AppSidebarLayout.tsx
++++ b/apps/web/src/components/AppSidebarLayout.tsx
+@@ -14,7 +14,8 @@ import { moveWorkspaceFocus, workspaceAreaProps } from "../lib/workspaceFocus";
+ import { isCommandPaletteOpen } from "../commandPaletteBus";
+ import { isElectron } from "../env";
+ import {
+-  releaseThreadUndoShortcut,
++  forgetThreadUndoFieldEdits,
++  noteThreadUndoFieldEdit,
+   threadUndoClaimsShortcut,
+   undoLatestThreadAction,
+ } from "../hooks/showThreadUndoNotice";
+@@ -234,10 +235,7 @@ let heldUndoKey: string | null = null;
+ // Undoes the thread actions in the sidebar's notice. Settings and Usage own
+ // mod+z while open. Captured so mod+z reaches it before the composer's own
+ // undo handler consumes the key.
+-function registerThreadUndoCommands(
+-  router: AnyRouter,
+-  readSidebarVisible: () => boolean,
+-): () => void {
++function registerThreadUndoCommands(router: AnyRouter): () => void {
+   const threadSidebarShown = () => !isAppModalPage(router.state.location.pathname);
+   const unregister = registerCommands(
+     {},
+@@ -264,16 +262,20 @@ function registerThreadUndoCommands(
+               terminalFocus: isTerminalFocused(),
+               previewFocus: isPreviewFocused(),
+               ...readRoutePanelsOpen(router),
+-              // A collapsed sidebar hides the notice, so text fields keep their own undo.
+               editableFocus:
+-                isEditableFocused(event.target) &&
+-                !(readSidebarVisible() && threadUndoClaimsShortcut()),
++                isEditableFocused(event.target) && !threadUndoClaimsShortcut(event.target),
+               modelPickerOpen: isModelPickerOpen(),
+             }),
+           },
+         );
+         if (command !== "thread.undo") {
+-          if (!MODIFIER_KEYS.has(event.key)) releaseThreadUndoShortcut();
++          const types =
++            event.ctrlKey || event.metaKey
++              ? ["v", "x"].includes(event.key.toLowerCase())
++              : event.key.length === 1 || ["Backspace", "Delete", "Enter"].includes(event.key);
++          if (types && event.target && isEditableFocused(event.target)) {
++            noteThreadUndoFieldEdit(event.target);
++          }
+           return false;
+         }
+         if (isCommandPaletteOpen() || isModelPickerOpen()) return false;
+@@ -286,12 +288,14 @@ function registerThreadUndoCommands(
+     },
+   );
+   // Pastes from a menu, dictation and drops edit text without a keypress.
+-  const onInput = () => {
+-    if (threadSidebarShown()) releaseThreadUndoShortcut();
++  const onInput = (event: Event) => {
++    if (threadSidebarShown() && event.target) noteThreadUndoFieldEdit(event.target);
+   };
++  const unwatchHistory = router.history.subscribe(forgetThreadUndoFieldEdits);
+   window.addEventListener("input", onInput, true);
+   return () => {
+     unregister();
++    unwatchHistory();
+     window.removeEventListener("input", onInput, true);
+   };
+ }
+@@ -304,7 +308,7 @@ function registerAppShellCommands(router: AnyRouter, shellElement: Element): ()
+     shellElement.closest('[data-slot="sidebar-wrapper"]')?.getAttribute("data-sidebar-state") ===
+     "expanded";
+   const disposers = [
+-    registerThreadUndoCommands(router, readSidebarVisible),
++    registerThreadUndoCommands(router),
+     registerNavigationHistoryCommands(router),
+     registerWorkspaceFocusCommands(router),
+     registerPullRequestsEscapeCommand(router),
+diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
+index c86b65eff6..a6772c3504 100644
+--- a/apps/web/src/components/Sidebar.tsx
++++ b/apps/web/src/components/Sidebar.tsx
+@@ -3473,7 +3473,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+           case "discard": {
+             // The menu may outlive draft promotion; discarding then would strand the send.
+             const current = useComposerDraftStore.getState().getDraftSession(draftId);
+-            if (current && !current.promotedTo) discardComposerDraft(draftId);
++            if (current && !current.promotedTo) {
++              const wasOpen = router.state.location.pathname === `/draft/${draftId}`;
++              discardComposerDraft(
++                draftId,
++                wasOpen
++                  ? () => void router.navigate({ to: "/draft/$draftId", params: { draftId } })
++                  : undefined,
++              );
++            }
+             return;
+           }
+         }
+diff --git a/apps/web/src/components/sidebar/SidebarThreadUndoNotice.tsx b/apps/web/src/components/sidebar/SidebarThreadUndoNotice.tsx
+index 1d805e9d92..a99425533c 100644
+--- a/apps/web/src/components/sidebar/SidebarThreadUndoNotice.tsx
++++ b/apps/web/src/components/sidebar/SidebarThreadUndoNotice.tsx
+@@ -62,7 +62,7 @@ export function SidebarThreadUndoNotice() {
+   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
+   const m = useMessages();
+   // Short enough to fit beside the utility icons; screen readers hear the full summary.
+-  const summary = notice ? m(SHORT_SUMMARY[notice.action]({ count: notice.count })) : null;
++  const summary = notice?.visible ? m(SHORT_SUMMARY[notice.action]({ count: notice.count })) : null;
+ 
+   // Keeps the last text on screen while it fades out, then unmounts on transitionend.
+   const [shownSummary, setShownSummary] = useState(summary);
+diff --git a/apps/web/src/hooks/showThreadUndoNotice.test.ts b/apps/web/src/hooks/showThreadUndoNotice.test.ts
+index fe62ae16bd..3ec5862e13 100644
+--- a/apps/web/src/hooks/showThreadUndoNotice.test.ts
++++ b/apps/web/src/hooks/showThreadUndoNotice.test.ts
+@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
+ 
+ import { toastManager } from "../components/ui/toast";
+ import {
+-  releaseThreadUndoShortcut,
++  noteThreadUndoFieldEdit,
+   showThreadUndoNotice,
+   threadUndoClaimsShortcut,
+   useThreadUndoNotice,
+@@ -14,6 +14,7 @@ vi.mock("../lib/announce", () => ({ announce: vi.fn(), cancelAnnouncement: vi.fn
+ 
+ beforeEach(() => vi.useFakeTimers());
+ afterEach(() => {
++  for (const key of ["env/thread", "env/next", "env/later"]) ThreadUndo.invalidate("pin", key);
+   vi.runAllTimers();
+   vi.useRealTimers();
+   vi.restoreAllMocks();
+@@ -47,14 +48,35 @@ describe("thread undo notice", () => {
+     expect(undo).toHaveBeenCalledOnce();
+   });
+ 
+-  it("claims mod+z from text fields until the user types, then again for a new notice", () => {
++  it("claims mod+z from a text field until it is edited, then again for a new action", () => {
+     const { options } = setup();
+-    expect(threadUndoClaimsShortcut()).toBe(false);
++    const field = new EventTarget();
++    expect(threadUndoClaimsShortcut(field)).toBe(false);
+     showThreadUndoNotice(options);
+-    expect(threadUndoClaimsShortcut()).toBe(true);
+-    releaseThreadUndoShortcut();
+-    expect(threadUndoClaimsShortcut()).toBe(false);
++    expect(threadUndoClaimsShortcut(field)).toBe(true);
++    noteThreadUndoFieldEdit(field);
++    expect(threadUndoClaimsShortcut(field)).toBe(false);
+     showThreadUndoNotice({ ...options, claim: ThreadUndo.begin("pin", "env/next") });
+-    expect(threadUndoClaimsShortcut()).toBe(true);
++    expect(threadUndoClaimsShortcut(field)).toBe(true);
++  });
++
++  it("hides the notice after 10 seconds but keeps the action undoable", async () => {
++    const { undo, options } = setup();
++    showThreadUndoNotice(options);
++    vi.advanceTimersByTime(9_999);
++    expect(notice().visible).toBe(true);
++    vi.advanceTimersByTime(1);
++    expect(notice().visible).toBe(false);
++    vi.advanceTimersByTime(3_600_000);
++    await notice().undo();
++    expect(undo).toHaveBeenCalledOnce();
++  });
++
++  it("does not group actions further apart than the notice", () => {
++    const { options } = setup();
++    showThreadUndoNotice(options);
++    vi.advanceTimersByTime(10_000);
++    showThreadUndoNotice({ ...options, claim: ThreadUndo.begin("pin", "env/later") });
++    expect(notice().count).toBe(1);
+   });
+ });
+diff --git a/apps/web/src/hooks/showThreadUndoNotice.ts b/apps/web/src/hooks/showThreadUndoNotice.ts
+index 690f51e69e..292eeca811 100644
+--- a/apps/web/src/hooks/showThreadUndoNotice.ts
++++ b/apps/web/src/hooks/showThreadUndoNotice.ts
+@@ -32,6 +32,7 @@ type UndoOptions = {
+ type UndoNotice = {
+   action: UndoOptions["action"];
+   count: number;
++  visible: boolean;
+   undo: () => Promise<void>;
+ };
+ 
+@@ -161,23 +162,24 @@ function setNotice(notice: UndoNotice | null) {
+   });
+ }
+ 
+-let liveUndos: UndoOptions[] = [];
++/** How long the notice stays on screen. The actions stay undoable after it hides. */
++const NOTICE_MS = 10_000;
++
++// Actions share a batch, and one undo, only while the earlier one's notice is still up.
++let liveUndos: (UndoOptions & { batch: number })[] = [];
++let batch = 0;
++let noticeVisible = false;
+ let expiry: ReturnType<typeof setTimeout> | undefined;
+-// A new notice owns mod+z even inside a text field, until the user presses
+-// another key or edits text. After that, mod+z is the field's own undo again.
+-let shortcutClaimed = false;
++// Text fields edited since the last action keep mod+z as their own undo.
++let editedFields = new WeakSet<EventTarget>();
+ 
+ function scheduleExpiry() {
+   clearTimeout(expiry);
++  noticeVisible = true;
+   expiry = setTimeout(() => {
+-    const expired = liveUndos;
+-    liveUndos = [];
+-    for (const { claim, commit } of expired) {
+-      claim.finish();
+-      commit?.();
+-    }
++    noticeVisible = false;
+     refreshNotice();
+-  }, 5_000);
++  }, NOTICE_MS);
+ }
+ 
+ function refreshNotice() {
+@@ -187,18 +189,20 @@ function refreshNotice() {
+   const latest = liveUndos.at(-1);
+   if (!latest) {
+     clearTimeout(expiry);
++    noticeVisible = false;
+     setNotice(null);
+     return;
+   }
+-  const group: UndoOptions[] = [];
++  const group: typeof liveUndos = [];
+   for (let index = liveUndos.length - 1; index >= 0; index--) {
+     const entry = liveUndos[index]!;
+-    if (entry.action !== latest.action) break;
++    if (entry.batch !== latest.batch) break;
+     group.push(entry);
+   }
+   setNotice({
+     action: latest.action,
+     count: group.length,
++    visible: noticeVisible,
+     undo: async () => {
+       const current = group.filter((entry) => liveUndos.includes(entry) && entry.claim.isCurrent());
+       if (current.length === 0) return;
+@@ -206,7 +210,7 @@ function refreshNotice() {
+       liveUndos = liveUndos.filter((entry) => !group.includes(entry));
+       refreshNotice();
+       let undone = 0;
+-      const refused: UndoOptions[] = [];
++      const refused: typeof liveUndos = [];
+       const restored = new Set<UndoOptions>();
+       await Promise.all(
+         current.map(async (entry) => {
+@@ -246,9 +250,9 @@ function refreshNotice() {
+         }),
+       );
+       // `current` is newest first, whatever order the replies arrived in.
+-      current.find((entry) => restored.has(entry))?.reveal?.();
++      current.find((entry) => restored.has(entry) && entry.reveal)?.reveal?.();
+       if (refused.length > 0) {
+-        const stillCurrent: UndoOptions[] = [];
++        const stillCurrent: typeof liveUndos = [];
+         for (const entry of refused) {
+           if (entry.claim.isCurrent()) {
+             stillCurrent.push(entry);
+@@ -280,21 +284,30 @@ export function undoLatestThreadAction(): boolean {
+   return true;
+ }
+ 
+-/** Whether mod+z should undo the notice's actions even while a text field is focused. */
+-export function threadUndoClaimsShortcut(): boolean {
+-  return shortcutClaimed && useThreadUndoNotice.getState().notice !== null;
++/** Whether mod+z should undo the latest action although this text field is focused. */
++export function threadUndoClaimsShortcut(field: EventTarget | null): boolean {
++  return (
++    useThreadUndoNotice.getState().notice !== null && field !== null && !editedFields.has(field)
++  );
++}
++
++/** Called when a field's text is edited; its mod+z is then its own undo. */
++export function noteThreadUndoFieldEdit(field: EventTarget) {
++  editedFields.add(field);
+ }
+ 
+-/** Called on any other keypress or text edit; hands mod+z back to text fields. */
+-export function releaseThreadUndoShortcut() {
+-  shortcutClaimed = false;
++/** Called on navigation, where the same field element starts over with other text. */
++export function forgetThreadUndoFieldEdits() {
++  editedFields = new WeakSet();
+ }
+ 
+ /** Shows one compact confirmation for the currently undoable thread actions. */
+ export function showThreadUndoNotice(options: UndoOptions) {
+   if (!options.claim.isCurrent()) return;
+-  liveUndos.push(options);
+-  shortcutClaimed = true;
+-  refreshNotice();
++  const latest = liveUndos.at(-1);
++  if (!noticeVisible || latest?.action !== options.action) batch++;
++  liveUndos.push({ ...options, batch });
++  forgetThreadUndoFieldEdits();
+   scheduleExpiry();
++  refreshNotice();
+ }
+diff --git a/apps/web/src/hooks/useThreadActions.ts b/apps/web/src/hooks/useThreadActions.ts
+index 5c23dc0f8e..dd89c0e75b 100644
+--- a/apps/web/src/hooks/useThreadActions.ts
++++ b/apps/web/src/hooks/useThreadActions.ts
+@@ -465,6 +465,28 @@ export function useThreadActions() {
+     return resolveThreadRouteRef(currentRouteParams);
+   };
+ 
++  /** Call before the action, which may leave the thread: Undo reopens only what was open. */
++  const revealIfOpen = (target: ScopedThreadRef) => {
++    const open = getCurrentRouteThreadRef();
++    const thread = readThreadShell(target);
++    // A side chat belongs beside its parent, so it is restored without taking the main view.
++    if (
++      open?.threadId !== target.threadId ||
++      open.environmentId !== target.environmentId ||
++      !thread ||
++      !isListedThreadLineage(thread.lineage)
++    ) {
++      return {};
++    }
++    return {
++      reveal: () =>
++        void router.navigate({
++          to: "/$environmentId/$threadId",
++          params: buildThreadRouteParams(target),
++        }),
++    };
++  };
++
+   const unarchiveThread = async (target: ScopedThreadRef, opts: { navigate?: boolean } = {}) => {
+     ThreadUndo.invalidate("archive", scopedThreadKey(target));
+     const requestingRouteHref = router.state.location.href;
+@@ -1010,6 +1032,7 @@ export function useThreadActions() {
+     }
+     const thread = readThreadShell(target);
+     const undoPlan = ThreadUndo.planThreadUndo("unpin", thread);
++    const reopen = revealIfOpen(target);
+     const action = ThreadUndo.begin("pin", scopedThreadKey(target));
+     const result = await unpinThreadMutation({
+       environmentId: target.environmentId,
+@@ -1021,6 +1044,7 @@ export function useThreadActions() {
+         claim: action,
+         undo: () => runUndoPlan(target, undoPlan),
+         failureTitle: msg("Failed to undo unpin"),
++        ...reopen,
+       });
+     } else {
+       action.finish();
+@@ -1047,6 +1071,7 @@ export function useThreadActions() {
+     // treats either as a promotion that un-settles; settling supersedes them.
+     ThreadUndo.invalidate("pin", scopedThreadKey(target));
+     ThreadUndo.invalidate("snooze", scopedThreadKey(target));
++    const reopen = revealIfOpen(target);
+     const action = ThreadUndo.begin("settle", scopedThreadKey(target));
+     const result = await settleThreadMutation({
+       environmentId: target.environmentId,
+@@ -1064,16 +1089,7 @@ export function useThreadActions() {
+       claim: action,
+       undo: () => runUndoPlan(target, undoPlan),
+       failureTitle: msg("Failed to undo settle"),
+-      // A side chat belongs beside its parent, so it is restored without taking the main view.
+-      ...(resolved && isListedThreadLineage(resolved.thread.lineage)
+-        ? {
+-            reveal: () =>
+-              void router.navigate({
+-                to: "/$environmentId/$threadId",
+-                params: buildThreadRouteParams(target),
+-              }),
+-          }
+-        : {}),
++      ...reopen,
+     });
+     return result;
+   };
+@@ -1211,6 +1227,7 @@ export function useThreadActions() {
+     }
+     // Read before the snooze replaces it: Undo puts an earlier wake time back.
+     const undoPlan = ThreadUndo.planThreadUndo("snooze", resolved?.thread);
++    const reopen = revealIfOpen(target);
+     const action = ThreadUndo.begin("snooze", scopedThreadKey(target));
+     const result = await snoozeThreadMutation({
+       environmentId: target.environmentId,
+@@ -1228,6 +1245,7 @@ export function useThreadActions() {
+         undoPlan[0].action === "snooze"
+           ? msg("Failed to undo snooze")
+           : msg("Failed to wake thread"),
++      ...reopen,
+     });
+     return result;
+   };
+diff --git a/apps/web/src/hooks/useThreadActions.undo.test.ts b/apps/web/src/hooks/useThreadActions.undo.test.ts
+index 93f1509a1d..574ff8b89e 100644
+--- a/apps/web/src/hooks/useThreadActions.undo.test.ts
++++ b/apps/web/src/hooks/useThreadActions.undo.test.ts
+@@ -264,15 +264,17 @@ describe("delete navigation", () => {
+ 
+ describe("settle and snooze Undo", () => {
+   it.each([
+-    { name: "opens the thread", sideChat: false },
+-    { name: "leaves a side chat where it is", sideChat: true },
+-  ])("undoing a settle $name", async ({ sideChat }) => {
++    { name: "reopens the thread that was open", sideChat: false, open: true, opened: 1 },
++    { name: "leaves a side chat where it is", sideChat: true, open: true, opened: 0 },
++    { name: "leaves a thread that was not open", sideChat: false, open: false, opened: 0 },
++  ])("undoing a settle $name", async ({ sideChat, open, opened }) => {
++    router.state.matches[0]!.params = open ? { ...target } : {};
+     threadShell.lineage = { sideChat, relationshipToParent: null };
+     await useThreadActions().settleThread(target);
+     expect(router.navigate).not.toHaveBeenCalled();
+     await currentUndo()();
+     expect(commands.unsettle).toHaveBeenCalledOnce();
+-    expect(router.navigate).toHaveBeenCalledTimes(sideChat ? 0 : 1);
++    expect(router.navigate).toHaveBeenCalledTimes(opened);
+   });
+ 
+   it("re-pins and re-snoozes a thread that settling had cleared", async () => {
+diff --git a/apps/web/src/lib/discardComposerDraft.ts b/apps/web/src/lib/discardComposerDraft.ts
+index 5f3e6b96a5..0033031112 100644
+--- a/apps/web/src/lib/discardComposerDraft.ts
++++ b/apps/web/src/lib/discardComposerDraft.ts
+@@ -29,7 +29,11 @@ export function discardComposerDraftContent(target: ComposerThreadTarget): void
+   store.clearComposerContent(target);
+ }
+ 
+-export function discardComposerDraft(target: ComposerThreadTarget): void {
++export function discardComposerDraft(
++  target: ComposerThreadTarget,
++  /** Reopens the draft after Undo; pass it only when the draft was open. */
++  reveal?: () => void,
++): void {
+   const store = useComposerDraftStore.getState();
+   const key = resolveComposerDraftKey(store, target);
+   const draft = key === null ? undefined : store.draftsByThreadKey[key];
+@@ -107,5 +111,6 @@ export function discardComposerDraft(target: ComposerThreadTarget): void {
+       return AsyncResult.success(undefined);
+     },
+     commit: releaseDiscardedDraft,
++    ...(reveal ? { reveal } : {}),
+   });
+ }

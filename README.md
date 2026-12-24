@@ -33,7 +33,7 @@ Unofficial patches for the T3 Code desktop app. This project is independent of T
 | [Scroll Keys](patches/frontend/scroll-keys) | Scroll the focused chat, main or side, with Ctrl+Shift+J and Ctrl+Shift+K instead of the touchpad or mouse wheel. |
 | [Selection Actions in Header](patches/frontend/selection-actions-in-header) | Selecting text no longer opens a toolbar over it. Cite, Ask in side chat and Read from here appear beside the thread title. |
 | [Settle Only Key](patches/frontend/settle-only-key) | The settle key never un-settles. On a settled thread it opens an active one. |
-| [Undo Settle Opens Thread](patches/frontend/undo-settle-opens-thread) | Undoing a settle (Ctrl+Z) also opens the thread in the main chat, and you have 15 seconds to do it instead of 5. |
+| [Undo Settle Opens Thread](patches/frontend/undo-settle-opens-thread) | Ctrl+Z undoes settle, snooze, unpin, archive and discard at any time until reload, reopening only what was open. |
 | [Shift Hover Select](patches/frontend/shift-hover-select) | Highlight text by moving the mouse with Shift held, without clicking. |
 | [Shift to Cite](patches/frontend/shift-to-cite) | Start citing immediately when releasing Shift after Shift Hover Select or Shift Tap Select, or cite in a side chat if Ctrl is held or tapped together (even delayed). |
 | [Side Chat Focus](patches/frontend/side-chat-focus) | Show with a line whether the main thread or the side chat gets your shortcuts. |
