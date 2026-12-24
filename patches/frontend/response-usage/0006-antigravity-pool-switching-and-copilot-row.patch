@@ -1,0 +1,629 @@
+diff --git a/apps/web/src/components/chat/RunUsageGrid.tsx b/apps/web/src/components/chat/RunUsageGrid.tsx
+index a71b615d72..fea955a8eb 100644
+--- a/apps/web/src/components/chat/RunUsageGrid.tsx
++++ b/apps/web/src/components/chat/RunUsageGrid.tsx
+@@ -24,6 +24,9 @@ import type { ProviderRow } from "./runUsage.logic";
+ export interface RunUsageGridRow {
+   readonly driver: string;
+   readonly name: string;
++  readonly instanceId?: string | undefined;
++  readonly acpRegistryAgentId?: string | undefined;
++  readonly acpRegistryIconUrl?: string | undefined;
+   readonly pool?: ProviderRow["pool"];
+   /** The run used this provider, or the chat will. */
+   readonly own: boolean;
+@@ -67,7 +70,10 @@ export interface RunUsageActions {
+   /** The provider this thread is locked to. */
+   readonly locked: ProviderDriverKind | null;
+   readonly onUnlock: () => void;
+-  readonly onSwitch: (driver: ProviderDriverKind) => void;
++  readonly onSwitch: (
++    driver: ProviderDriverKind,
++    target?: { readonly pool?: ProviderRow["pool"] | undefined; readonly instanceId?: string | undefined },
++  ) => void;
+ }
+ 
+ /** One line per provider, in columns, with an arrow at the one the run used or the chat will use. */
+@@ -105,14 +111,27 @@ export function RunUsageGrid({
+       {rows.map((row, index) => {
+         const { driver, name, own } = row;
+         const driverKind = ProviderDriverKind.make(driver);
+-        const firstProviderRow = rows[index - 1]?.driver !== driver;
++        const firstProviderRow =
++          rows[index - 1]?.driver !== driver ||
++          (driver === "acpRegistry" && rows[index - 1]?.instanceId !== row.instanceId);
++        const rowKey = row.pool
++          ? `${driver}:${row.pool}`
++          : driver === "acpRegistry" && row.instanceId
++            ? `${driver}:${row.instanceId}`
++            : driver;
++        const switchLabel =
++          row.pool === "gemini"
++            ? gt`Switch every unlocked thread to ${{ name }} (Gemini).`
++            : row.pool === "3p"
++              ? gt`Switch every unlocked thread to ${{ name }} (other models).`
++              : gt`Switch every unlocked thread to ${{ name }}.`;
+         return (
+           <span
+-            key={row.pool ? driver + ":" + row.pool : driver}
++            key={rowKey}
+             data-quota-pool={row.pool}
+             data-run-usage-provider={driver}
+             data-own={own || undefined}
+-            data-default={(firstProviderRow && row.isDefault) || undefined}
++            data-default={row.isDefault || undefined}
+             className={cn(
+               "col-span-full grid grid-cols-subgrid items-center",
+               own && "font-semibold",
+@@ -142,7 +161,7 @@ export function RunUsageGrid({
+                 </button>
+               ) : null}
+             </span>
+-            {actions && firstProviderRow ? (
++            {actions ? (
+               <button
+                 type="button"
+                 className={cn(
+@@ -150,9 +169,14 @@ export function RunUsageGrid({
+                   compact ? "px-1" : "px-1.5",
+                   "cursor-pointer rounded-md py-0.5 text-start outline-none transition-colors duration-100 hover:bg-foreground/[0.06] active:bg-foreground/[0.1] focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+                 )}
+-                onClick={() => actions.onSwitch(driverKind)}
++                onClick={() =>
++                  actions.onSwitch(driverKind, {
++                    ...(row.pool ? { pool: row.pool } : {}),
++                    ...(row.instanceId ? { instanceId: row.instanceId } : {}),
++                  })
++                }
+               >
+-                <span className="sr-only">{gt`Switch every unlocked thread to ${{ name }}.`}</span>
++                <span className="sr-only">{switchLabel}</span>
+                 <RowCells row={row} compact={compact} hasResets={hasResets} />
+               </button>
+             ) : (
+@@ -163,11 +187,7 @@ export function RunUsageGrid({
+                   actions && (compact ? "px-1" : "px-1.5"),
+                 )}
+               >
+-                <RowCells
+-                  row={firstProviderRow ? row : { ...row, isDefault: false }}
+-                  compact={compact}
+-                  hasResets={hasResets}
+-                />
++                <RowCells row={row} compact={compact} hasResets={hasResets} />
+               </span>
+             )}
+           </span>
+@@ -190,27 +210,50 @@ function RowCells({
+   readonly hasResets: boolean;
+ }) {
+   const gt = useGT();
+-  const { driver, name, pool, isDefault, effort, session, weekly, tokens, resets } = row;
++  const {
++    driver,
++    name,
++    acpRegistryAgentId,
++    acpRegistryIconUrl,
++    pool,
++    isDefault,
++    effort,
++    session,
++    weekly,
++    tokens,
++    resets,
++  } = row;
+   const driverKind = ProviderDriverKind.make(driver);
+   const gap = compact ? undefined : "ml-3";
++  const shortName = name.replace(/^GitHub\s+/i, "");
+   return (
+     <>
+-      <span className="col-start-1 inline-flex items-center gap-1.5 whitespace-nowrap">
++      <span className="col-start-1 inline-flex items-center gap-1 whitespace-nowrap">
+         <ProviderInstanceIcon
+           driverKind={driverKind}
+           displayName={PROVIDER_DISPLAY_NAMES[driverKind] ?? name}
++          acpRegistryAgentId={acpRegistryAgentId}
++          acpRegistryIconUrl={acpRegistryIconUrl}
+           iconClassName="size-3"
+         />
+         <span className="sr-only">{name}</span>
++        {pool === "3p" ? (
++          <>
++            <span
++              aria-hidden
++              className="text-[10px] font-bold leading-none tracking-[-0.1em] opacity-85"
++            >
++              ++
++            </span>
++            <span className="sr-only">{gt`Claude/GPT`}</span>
++          </>
++        ) : null}
+         {isDefault ? (
+           <>
+             <StarIcon aria-hidden className="size-2.5 shrink-0 fill-current opacity-85" />
+             <span className="sr-only">{gt`Default provider`}</span>
+           </>
+         ) : null}
+-        {pool ? (
+-          <span className="text-[10px]">{pool === "gemini" ? gt`Gemini` : gt`Claude/GPT`}</span>
+-        ) : null}
+         {effort ? <span>{effort}</span> : null}
+       </span>
+       {session || weekly ? (
+@@ -218,6 +261,8 @@ function RowCells({
+           <span className="sr-only">{gt`Session`} </span>
+           {session ? <Limit {...session} /> : UNKNOWN}
+         </span>
++      ) : driver === "acpRegistry" ? (
++        <span className="col-start-2 -col-end-1 whitespace-nowrap opacity-80">{shortName}</span>
+       ) : null}
+       {weekly ? (
+         <span className={cn("col-start-3 whitespace-nowrap", gap)}>
+diff --git a/apps/web/src/components/chat/RunUsageLine.tsx b/apps/web/src/components/chat/RunUsageLine.tsx
+index f355d644f8..91d6f772f2 100644
+--- a/apps/web/src/components/chat/RunUsageLine.tsx
++++ b/apps/web/src/components/chat/RunUsageLine.tsx
+@@ -86,20 +86,75 @@ function usePlanText(now: number) {
+   return { cell, resetFigure };
+ }
+ 
+-/** The global default provider for new chats and unlocked threads. */
+-function useDefaultDriver(
++/** The global default provider (and Antigravity pool) for new chats and unlocked threads. */
++function useDefaultTarget(
+   environmentId: EnvironmentId,
+   providers: ReadonlyArray<ServerProvider> | null | undefined,
+-): ProviderDriverKind | null {
++): {
++  readonly driver: ProviderDriverKind;
++  readonly instanceId: ProviderInstanceId;
++  readonly pool?: ProviderRow["pool"];
++} | null {
+   const defaultModelSelection = useEnvironmentSettings(
+     environmentId,
+     (settings) => settings.defaultModelSelection,
+   );
+   const stickyActiveProvider = useComposerDraftStore((store) => store.stickyActiveProvider);
++  const stickyModelSelectionByProvider = useComposerDraftStore(
++    (store) => store.stickyModelSelectionByProvider,
++  );
+   const instanceId = defaultModelSelection?.instanceId ?? stickyActiveProvider;
+   if (!instanceId) return null;
+   const provider = providers?.find((entry) => entry.instanceId === instanceId);
+-  return provider?.driver ?? null;
++  if (!provider) return null;
++  const model =
++    defaultModelSelection?.model ?? stickyModelSelectionByProvider[instanceId]?.model ?? "";
++  const pool =
++    provider.driver === "antigravity" ? (antigravityModelPool(model) ?? "gemini") : undefined;
++  return { driver: provider.driver, instanceId: provider.instanceId, ...(pool ? { pool } : {}) };
++}
++
++function isDefaultRow(
++  row: ProviderRow,
++  defaultTarget: ReturnType<typeof useDefaultTarget>,
++): boolean {
++  if (!defaultTarget || row.driver !== defaultTarget.driver) return false;
++  if (row.pool !== undefined) return defaultTarget.pool === row.pool;
++  if (row.driver === "acpRegistry" && row.instanceId !== undefined) {
++    return row.instanceId === defaultTarget.instanceId;
++  }
++  return true;
++}
++
++function acpRegistryBranding(
++  instanceId: string | undefined,
++  providers: ReadonlyArray<ServerProvider> | null | undefined,
++  providerInstances: Readonly<Record<string, { readonly config?: unknown }>> | undefined,
++): { readonly acpRegistryAgentId?: string; readonly acpRegistryIconUrl?: string } {
++  if (!instanceId) return {};
++  const provider = providers?.find((entry) => entry.instanceId === instanceId);
++  if (provider?.driver !== "acpRegistry") return {};
++  const explicit =
++    providerInstances && Object.hasOwn(providerInstances, instanceId)
++      ? providerInstances[instanceId]
++      : undefined;
++  const config =
++    explicit?.config !== null && typeof explicit?.config === "object"
++      ? (explicit.config as Readonly<Record<string, unknown>>)
++      : null;
++  if (config?.source === "local") return {};
++  const agentId =
++    typeof config?.agentId === "string" && config.agentId.trim()
++      ? config.agentId.trim()
++      : undefined;
++  const iconUrl =
++    typeof config?.registryIconUrl === "string" && config.registryIconUrl.trim()
++      ? config.registryIconUrl.trim()
++      : provider.iconUrl;
++  return {
++    ...(agentId ? { acpRegistryAgentId: agentId } : {}),
++    ...(iconUrl ? { acpRegistryIconUrl: iconUrl } : {}),
++  };
+ }
+ 
+ /** What each provider's plan has left before a new chat starts, marking the selected one. */
+@@ -120,7 +175,11 @@ export function NewChatUsage({
+ }) {
+   const gt = useGT();
+   const providers = useAtomValue(serverEnvironment.providersValueAtom(environmentId));
+-  const defaultDriver = useDefaultDriver(environmentId, providers);
++  const providerInstances = useEnvironmentSettings(
++    environmentId,
++    (settings) => settings.providerInstances,
++  );
++  const defaultTarget = useDefaultTarget(environmentId, providers);
+   const knownResets = useKnownResets(environmentId);
+   const now = Date.parse(`${useNowMinute()}:00Z`);
+   const text = usePlanText(now);
+@@ -142,9 +201,11 @@ export function NewChatUsage({
+       rows={rows.map((row) => ({
+         driver: row.driver,
+         name: row.name,
++        instanceId: row.instanceId,
++        ...acpRegistryBranding(row.instanceId, providers, providerInstances),
+         pool: row.pool,
+         own: row.own,
+-        isDefault: row.driver === defaultDriver,
++        isDefault: isDefaultRow(row, defaultTarget),
+         effort: row.own ? effort : null,
+         session: text.cell(row, "session", null),
+         weekly: text.cell(row, "weekly", null),
+@@ -305,7 +366,11 @@ function SidebarUsageRows({
+ }) {
+   const gt = useGT();
+   const providers = useAtomValue(serverEnvironment.providersValueAtom(environmentId));
+-  const defaultDriver = useDefaultDriver(environmentId, providers);
++  const providerInstances = useEnvironmentSettings(
++    environmentId,
++    (settings) => settings.providerInstances,
++  );
++  const defaultTarget = useDefaultTarget(environmentId, providers);
+   const knownResets = useKnownResets(environmentId);
+   const now = Date.parse(`${useNowMinute()}:00Z`);
+   const text = usePlanText(now);
+@@ -339,9 +404,11 @@ function SidebarUsageRows({
+       rows={rows.map((row) => ({
+         driver: row.driver,
+         name: row.name,
++        instanceId: row.instanceId,
++        ...acpRegistryBranding(row.instanceId, providers, providerInstances),
+         pool: row.pool,
+         own: row.own,
+-        isDefault: row.driver === defaultDriver,
++        isDefault: isDefaultRow(row, defaultTarget),
+         session: text.cell(row, "session", null),
+         weekly: text.cell(row, "weekly", null),
+         resets: text.resetFigure(resets, row.driver),
+@@ -363,7 +430,11 @@ function RunUsage({
+   const threadShell = useQuietThreadShell(threadRef);
+   const composerDraft = useComposerDraftStore((store) => store.getComposerDraft(threadRef));
+   const providers = useAtomValue(serverEnvironment.providersValueAtom(threadRef.environmentId));
+-  const defaultDriver = useDefaultDriver(threadRef.environmentId, providers);
++  const providerInstances = useEnvironmentSettings(
++    threadRef.environmentId,
++    (settings) => settings.providerInstances,
++  );
++  const defaultTarget = useDefaultTarget(threadRef.environmentId, providers);
+   const stored = useRunLimits();
+   const knownResets = useKnownResets(threadRef.environmentId);
+   const now = Date.parse(`${useNowMinute()}:00Z`);
+@@ -451,9 +522,11 @@ function RunUsage({
+     return {
+       driver: row.driver,
+       name: row.name,
++      instanceId: row.instanceId,
++      ...acpRegistryBranding(row.instanceId, providers, providerInstances),
+       pool: row.pool,
+       own: row.own,
+-      isDefault: newest && row.driver === defaultDriver,
++      isDefault: newest && isDefaultRow(row, defaultTarget),
+       session: cell("session"),
+       weekly: cell("weekly"),
+       tokens:
+diff --git a/apps/web/src/components/chat/runUsage.logic.test.ts b/apps/web/src/components/chat/runUsage.logic.test.ts
+index c27f14ed06..40bbd3d546 100644
+--- a/apps/web/src/components/chat/runUsage.logic.test.ts
++++ b/apps/web/src/components/chat/runUsage.logic.test.ts
+@@ -300,6 +300,28 @@ describe("liveProviderRows", () => {
+     });
+   });
+ 
++  it("lists an enabled GitHub Copilot ACP provider below Antigravity even without limits", () => {
++    const copilot = {
++      driver: "acpRegistry",
++      instanceId: "acpRegistry_github_copilot",
++      displayName: "GitHub Copilot",
++      enabled: true,
++    } as unknown as ServerProvider;
++    const rows = liveProviderRows([...providers, copilot], own("codex", "gpt-6.2-sol"), now);
++    expect(rows.at(-1)).toMatchObject({
++      driver: "acpRegistry",
++      name: "GitHub Copilot",
++      instanceId: "acpRegistry_github_copilot",
++      own: false,
++    });
++    const disabled = { ...copilot, enabled: false } as unknown as ServerProvider;
++    expect(
++      liveProviderRows([...providers, disabled], own("codex", "gpt-6.2-sol"), now).some(
++        (entry) => entry.instanceId === "acpRegistry_github_copilot",
++      ),
++    ).toBe(false);
++  });
++
+   it("asks again only for old readings, and not again right after a refusal", () => {
+     const due = (at: number, asked: ReadonlyMap<string, number> = new Map()) =>
+       limitsDue(providers, asked, at).map(({ driver }) => driver);
+diff --git a/apps/web/src/components/chat/runUsage.logic.ts b/apps/web/src/components/chat/runUsage.logic.ts
+index 195f8d9a79..910b92121a 100644
+--- a/apps/web/src/components/chat/runUsage.logic.ts
++++ b/apps/web/src/components/chat/runUsage.logic.ts
+@@ -117,7 +117,19 @@ export function runTokens(
+ }
+ 
+ const ANTIGRAVITY_POOLS = ["gemini", "3p"] as const;
+-type AntigravityPool = (typeof ANTIGRAVITY_POOLS)[number];
++export type AntigravityPool = (typeof ANTIGRAVITY_POOLS)[number];
++
++export function isCopilotProvider(provider: {
++  readonly driver: string;
++  readonly instanceId: string;
++  readonly displayName?: string | undefined;
++}): boolean {
++  if (provider.driver !== "acpRegistry") return false;
++  return (
++    provider.instanceId.toLowerCase().includes("copilot") ||
++    (provider.displayName ?? "").toLowerCase().includes("copilot")
++  );
++}
+ 
+ export function antigravityPool(windowId: string): AntigravityPool | undefined {
+   return ANTIGRAVITY_POOLS.find((pool) => windowId.startsWith(pool + "-"));
+@@ -198,7 +210,9 @@ export interface ProviderRow extends ProviderLeft {
+  */
+ export function liveProviderRows(
+   providers: ReadonlyArray<
+-    Pick<ServerProvider, "driver" | "instanceId" | "enabled" | "usageLimits">
++    Pick<ServerProvider, "driver" | "instanceId" | "enabled" | "usageLimits"> & {
++      readonly displayName?: string | undefined;
++    }
+   >,
+   own: {
+     readonly driver: string;
+@@ -258,9 +272,38 @@ export function liveProviderRows(
+     const other = row(entry, provider, isOwn ? own.model : "", isOwn);
+     return isOwn || hasLimits(other) ? [other] : [];
+   });
+-  return own === null || listed.some((entry) => entry.driver === own.driver)
+-    ? listed
+-    : [...listed, row(own, ownProvider, own.model, true)];
++  const copilotProvider =
++    own &&
++    isCopilotProvider({
++      driver: own.driver,
++      instanceId: own.instanceId,
++      displayName: own.name,
++    })
++      ? ownProvider
++      : providers.find((entry) => entry.enabled && isCopilotProvider(entry));
++  const withCopilot =
++    copilotProvider !== undefined
++      ? [
++          ...listed,
++          row(
++            {
++              driver: copilotProvider.driver,
++              name: copilotProvider.displayName ?? "GitHub Copilot",
++            },
++            copilotProvider,
++            own && own.instanceId === copilotProvider.instanceId ? own.model : "",
++            own !== null && own.instanceId === copilotProvider.instanceId,
++          ),
++        ]
++      : listed;
++  return own === null ||
++    withCopilot.some((entry) =>
++      entry.driver === "acpRegistry"
++        ? entry.instanceId === own.instanceId
++        : entry.driver === own.driver,
++    )
++    ? withCopilot
++    : [...withCopilot, row(own, ownProvider, own.model, true)];
+ }
+ 
+ /** Limits older than this are read again while the app is on screen. */
+diff --git a/apps/web/src/components/chat/switchProvider.logic.test.ts b/apps/web/src/components/chat/switchProvider.logic.test.ts
+index cd11f56acb..97cd95ea43 100644
+--- a/apps/web/src/components/chat/switchProvider.logic.test.ts
++++ b/apps/web/src/components/chat/switchProvider.logic.test.ts
+@@ -1,8 +1,14 @@
+ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
+-import { type ModelSelection, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
++import {
++  type ModelSelection,
++  ProviderDriverKind,
++  ProviderInstanceId,
++  type ServerProvider,
++  ThreadId,
++} from "@t3tools/contracts";
+ import { describe, expect, it } from "vite-plus/test";
+ 
+-import { activeThreads, sameSelection } from "./switchProvider.logic";
++import { activeThreads, sameSelection, switchTarget } from "./switchProvider.logic";
+ 
+ const now = "2026-12-22T18:00:00.000Z";
+ const thread = (id: string, fields: Partial<EnvironmentThreadShell> = {}) =>
+@@ -49,3 +55,23 @@ describe("sameSelection", () => {
+     );
+   });
+ });
++
++describe("switchTarget", () => {
++  const provider = (instanceId: string, driver: string, enabled = true) =>
++    ({
++      instanceId: ProviderInstanceId.make(instanceId),
++      driver: ProviderDriverKind.make(driver),
++      enabled,
++    }) as ServerProvider;
++
++  it("prefers the requested instanceId when enabled", () => {
++    const list = [
++      provider("acpRegistry_other", "acpRegistry"),
++      provider("acpRegistry_github_copilot", "acpRegistry"),
++    ];
++    expect(
++      switchTarget(list, ProviderDriverKind.make("acpRegistry"), "acpRegistry_github_copilot")
++        ?.instanceId,
++    ).toBe("acpRegistry_github_copilot");
++  });
++});
+diff --git a/apps/web/src/components/chat/switchProvider.logic.ts b/apps/web/src/components/chat/switchProvider.logic.ts
+index 7b045b6adb..001a6c9ef9 100644
+--- a/apps/web/src/components/chat/switchProvider.logic.ts
++++ b/apps/web/src/components/chat/switchProvider.logic.ts
+@@ -32,12 +32,17 @@ export function activeThreads<Thread extends SwitchableThread>(
+   );
+ }
+ 
+-/** The account a switch uses: one that reports plan limits, like the rows, else any enabled one. */
++/** The account a switch uses: the requested instance when enabled, else one reporting limits, else any enabled one. */
+ export function switchTarget(
+   providers: ReadonlyArray<ServerProvider>,
+   driver: ProviderDriverKind,
++  instanceId?: string,
+ ): ServerProvider | undefined {
+   const enabled = providers.filter((entry) => entry.driver === driver && entry.enabled);
++  if (instanceId !== undefined) {
++    const exact = enabled.find((entry) => entry.instanceId === instanceId);
++    if (exact) return exact;
++  }
+   return enabled.find(({ usageLimits }) => usageLimits?.windows.length) ?? enabled[0];
+ }
+ 
+diff --git a/apps/web/src/components/chat/useSwitchProvider.ts b/apps/web/src/components/chat/useSwitchProvider.ts
+index bf6105eafb..19b43aca5c 100644
+--- a/apps/web/src/components/chat/useSwitchProvider.ts
++++ b/apps/web/src/components/chat/useSwitchProvider.ts
+@@ -33,6 +33,7 @@ import { useConnectedEnvironmentIds } from "../../state/environments";
+ import { serverEnvironment } from "../../state/server";
+ import { stackedThreadToast, toastManager } from "../ui/toast";
+ import { readProviderLocks } from "./providerLocks";
++import { antigravityModelPool, type AntigravityPool } from "./runUsage.logic";
+ import { activeThreads, sameSelection, switchTarget } from "./switchProvider.logic";
+ 
+ const NO_PROVIDERS: ReadonlyArray<ServerProvider> = [];
+@@ -40,10 +41,17 @@ const UNDO_MS = 10_000;
+ 
+ /** Preferred model slug when switching to a provider via the usage rows, if available. */
+ const PREFERRED_MODEL_BY_DRIVER: Readonly<Record<string, string>> = {
++  antigravity: "gemini-4-neon",
+   claudeAgent: "claude-sonnet-5-6",
+   codex: "gpt-6.2-sol",
+ };
+ 
++/** Preferred model slug for each Antigravity quota pool. */
++const PREFERRED_MODEL_BY_ANTIGRAVITY_POOL: Readonly<Record<AntigravityPool, string>> = {
++  gemini: "gemini-4-neon",
++  "3p": "claude-opus-5-5",
++};
++
+ const readProviders = (environmentId: EnvironmentId) =>
+   appAtomRegistry.get(serverEnvironment.providersValueAtom(environmentId)) ?? NO_PROVIDERS;
+ 
+@@ -66,23 +74,33 @@ function withLowReasoning(
+   return [...others, { id: reasoning.id, value: low.id }];
+ }
+ 
+-/** The preferred model for the provider, else last used or default, with Low reasoning. */
++/** The preferred model for the provider (or Antigravity pool), else last used or default, with Low reasoning. */
+ function modelFor(
+   environmentId: EnvironmentId,
+   providers: ReadonlyArray<ServerProvider>,
+   target: ServerProvider,
++  pool?: AntigravityPool,
+ ): ModelSelection | null {
+   const { stickyModelSelectionByProvider, stickyOptionsByModelByProvider } =
+     useComposerDraftStore.getState();
+-  const preferred = PREFERRED_MODEL_BY_DRIVER[target.driver];
++  const preferred =
++    target.driver === "antigravity" && pool !== undefined
++      ? PREFERRED_MODEL_BY_ANTIGRAVITY_POOL[pool]
++      : PREFERRED_MODEL_BY_DRIVER[target.driver];
+   const preferredAvailable =
+     preferred !== undefined && target.models.some((candidate) => candidate.slug === preferred);
+   const last = stickyModelSelectionByProvider[target.instanceId];
++  const poolFallback =
++    target.driver === "antigravity" && pool !== undefined
++      ? last?.model && antigravityModelPool(last.model) === pool
++        ? last.model
++        : target.models.find((candidate) => antigravityModelPool(candidate.slug) === pool)?.slug
++      : undefined;
+   const model = resolveAppModelSelectionForInstance(
+     target.instanceId,
+     readEnvironmentSettings(environmentId),
+     providers,
+-    preferredAvailable ? preferred : last?.model,
++    preferredAvailable ? preferred : (poolFallback ?? last?.model),
+   );
+   if (!model) return null;
+   const baseOptions =
+@@ -140,7 +158,12 @@ export function useSwitchProvider(
+     label: "server settings update",
+     reportFailure: false,
+   });
+-  return (driver: ProviderDriverKind) => {
++  return (
++    driver: ProviderDriverKind,
++    target?: { readonly pool?: AntigravityPool | undefined; readonly instanceId?: string | undefined },
++  ) => {
++    const targetPool = target?.pool;
++    const targetInstanceId = target?.instanceId;
+     const store = useComposerDraftStore.getState();
+     const sticky = {
+       stickyActiveProvider: store.stickyActiveProvider,
+@@ -171,10 +194,14 @@ export function useSwitchProvider(
+       const providers = readProviders(environmentId);
+       const shown = picked ?? own;
+       const current = providers.find((entry) => entry.instanceId === shown?.instanceId);
+-      // A thread already on the provider keeps its account and only takes the model.
++      // A thread already on the same provider account keeps it and only takes the model.
+       const provider =
+-        current?.driver === driver && current.enabled ? current : switchTarget(providers, driver);
+-      const selection = provider ? modelFor(environmentId, providers, provider) : null;
++        current?.driver === driver &&
++        current.enabled &&
++        (targetInstanceId === undefined || current.instanceId === targetInstanceId)
++          ? current
++          : switchTarget(providers, driver, targetInstanceId);
++      const selection = provider ? modelFor(environmentId, providers, provider, targetPool) : null;
+       if (!selection) return "unavailable";
+       if (shown && sameSelection(shown, selection)) return "none";
+       store.setModelSelection(target, selection, { explicit: true, replaceOptions: true });
+@@ -222,10 +249,16 @@ export function useSwitchProvider(
+     if (openEnvironmentId !== undefined) targetEnvironments.add(openEnvironmentId);
+     const previousDefaults = new Map<EnvironmentId, ModelSelection | null>();
+     let targetModelName: string | null = null;
++    let targetProviderName: string | null = null;
+     for (const envId of targetEnvironments) {
+       const providers = readProviders(envId);
+-      const provider = switchTarget(providers, driver);
+-      const defaultSelection = provider ? modelFor(envId, providers, provider) : null;
++      const provider = switchTarget(providers, driver, targetInstanceId);
++      const defaultSelection = provider
++        ? modelFor(envId, providers, provider, targetPool)
++        : null;
++      if (provider && (envId === openEnvironmentId || targetProviderName === null)) {
++        targetProviderName = provider.displayName ?? null;
++      }
+       if (
+         provider &&
+         defaultSelection &&
+@@ -268,7 +301,7 @@ export function useSwitchProvider(
+     }
+     const defaultChanged = previousDefaults.size > 0;
+ 
+-    const providerName = PROVIDER_DISPLAY_NAMES[driver] ?? driver;
++    const providerName = targetProviderName ?? PROVIDER_DISPLAY_NAMES[driver] ?? driver;
+     const name = targetModelName ?? providerName;
+     const notes = [
+       ...(locked > 0

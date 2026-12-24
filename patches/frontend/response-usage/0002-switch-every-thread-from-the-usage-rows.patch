@@ -1117,7 +1117,7 @@ new file mode 100644
 index 0000000000..448b08bd97
 --- /dev/null
 +++ b/apps/web/src/components/chat/useSwitchProvider.ts
-@@ -0,0 +1,329 @@
+@@ -0,0 +1,341 @@
 +import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 +import { isReasoningSelect } from "@t3tools/client-runtime/model-traits";
 +import {
@@ -1131,6 +1131,7 @@ index 0000000000..448b08bd97
 +} from "@t3tools/contracts";
 +import {
 +  createModelSelection,
++  getProviderOptionCurrentLabel,
 +  getProviderOptionDescriptors,
 +  normalizeSelectionOptions,
 +} from "@t3tools/shared/model";
@@ -1159,15 +1160,15 @@ index 0000000000..448b08bd97
 +
 +/** Preferred model slug when switching to a provider via the usage rows, if available. */
 +const PREFERRED_MODEL_BY_DRIVER: Readonly<Record<string, string>> = {
-+  claudeAgent: "claude-opus-5-5",
++  claudeAgent: "claude-sonnet-5-6",
 +  codex: "gpt-6.2-sol",
 +};
 +
 +const readProviders = (environmentId: EnvironmentId) =>
 +  appAtomRegistry.get(serverEnvironment.providersValueAtom(environmentId)) ?? NO_PROVIDERS;
 +
-+/** Sets the model's reasoning/thinking option to Medium when the model offers one. */
-+function withMediumReasoning(
++/** Sets the model's reasoning/thinking option to Low when the model offers one. */
++function withLowReasoning(
 +  target: ServerProvider,
 +  model: string,
 +  options: ReadonlyArray<ProviderOptionSelection> | undefined,
@@ -1177,15 +1178,15 @@ index 0000000000..448b08bd97
 +    (entry) => entry.type === "select" && isReasoningSelect(entry),
 +  );
 +  if (!reasoning) return options;
-+  const medium = reasoning.options.find(
-+    (choice) => choice.id.toLowerCase() === "medium" || choice.label.toLowerCase() === "medium",
++  const low = reasoning.options.find(
++    (choice) => choice.id.toLowerCase() === "low" || choice.label.toLowerCase() === "low",
 +  );
-+  if (!medium) return options;
++  if (!low) return options;
 +  const others = (options ?? []).filter((entry) => entry.id !== reasoning.id);
-+  return [...others, { id: reasoning.id, value: medium.id }];
++  return [...others, { id: reasoning.id, value: low.id }];
 +}
 +
-+/** The preferred model for the provider, else last used or default, with Medium reasoning. */
++/** The preferred model for the provider, else last used or default, with Low reasoning. */
 +function modelFor(
 +  environmentId: EnvironmentId,
 +  providers: ReadonlyArray<ServerProvider>,
@@ -1207,7 +1208,7 @@ index 0000000000..448b08bd97
 +  const baseOptions =
 +    stickyOptionsByModelByProvider[target.instanceId]?.[model] ??
 +    (last?.model === model ? last.options : undefined);
-+  const options = withMediumReasoning(target, model, baseOptions);
++  const options = withLowReasoning(target, model, baseOptions);
 +  return normalizeSelectionOptions(
 +    createModelSelection(target.instanceId, model, options),
 +    target.driver,
@@ -1327,7 +1328,7 @@ index 0000000000..448b08bd97
 +      // Other unsent chats are out of sight, so only the open one counts.
 +      if (result === "switched" && draft.threadId === openThreadId) switched += 1;
 +    }
-+    // Update the default model (at Medium reasoning) on every connected environment, plus sticky fallback.
++    // Update the default model (at Low reasoning) on every connected environment, plus sticky fallback.
 +    const openEnvironmentId =
 +      (openThreadId === null
 +        ? undefined
@@ -1350,9 +1351,20 @@ index 0000000000..448b08bd97
 +        defaultSelection &&
 +        (envId === openEnvironmentId || targetModelName === null)
 +      ) {
-+        targetModelName =
++        const modelLabel =
 +          provider.models.find((candidate) => candidate.slug === defaultSelection.model)?.name ??
 +          defaultSelection.model;
++        const caps = getProviderModelCapabilities(
++          provider.models,
++          defaultSelection.model,
++          provider.driver,
++        );
++        const reasoning = getProviderOptionDescriptors({
++          caps,
++          selections: defaultSelection.options,
++        }).find((entry) => entry.type === "select" && isReasoningSelect(entry));
++        const level = getProviderOptionCurrentLabel(reasoning);
++        targetModelName = level ? `${modelLabel} (${level})` : modelLabel;
 +      }
 +      if (envId === openEnvironmentId) {
 +        store.setStickyModelSelection(defaultSelection);
