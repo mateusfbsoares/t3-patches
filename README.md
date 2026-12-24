@@ -41,6 +41,7 @@ Unofficial patches for the T3 Code desktop app. This project is independent of T
 | [Side Chat Return](patches/frontend/side-chat-return) | Come back to a thread with focus still in its side chat, also after a restart or if you were only reading it. |
 | [Side Chat Settle](patches/frontend/side-chat-settle) | Settle a side chat with the same key that settles threads. |
 | [Side Chat Shortcut](patches/frontend/side-chat-shortcut) | Press Ctrl+Alt+C to ask about the selected text in a side chat. |
+| [Side Chats from Side Chats](patches/frontend/side-chats-from-side-chats) | Type `/side` or `/btw` inside a side chat to start another side chat of the same main thread. Requires Side Chats in Pop-outs. |
 | [Sidebar Tabs](patches/frontend/sidebar-tabs) | Inbox, Working, Snoozed, Archived and Settled as tabs above the thread list, with live counts. |
 | [Snoozed Order](patches/frontend/snoozed-order) | Order snoozed threads closest-wake on top, indefinite on the bottom, with ties sorted most recently snoozed first. |
 | [Thread Highlights](patches/frontend/thread-highlights) | Highlight any text in a thread with pastel yellow (hold or tap Shift+Alt), attach inline margin comments with faint connecting lines (or a compact hover icon in narrow views), and keep standalone thread notes behind a tab under the header. |
