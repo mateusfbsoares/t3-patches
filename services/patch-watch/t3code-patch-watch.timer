@@ -1,0 +1,9 @@
+[Unit]
+Description=Check the T3 Code patch logs every five minutes
+
+[Timer]
+OnStartupSec=3min
+OnUnitInactiveSec=5min
+
+[Install]
+WantedBy=timers.target

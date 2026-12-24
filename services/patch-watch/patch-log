@@ -1,0 +1,55 @@
+#!/usr/bin/env python3
+"""Receive problems reported by the patched frontend and write them to the journal.
+
+The journal is the central log of every patch: services write to it themselves, and the frontend
+(which cannot write files) posts here. patch-watch reads it. Listens on 127.0.0.1 only, no AI.
+"""
+import json
+import re
+import sys
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+PORT = 47615
+ORIGIN = re.compile(r"^(t3code://app|https?://(localhost|127\.0\.0\.1)(:\d+)?)$")
+MAX_BODY = 8192
+
+
+class Handler(BaseHTTPRequestHandler):
+    def origin_ok(self):
+        origin = self.headers.get("Origin")
+        return origin is None or ORIGIN.match(origin)
+
+    def reply(self, code):
+        self.send_response(code)
+        if self.origin_ok():
+            self.send_header("Access-Control-Allow-Origin", self.headers.get("Origin") or "*")
+            self.send_header("Access-Control-Allow-Methods", "POST")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type")
+            self.send_header("Access-Control-Allow-Private-Network", "true")
+            self.send_header("Vary", "Origin")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def do_OPTIONS(self):
+        self.reply(204 if self.origin_ok() else 403)
+
+    def do_POST(self):
+        if self.path != "/report" or not self.origin_ok():
+            return self.reply(403)
+        try:
+            size = min(int(self.headers.get("Content-Length", 0)), MAX_BODY)
+            report = json.loads(self.rfile.read(size))
+            kind, message = str(report["kind"])[:40], str(report["message"])
+        except (ValueError, KeyError, TypeError):
+            return self.reply(400)
+        stack = str(report.get("stack", ""))
+        line = " ".join(f"frontend {kind}: {message[:600]} {stack[:900]}".split())
+        print(f"<4>{line}", file=sys.stderr, flush=True)  # <4> = warning priority
+        self.reply(204)
+
+    def log_message(self, *_):
+        pass
+
+
+if __name__ == "__main__":
+    ThreadingHTTPServer(("127.0.0.1", PORT), Handler).serve_forever()

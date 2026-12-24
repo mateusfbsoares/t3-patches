@@ -1,0 +1,6 @@
+[Unit]
+Description=Write problems reported by the patched T3 Code frontend to the journal
+
+[Service]
+Restart=on-failure
+RestartSec=5
