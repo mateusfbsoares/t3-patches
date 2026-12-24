@@ -1,5 +1,5 @@
 diff --git a/apps/web/src/components/Sidebar.tabs.browser.test.tsx b/apps/web/src/components/Sidebar.tabs.browser.test.tsx
-index 1af7e3ee33..c3757d3414 100644
+index 1af7e3ee33..29fd465586 100644
 --- a/apps/web/src/components/Sidebar.tabs.browser.test.tsx
 +++ b/apps/web/src/components/Sidebar.tabs.browser.test.tsx
 @@ -210,3 +210,42 @@ it("shows working group indicators in the inbox without listing working members"
@@ -7,7 +7,7 @@ index 1af7e3ee33..c3757d3414 100644
    expect(spinner(heading(allWorking.id))).toBeNull();
  });
 +
-+it("keeps the thread count visible alongside status icons on group headings", async () => {
++it("counts only listed threads beside status icons on group headings", async () => {
 +  setup();
 +  const failedGroup = { id: "failed-group", name: "Failed group" };
 +  const mixedGroup = { id: "mixed-group", name: "Mixed group" };
@@ -29,13 +29,13 @@ index 1af7e3ee33..c3757d3414 100644
 +
 +  const allWorkingHeading = screen.getByText("Working group").element().closest("li");
 +  expect(allWorkingHeading?.querySelector(".lucide-circle-dashed")).not.toBeNull();
-+  expect(allWorkingHeading?.textContent).toMatch(/1$/);
++  expect(allWorkingHeading?.textContent).toMatch(/0$/);
 +
 +  const mixedHeading = screen.container.querySelector<HTMLButtonElement>(
 +    `button[data-sidebar-row="group:active:${mixedGroup.id}"]`,
 +  );
 +  expect(mixedHeading?.querySelector(".lucide-circle-dashed")).not.toBeNull();
-+  expect(mixedHeading?.textContent).toMatch(/2$/);
++  expect(mixedHeading?.textContent).toMatch(/1$/);
 +
 +  const failedHeading = () =>
 +    screen.container.querySelector<HTMLButtonElement>(
@@ -45,90 +45,21 @@ index 1af7e3ee33..c3757d3414 100644
 +  await expect.poll(() => failedHeading()?.getAttribute("aria-expanded")).toBe("false");
 +  expect(failedHeading()?.textContent).toMatch(/Failed.*1$/);
 +});
-diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
-index 9c05c987cb..e07875070d 100644
---- a/apps/web/src/components/Sidebar.tsx
-+++ b/apps/web/src/components/Sidebar.tsx
-@@ -1561,7 +1561,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
-   const workingGroups = inboxTab ? threadGroups(workingThreads) : null;
-   const workingOnlyGroups = workingGroups
-     ? [...workingGroups].flatMap(([groupId, members]) =>
--        groupOutlinesByGroup.has(groupId) ? [] : [members[0]!.group!],
-+        groupOutlinesByGroup.has(groupId)
-+          ? []
-+          : [{ group: members[0]!.group!, count: members.length }],
-       )
-     : [];
-   const pinnedByGroup = pinnedThreadsByGroup(threads);
-@@ -4357,7 +4359,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
-                                   threads: members,
-                                 });
-                             }}
--                            hasWorkingThreads={workingGroups?.has(outline.group.id)}
-+                            workingThreadCount={workingGroups?.get(outline.group.id)?.length}
-                           />,
-                         );
-                         continue;
-@@ -4468,8 +4470,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
-                           break;
-                       }
-                     }
--                    for (const group of workingOnlyGroups) {
--                      items.push(<SidebarWorkingGroupHeading key={group.id} group={group} />);
-+                    for (const { group, count } of workingOnlyGroups) {
-+                      items.push(
-+                        <SidebarWorkingGroupHeading key={group.id} group={group} count={count} />,
-+                      );
-                     }
-                     return items;
-                   })()}
 diff --git a/apps/web/src/components/sidebar/SidebarThreadGroup.tsx b/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
-index fb18e0028d..44879be9aa 100644
+index fb18e0028d..ef0ca5baac 100644
 --- a/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
 +++ b/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
-@@ -253,7 +253,13 @@ function GroupWorkingStatus() {
-   );
- }
- 
--export function SidebarWorkingGroupHeading({ group }: { group: ThreadGroup }) {
-+export function SidebarWorkingGroupHeading({
-+  group,
-+  count,
-+}: {
-+  group: ThreadGroup;
-+  count: number;
-+}) {
-   return (
-     <li className="flex h-9 shrink-0 list-none items-center gap-2 ps-1.5 pe-2.5 pt-1 text-sm font-medium text-sidebar-foreground/75">
-       <span className="size-3 shrink-0" aria-hidden />
-@@ -262,13 +268,16 @@ export function SidebarWorkingGroupHeading({ group }: { group: ThreadGroup }) {
+@@ -262,6 +262,9 @@ export function SidebarWorkingGroupHeading({ group }: { group: ThreadGroup }) {
          {group.name}
        </span>
        <GroupWorkingStatus />
 +      <span className="flex min-w-3 justify-center text-xs font-normal text-secondary-label tabular-nums">
-+        {count}
++        0
 +      </span>
      </li>
    );
  }
- 
- export function SidebarThreadGroup(props: {
-   outline: Outline;
--  hasWorkingThreads?: boolean | undefined;
-+  workingThreadCount?: number | undefined;
-   canEdit: boolean;
-   canSettle: boolean;
-   canPin: boolean;
-@@ -442,7 +451,7 @@ export function SidebarThreadGroup(props: {
-         >
-           {group.name}
-         </SharedTooltipTrigger>
--        {props.hasWorkingThreads ? <GroupWorkingStatus /> : null}
-+        {(props.workingThreadCount ?? 0) > 0 ? <GroupWorkingStatus /> : null}
-         {sharedWake ? (
-           <span className="flex shrink-0 items-center gap-1 text-xs font-normal text-info-foreground">
-             <ClockIcon className="size-3" />
-@@ -456,26 +465,23 @@ export function SidebarThreadGroup(props: {
+@@ -456,26 +459,23 @@ export function SidebarThreadGroup(props: {
              <span className="sr-only">{gt`Pull requests: ${{ count: pullRequestLabel }}`}</span>
            </span>
          ) : null}
@@ -161,7 +92,7 @@ index fb18e0028d..44879be9aa 100644
 -              {props.outline.partial ? "+" : null}
 -            </>
 -          )}
-+          {members.length + (props.workingThreadCount ?? 0)}
++          {members.length}
 +          {props.outline.partial ? "+" : null}
          </span>
        </button>
