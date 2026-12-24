@@ -218,6 +218,7 @@ index 0000000..ee8992d
 +    </div>
 +  );
 +}
++}
 diff --git a/apps/web/src/components/chat/headerThreadNotices.browser.test.tsx b/apps/web/src/components/chat/headerThreadNotices.browser.test.tsx
 new file mode 100644
 index 0000000..a380e05
