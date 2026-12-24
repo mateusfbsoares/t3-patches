@@ -14,7 +14,6 @@ Unofficial patches for the T3 Code desktop app. This project is independent of T
 | [Enter Finishes Dictation](patches/frontend/enter-finishes-dictation) | Press Enter while dictating to write the text without sending. Ctrl+Enter sends it, and Ctrl+Shift+Enter queues it. |
 | [Escape Leaves Thread](patches/frontend/escape-leaves-thread) | Press Esc in a thread to leave it for a new thread with No project. It never stops a working thread; the Stop button still does. |
 | [Exact Scroll Position](patches/frontend/exact-scroll-position) | Reopens threads exactly where you left them after a reload or restart, and stops replaying a quote when you come back to its thread. |
-| [HTML Render Replies](patches/frontend/html-render-replies) | Click an option on a page an agent shows in a thread to send it as your prompt. |
 | [Last Turn Button](patches/frontend/last-turn-button) | The up arrow above the minimap pins your latest prompt, then steps back one prompt per click. Requires Anchor Prompt on Reply. |
 | [Linux Swipe Navigation](patches/frontend/linux-swipe-navigation) | Swipe two fingers on the touchpad to go back or forward, like in Firefox, with an arrow that follows your fingers and turns blue when letting go will navigate. |
 | [Message Timestamps](patches/frontend/message-timestamps) | Show the time on prompts and completed replies without hovering. Reveal actions on hover or keyboard focus. |
