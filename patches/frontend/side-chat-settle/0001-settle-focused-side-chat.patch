@@ -127,19 +127,20 @@ index d1af4dbc3e..9fa44c3777 100644
            <span className={cn(THREAD_DETAILS_PANEL_LABEL_CLASS, "min-w-0 flex-1 truncate")}>
              {props.label}
            </span>
-@@ -814,6 +817,11 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
+@@ -814,6 +817,12 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
        // Disconnect lives in this heading, so a thread with only side chats still shows it.
        (canDetach && sideChats.length > 0));
    const sideChatsVisible = props.showSideChats && sideChats.length > 0;
-+  const { openSideChats = [], settledSideChats = [] } = groupBy(sideChats, ({ threadId }) =>
-+    graph.nodes.get(threadId)?.thread?.settledOverride === "settled"
-+      ? "settledSideChats"
-+      : "openSideChats",
++  const settledSideChats = sideChats.filter(
++    ({ threadId }) => graph.nodes.get(threadId)?.thread?.settledOverride === "settled",
++  );
++  const openSideChats = sideChats.filter(
++    ({ threadId }) => graph.nodes.get(threadId)?.thread?.settledOverride !== "settled",
 +  );
    const runningSideChats = sideChats.filter(({ edge }) => edge.status === "running").length;
  
    if (!lineageVisible && !sideChatsVisible) {
-@@ -1327,11 +1335,20 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
+@@ -1327,11 +1336,20 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
            <ThreadLineageGroup
              key={`${scopedThreadKey(ref)}:side-chats`}
              label={null}

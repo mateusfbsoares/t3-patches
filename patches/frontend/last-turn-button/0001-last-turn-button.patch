@@ -121,7 +121,7 @@ index 00d20a3..d992576 100644
  import { ChatCanvasTimelineContext } from "./ChatCanvasContext";
  import { WorkLogBlock, WorkLogRow } from "./WorkLog";
  import { TimelinePendingApprovalRow } from "./TimelinePendingApprovalRow";
-+import { deriveTimelineMinimapItems, type TimelineMinimapItem } from "./timelineMinimapItems";
++import type { TimelineMinimapItem } from "./timelineMinimapItems";
 +
  import type { AssistantCitation } from "@t3tools/contracts/assistantCitations";
  import {
