@@ -1,0 +1,137 @@
+diff --git a/apps/web/src/components/ThreadContextChip.tsx b/apps/web/src/components/ThreadContextChip.tsx
+index 4c7cb496fe..8c537c7183 100644
+--- a/apps/web/src/components/ThreadContextChip.tsx
++++ b/apps/web/src/components/ThreadContextChip.tsx
+@@ -20,6 +20,7 @@ import { useEnvironmentQuery } from "~/state/query";
+ import { environmentThreadShells } from "~/state/threads";
+ import { ContextChip, ContextChipLabel } from "./ContextChip";
+ import { ProjectFavicon } from "./ProjectFavicon";
++import { useThreadSummaryTitle } from "./sidebar/threadSummaryStore";
+ import { ThreadChipHoverCard } from "./ThreadChipHoverCard";
+ import { ThreadHoverCardPopup } from "./ThreadHoverCard";
+ import { Tooltip, TooltipTrigger } from "./ui/tooltip";
+@@ -54,7 +55,8 @@ export function ThreadContextChip(props: {
+   const project = useProject(projectId ? scopeProjectRef(environmentId, projectId) : null);
+   const groupingSettings = useClientSettings(selectProjectGroupingSettings);
+   const iconFallbacks = useProjectIconFallbacks(project, groupingSettings);
+-  const title = shellTitle || metadata?.title.trim() || props.record.title;
++  const summaryTitle = useThreadSummaryTitle(environmentId, threadId);
++  const title = summaryTitle || shellTitle || metadata?.title.trim() || props.record.title;
+   const navigate = useNavigate();
+   const view = useOwnerWindow();
+   return (
+diff --git a/apps/web/src/components/chat/ChatComposer.tsx b/apps/web/src/components/chat/ChatComposer.tsx
+index 3874024061..b67d33e206 100644
+--- a/apps/web/src/components/chat/ChatComposer.tsx
++++ b/apps/web/src/components/chat/ChatComposer.tsx
+@@ -282,6 +282,7 @@ import {
+ import { rememberCopiedComposerAttachments } from "~/lib/copiedComposerAttachments";
+ import { useThreadContextDrop, threadContextDropTargetProps } from "./threadContextDrag";
+ import { droppedThreadContextRecord } from "./threadContextDrop.logic";
++import { readThreadSummaryTitle } from "../sidebar/threadSummaryStore";
+ import { readThreadShell } from "~/state/entities";
+ import { useLinkedEnvironments } from "~/state/peerLinks";
+ import { encodeComposerContextFragment } from "@t3tools/shared/composerContextClipboard";
+@@ -2890,7 +2891,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+       if (trigger.kind !== "path") return;
+       const shell = readThreadShell(item.thread);
+       if (!shell) return;
+-      const record = threadContextRecord(item.thread, shell.title);
++      const record = threadContextRecord(
++        item.thread,
++        readThreadSummaryTitle(item.thread.environmentId, item.thread.threadId) ?? shell.title,
++      );
+       const replacement = `${formatInlineContextReference(threadContextReference(record))} `;
+       const replacementRangeEnd = extendReplacementRangeForTrailingSpace(
+         snapshot.value,
+diff --git a/apps/web/src/components/chat/useComposerMenuItems.ts b/apps/web/src/components/chat/useComposerMenuItems.ts
+index 37d6ee069a..0065380ff8 100644
+--- a/apps/web/src/components/chat/useComposerMenuItems.ts
++++ b/apps/web/src/components/chat/useComposerMenuItems.ts
+@@ -54,6 +54,7 @@ import {
+   slashCommandItemsForPromptPosition,
+ } from "./composerSlashCommandSearch";
+ import { threadOpens } from "~/state/threadOpens";
++import { useThreadSummaryShells } from "../sidebar/threadSummaryStore";
+ 
+ const COMPOSER_PULL_REQUEST_LIST_LIMIT = 99;
+ const COMPOSER_PULL_REQUEST_RESULT_LIMIT = 12;
+@@ -136,7 +137,7 @@ export function useComposerMenuItems({
+   const settledPullRequestTextQuery =
+     pullRequestTextQuery === debouncedPullRequestTextQuery ? pullRequestTextQuery : null;
+   const isPathTrigger = composerTriggerKind === "path";
+-  const environmentThreadShells = useVisibleThreadShells(isPathTrigger);
++  const environmentThreadShells = useThreadSummaryShells(useVisibleThreadShells(isPathTrigger));
+   const projects = useProjects();
+   // Mounts older settled threads matching the mention, here and on linked machines, which shells
+   // may leave out.
+diff --git a/apps/web/src/components/sidebar/threadSummaryStore.test.ts b/apps/web/src/components/sidebar/threadSummaryStore.test.ts
+index e924f60bb5..46c5c0a6a6 100644
+--- a/apps/web/src/components/sidebar/threadSummaryStore.test.ts
++++ b/apps/web/src/components/sidebar/threadSummaryStore.test.ts
+@@ -1,6 +1,8 @@
+ import { describe, expect, it } from "vite-plus/test";
+ 
+-import { parseThreadSummaries } from "./threadSummaryStore";
++import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
++
++import { parseThreadSummaries, withSummaryTitles } from "./threadSummaryStore";
+ 
+ const file = (threads: unknown) => JSON.stringify({ version: 1, environmentId: "env", threads });
+ 
+@@ -30,4 +32,15 @@ describe("parseThreadSummaries", () => {
+     expect(parseThreadSummaries("<!doctype html>", new Map())).toBeNull();
+     expect(parseThreadSummaries(file({ a: { title: 1 } }), new Map())?.size).toBe(0);
+   });
++
++  it("renames listed threads that have a generated title", () => {
++    const environmentId = "env" as EnvironmentId;
++    const shells = ["a", "b"].map((id) => ({ environmentId, id: id as ThreadId, title: "Old" }));
++    const renamed = withSummaryTitles(
++      shells,
++      new Map([["env:a", { title: "New", description: "One" }]]),
++    );
++    expect(renamed.map((shell) => shell.title)).toEqual(["New", "Old"]);
++    expect(renamed[1]).toBe(shells[1]);
++  });
+ });
+diff --git a/apps/web/src/components/sidebar/threadSummaryStore.ts b/apps/web/src/components/sidebar/threadSummaryStore.ts
+index ef5b862b41..3942eec6b1 100644
+--- a/apps/web/src/components/sidebar/threadSummaryStore.ts
++++ b/apps/web/src/components/sidebar/threadSummaryStore.ts
+@@ -110,6 +110,35 @@ function subscribe(listener: () => void) {
+   };
+ }
+ 
++/** The generated title right now, for a title read once, such as in an event handler. */
++export function readThreadSummaryTitle(
++  environmentId: EnvironmentId,
++  threadId: ThreadId,
++): string | null {
++  return summaries.get(`${environmentId}:${threadId}`)?.title ?? null;
++}
++
++/** Threads under their generated titles, so a list of them is matched and labelled like the sidebar. */
++export function useThreadSummaryShells<
++  T extends { readonly environmentId: EnvironmentId; readonly id: ThreadId; readonly title: string },
++>(shells: ReadonlyArray<T>): ReadonlyArray<T> {
++  const current = useSyncExternalStore(
++    subscribe,
++    () => summaries,
++    () => summaries,
++  );
++  return withSummaryTitles(shells, current);
++}
++
++export function withSummaryTitles<
++  T extends { readonly environmentId: EnvironmentId; readonly id: ThreadId; readonly title: string },
++>(shells: ReadonlyArray<T>, titles: ReadonlyMap<string, ThreadSummary>): ReadonlyArray<T> {
++  return shells.map((shell) => {
++    const title = titles.get(`${shell.environmentId}:${shell.id}`)?.title;
++    return title ? { ...shell, title } : shell;
++  });
++}
++
+ /** Returns the generated title for a thread when the thread-summaries service has written one. */
+ export function useThreadSummaryTitle(
+   environmentId: EnvironmentId,

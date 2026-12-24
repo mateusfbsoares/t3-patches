@@ -1,6 +1,6 @@
 # Thread Snippet
 
-Replaces each thread's stale title with a live generated title and description, in **Inbox**, **Working**, **Snoozed**, **Archived**, **Settled**, thread groups, every hover and the chat header:
+Replaces each thread's stale title with a live generated title and description, in **Inbox**, **Working**, **Snoozed**, **Archived**, **Settled**, thread groups, every hover, the chat header, the composer's `@` picker and thread chips:
 
 ```text
 Adding time labels to hovers
@@ -12,7 +12,7 @@ Showing how long each thread has been working, snoozed or settled.
 - **Without that service**, or before it reaches a thread, rows keep T3 Code's own title, and the description is the start of the latest message (`You:` marks a prompt). That needs no AI.
 - **Time in the hovers**, right after the title in the tab previews: how long the thread has been working or waiting, how long it has been snoozed and how much is left, or how long ago it was settled.
 
-New text appears in English in every language. The second patch covers [Sidebar Tabs](../sidebar-tabs)'s hover previews and is skipped if Sidebar Tabs is not installed. The third only adapts the official sidebar tests. The fourth covers [Pop-out Window List](../popout-window-list) and is skipped if that is not installed. The fifth uses the generated lines in the Sidebar Tabs **Archived** list. The sixth cuts a row's title on hover instead of letting it wrap again.
+New text appears in English in every language. The second patch covers [Sidebar Tabs](../sidebar-tabs)'s hover previews and is skipped if Sidebar Tabs is not installed. The third only adapts the official sidebar tests. The fourth covers [Pop-out Window List](../popout-window-list) and is skipped if that is not installed. The fifth uses the generated lines in the Sidebar Tabs **Archived** list. The sixth cuts a row's title on hover instead of letting it wrap again. The seventh gives the `@` picker and thread chips the same generated title, updated as it changes, so a thread is referenced by the name the sidebar shows.
 
 Run `./install.sh thread-snippet` from the repository root, then [activate the frontend](../../../README.md#activate-once). For the generated lines, also run `services/thread-summaries/install.sh`.
 
