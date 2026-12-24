@@ -361,8 +361,8 @@ index ef0ca5b..1663645 100644
              menuOpen && "not-any-pointer-coarse:opacity-0",
            )}
          >
--          {members.length}
-+          {visibleMembers.length}
+-          {members.length + (props.workingThreadCount ?? 0)}
++          {visibleMembers.length + (props.workingThreadCount ?? 0)}
            {props.outline.partial ? "+" : null}
          </span>
        </button>
