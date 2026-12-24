@@ -1,0 +1,22 @@
+{
+  "title": "Working Side Chats",
+  "ends": "An official nightly keeps a thread in Working while its side chats run and lists them. If only the first part ships, reduce the patch to the list. Otherwise remove the patch and its catalog rows.",
+  "link": "https://github.com/pingdotgg/t3code/pull/28686",
+  "watch": [
+    {
+      "label": "which threads count as working",
+      "file": "packages/client-runtime/src/state/threadInbox.ts",
+      "from": "type WorkingThreadInput",
+      "to": "\n/**\n * A thread its own client",
+      "fingerprint": "4da5c7dc291dec76"
+    },
+    {
+      "label": "side chats by parent",
+      "file": "packages/client-runtime/src/state/threadShell.ts",
+      "from": "  const environmentSideChatsByParentAtom",
+      "to": "\n  });\n",
+      "fingerprint": "a0c068f48ace2e31"
+    }
+  ],
+  "reviewed": "v0.1.18-nightly.20261224.6720"
+}

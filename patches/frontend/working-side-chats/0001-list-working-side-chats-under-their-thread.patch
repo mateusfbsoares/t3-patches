@@ -1,0 +1,801 @@
+diff --git a/apps/web/src/components/Sidebar.sideChats.browser.test.tsx b/apps/web/src/components/Sidebar.sideChats.browser.test.tsx
+new file mode 100644
+index 0000000000..a71a0ae21c
+--- /dev/null
++++ b/apps/web/src/components/Sidebar.sideChats.browser.test.tsx
+@@ -0,0 +1,87 @@
++import type * as Context from "effect/Context";
++import { expect, it, vi } from "vite-plus/test";
++import { page } from "vite-plus/test/browser";
++
++// The thread route loads ChatView lazily; its first transform would eat the test's timeout.
++import "~/components/ChatView";
++import {
++  ENVIRONMENT_ID,
++  installFakeEnvironment,
++  threadWithHistory,
++  type FakeDriver,
++} from "../../test/fakeEnvironment";
++import { openApp } from "../../test/openApp";
++
++// The socket is the only fake layer.
++vi.mock("../../../../packages/client-runtime/src/connection/driver.ts", async (importOriginal) => {
++  const [actual, { fakeDriver }, Layer] = await Promise.all([
++    importOriginal<{ readonly ConnectionDriver: Context.Key<unknown, FakeDriver> }>(),
++    import("../../test/fakeEnvironment"),
++    import("effect/Layer"),
++  ]);
++  return { ...actual, layer: Layer.succeed(actual.ConnectionDriver, fakeDriver) };
++});
++
++const rows = () =>
++  [...document.querySelectorAll<HTMLElement>("[data-thread-item]")].map((row) =>
++    row.dataset.threadItem!.replace(`${ENVIRONMENT_ID}:`, ""),
++  );
++
++it("lists an idle thread in Working while its side chats run, and opens the one clicked", async () => {
++  window.localStorage.removeItem("t3code:sidebar:tab");
++  const working = { working: true as const };
++  const idle = threadWithHistory("idle", 1);
++  const parent = threadWithHistory("parent", 1);
++  const both = { ...threadWithHistory("both", 1), ...working };
++  const shelved = { ...threadWithHistory("shelved", 1), settled: true as const };
++  const side = (id: string, sideChatOf: typeof parent.id, running = true) => ({
++    ...threadWithHistory(id, 1),
++    sideChatOf,
++    ...(running ? working : {}),
++  });
++  using _environment = installFakeEnvironment([
++    idle,
++    parent,
++    side("first", parent.id),
++    side("second", parent.id),
++    side("finished", parent.id, false),
++    both,
++    side("alongside", both.id),
++    shelved,
++    side("late", shelved.id),
++  ]);
++  await page.viewport(1400, 900);
++  await using app = await openApp(`/${ENVIRONMENT_ID}/${idle.id}`);
++
++  await expect.element(page.getByRole("tab", { name: "Inbox 1", exact: true })).toBeVisible();
++  await expect.element(page.getByRole("tab", { name: "Settled 0", exact: true })).toBeVisible();
++  const tab = page.getByRole("tab", { name: "Working 3", exact: true });
++
++  // The hover preview lists them too.
++  await tab.hover();
++  const preview = page.getByTestId("sidebar-tab-preview");
++  await expect.element(preview.getByRole("button", { name: /^Side chat Thread first/ })).toBeVisible();
++  await expect.element(preview.getByText("Thread finished")).not.toBeInTheDocument();
++
++  await tab.click();
++  await expect.poll(() => rows().toSorted()).toEqual(["both", "parent", "shelved"]);
++  const row = (id: string) =>
++    document.querySelector<HTMLElement>(`[data-thread-item="${ENVIRONMENT_ID}:${id}"]`)!;
++  const sideChats = (id: string) =>
++    [...row(id).querySelectorAll("[data-testid=sidebar-working-side-chat] bdi")].map(
++      (title) => title.textContent,
++    );
++  const surface = (id: string) => row(id).querySelector("[data-sidebar-row]")!.textContent;
++  expect(sideChats("parent")).toEqual(["Thread first", "Thread second"]);
++  expect(surface("parent")).toContain("2 side chats");
++  expect(surface("parent")).not.toContain("Working");
++  expect(sideChats("both")).toEqual(["Thread alongside"]);
++  expect(surface("both")).toContain("Working");
++  expect(sideChats("shelved")).toEqual(["Thread late"]);
++
++  await page.getByRole("button", { name: /^Side chat Thread second/ }).click();
++  await vi.waitFor(() =>
++    expect(app.router.history.location.pathname).toBe(`/${ENVIRONMENT_ID}/${parent.id}`),
++  );
++  await expect.element(page.getByText("Answer 0 for second.")).toBeVisible();
++});
+diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
+index 8dac311557..fea1982513 100644
+--- a/apps/web/src/components/Sidebar.tsx
++++ b/apps/web/src/components/Sidebar.tsx
+@@ -186,6 +186,7 @@ import {
+   useEnvironmentScope,
+   useEnvironmentsWithScope,
+ } from "../state/session";
++import { useRightPanelStore } from "../rightPanelStore";
+ import { appAtomRegistry } from "../rpc/atomRegistry";
+ import { canShareWithGuestAtom } from "./chat/guestShareAvailability";
+ import { openGuestShareDialog } from "./chat/guestShareDialogState";
+@@ -837,11 +838,17 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
+   const inInbox = (thread: EnvironmentThreadShell) => !workingShelfEnabled || !isWorking(thread);
+   const pinnedThreads = partition.pinnedThreads.filter(inInbox);
+   const activeThreads = partition.activeThreads.filter(inInbox);
++  // A side chat can run while its parent is settled or snoozed. The parent waits in Working too.
++  const heldBySideChats = (thread: EnvironmentThreadShell) =>
++    workingShelfEnabled && (thread.workingSideChats?.length ?? 0) > 0 && isWorking(thread);
++  const shelved = (thread: EnvironmentThreadShell) => !heldBySideChats(thread);
+   const workingTabThreads = adjacentGroupMembers(
+     sortWorkingThreadsBySend([
+       ...partition.workingThreads,
+       ...partition.pinnedThreads.filter(isWorking),
+       ...partition.activeThreads.filter(isWorking),
++      ...partition.snoozedThreads.filter(heldBySideChats),
++      ...partition.settledThreads.filter(heldBySideChats),
+     ]),
+     true,
+   );
+@@ -865,8 +872,8 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
+             getId: threadShellKey,
+           }),
+     workingThreads: workingTabThreads,
+-    snoozedThreads: partition.snoozedThreads,
+-    settledThreads: partition.settledThreads,
++    snoozedThreads: partition.snoozedThreads.filter(shelved),
++    settledThreads: partition.settledThreads.filter(shelved),
+     visibleThreads: partition.visibleThreads,
+     searchableThreads: partition.searchableThreads,
+     snoozeNow: preciseNow,
+@@ -1753,6 +1760,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+     });
+   };
+ 
++  const openSideChat = (parentRef: ScopedThreadRef, sideChatId: ThreadId) => {
++    useRightPanelStore.getState().openThread(parentRef, sideChatId);
++    void navigateToThread(parentRef);
++  };
++
+   const navigateToDraft = (draftId: DraftId, state?: HistoryState) => {
+     clearSelection();
+     if (isMobile) {
+@@ -4012,6 +4024,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+                     ? openArchivedThread(thread)
+                     : void navigateToThread(scopeThreadRef(thread.environmentId, thread.id))
+                 }
++                onOpenSideChat={(thread, sideChatId) =>
++                  openSideChat(scopeThreadRef(thread.environmentId, thread.id), sideChatId)
++                }
+                 onSelect={(next) => {
+                   setTab(next);
+                   setSearchFocused(false);
+@@ -4290,7 +4305,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+                           variantAction={
+                             section === "snoozed"
+                               ? "unsnooze"
+-                              : section === "settled"
++                              : section === "settled" ||
++                                  (section === "working" && thread.settledOverride === "settled")
+                                 ? "unsettle"
+                                 : "settle"
+                           }
+@@ -4341,6 +4357,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+                           timestampFormat={timestampFormat}
+                           onThreadClick={handleThreadClickStable}
+                           onThreadActivate={navigateToThread}
++                          onOpenSideChat={openSideChat}
+                           onStartRename={startThreadRename}
+                           onRenameTitleChange={setRenamingTitle}
+                           onCommitRename={commitThreadRename}
+diff --git a/apps/web/src/components/sidebar/SidebarThreadGroup.tsx b/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
+index c6906787ab..cdfe1e92af 100644
+--- a/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
++++ b/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
+@@ -60,6 +60,7 @@ import {
+   SIDEBAR_SORTABLE_DRAG_ENABLED,
+   SnoozeWakeLabel,
+   TopStatusIcon,
++  resolveSideChatsStatusPresentation,
+   resolveThreadStatusPresentation,
+ } from "./SidebarThreadRow";
+ import { Button } from "../ui/button";
+@@ -357,7 +358,12 @@ export function SidebarThreadGroup(props: {
+     : null;
+   const status = headingStatus
+     ? resolveThreadStatusPresentation(gt, { ...headingStatus, woke: false })
+-    : null;
++    : collapsed
++      ? resolveSideChatsStatusPresentation(
++          gt,
++          visibleMembers.reduce((sum, member) => sum + (member.workingSideChats?.length ?? 0), 0),
++        )
++      : null;
+   const pullRequestCount = threadGroupPullRequestCount(visibleMembers);
+   const pullRequestLabel = `${pullRequestCount}${props.outline.partial ? "+" : ""}`;
+   const { listeners, node, setNodeRef, transform, transition, isDragging } = useSortable({
+diff --git a/apps/web/src/components/sidebar/SidebarThreadRow.tsx b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
+index ca7ca0b376..9d4352f220 100644
+--- a/apps/web/src/components/sidebar/SidebarThreadRow.tsx
++++ b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
+@@ -1,7 +1,7 @@
+ import { formatModelSlugName } from "@t3tools/shared/model";
+ import { useSharedThreadPullRequestBadge } from "~/state/pullRequests";
+ import { useAtomMount, useAtomValue } from "@effect/atom-react";
+-import { asLaunchingThread, isThreadWorking } from "@t3tools/client-runtime/state/thread-inbox";
++import { asLaunchingThread, isThreadRunWorking } from "@t3tools/client-runtime/state/thread-inbox";
+ import { ThreadHoverCard, ThreadHoverCardTrigger } from "../ThreadHoverCard";
+ import { SnoozeHoverPicker } from "./SnoozeHoverPicker";
+ import { ThreadTerminalStatusButton } from "../ThreadStatusIndicators";
+@@ -56,6 +56,7 @@ import {
+   ClockIcon,
+   FolderGit2Icon,
+   GitBranchIcon,
++  MessageCircleDashedIcon,
+   PinIcon,
+   PinOffIcon,
+   SquarePenIcon,
+@@ -357,7 +358,7 @@ export function useSidebarThreadModel(
+     queuedSelection.model,
+     providerEntryByInstanceId,
+   );
+-  if (isThreadWorking(thread)) {
++  if (isThreadRunWorking(thread)) {
+     return {
+       displayInstanceId: currentInstanceId,
+       currentLabel,
+@@ -870,6 +871,7 @@ const dropVerbBadge: Record<SidebarDropVerb, ReactNode> = {
+ const TOP_STATUS_ICONS = {
+   connection: UnplugIcon,
+   working: CircleDashedIcon,
++  sideChats: MessageCircleDashedIcon,
+   waiting: CircleDotDashedIcon,
+   input: CircleHelpFilledIcon,
+   action: UserAlertFilledIcon,
+@@ -973,6 +975,72 @@ export function resolveThreadStatusPresentation(
+                       : null;
+ }
+ 
++/** What an otherwise idle thread shows while its side chats work, so it does not read as working. */
++export function resolveSideChatsStatusPresentation(gt: ReturnType<typeof useGT>, count: number) {
++  if (count === 0) return null;
++  return {
++    label: count === 1 ? gt`Side chat` : gt`${{ count }} side chats`,
++    icon: "sideChats" as const,
++    className: "text-info-foreground",
++  };
++}
++
++/** The side chats at work under a thread's row. Each opens the thread with that side chat. */
++export function WorkingSideChatList({
++  thread,
++  onOpen,
++  className,
++}: {
++  thread: Pick<SidebarThreadSummary, "environmentId" | "workingSideChats">;
++  onOpen: (sideChatId: SidebarThreadSummary["id"]) => void;
++  className?: string | undefined;
++}) {
++  const gt = useGT();
++  if (!thread.workingSideChats?.length) return null;
++  return (
++    <ul aria-label={gt`Side chats working`} className={cn("flex flex-col", className)}>
++      {thread.workingSideChats.map((sideChat) => (
++        <li key={sideChat.id}>
++          <button
++            type="button"
++            data-testid="sidebar-working-side-chat"
++            onClick={(event) => {
++              event.stopPropagation();
++              onOpen(sideChat.id);
++            }}
++            // The row around it drags, and a preview card opens on Enter.
++            onPointerDown={(event) => event.stopPropagation()}
++            onKeyDown={(event) => event.stopPropagation()}
++            className="flex min-h-6 w-full cursor-pointer items-start gap-1.5 rounded-md px-1.5 py-1 text-left text-xs leading-4 text-sidebar-muted-foreground outline-none hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
++          >
++            <span className="flex h-4 shrink-0 items-center text-info-foreground">
++              <TopStatusIcon icon="sideChats" className="size-3" />
++            </span>
++            <span className="min-w-0 flex-1 wrap-break-word">
++              <span className="text-info-foreground">
++                <T>Side chat</T>
++              </span>
++              {/* The title a side chat has until it gets its own. */}
++              {sideChat.title === "Side chat" ? null : (
++                <>
++                  {" "}
++                  <bdi>{sideChat.title}</bdi>
++                </>
++              )}
++            </span>
++            <span aria-hidden className="shrink-0 text-info-foreground">
++              <WorkingDuration
++                environmentId={thread.environmentId}
++                startedAt={sideChat.startedAt}
++              />
++            </span>
++          </button>
++        </li>
++      ))}
++    </ul>
++  );
++}
++
+ /** Resolves a thread row's status and top-right badge; null `topStatus` leaves the slot to time. */
+ export function resolveSidebarThreadStatus(
+   thread: SidebarThreadSummary,
+@@ -1005,7 +1073,7 @@ export function resolveSidebarThreadStatus(
+           goal: thread.goal?.status === "active",
+           woke: isWoke,
+           unread: isUnread,
+-        });
++        }) ?? resolveSideChatsStatusPresentation(gt, thread.workingSideChats?.length ?? 0);
+   return { status, topStatus, isWoke, isUnread };
+ }
+ 
+@@ -1150,6 +1218,7 @@ type SidebarThreadRowProps = {
+   timestampFormat: TimestampFormat;
+   onThreadClick: (event: ReactMouseEvent, threadRef: ScopedThreadRef) => void;
+   onThreadActivate: (threadRef: ScopedThreadRef) => void;
++  onOpenSideChat?: ((threadRef: ScopedThreadRef, sideChatId: SidebarThreadSummary["id"]) => void) | undefined;
+   onStartRename: (threadRef: ScopedThreadRef, title: string) => void;
+   onRenameTitleChange: (title: string) => void;
+   onCommitRename: (threadRef: ScopedThreadRef, title: string) => void;
+@@ -1257,6 +1326,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+     onActionSweepStart,
+     onSnooze,
+     onStartRename,
++    onOpenSideChat,
+     onThreadActivate,
+     onThreadClick,
+     onUnsettle,
+@@ -2165,6 +2235,16 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+       reservesWrappedTitle: titleWraps && !titleGrows,
+     }) + threadLinesHeight
+   }rem`;
++  // Outside the row's surface, which is a button of its own.
++  const sideChatList =
++    onOpenSideChat && !sortable?.isDragging ? (
++      <WorkingSideChatList
++        thread={thread}
++        onOpen={(sideChatId) => onOpenSideChat(threadRef, sideChatId)}
++        className={variant === "outline" ? "ps-1.5" : inFolderVariant ? "ps-7.5" : "ps-2.5"}
++      />
++    ) : null;
++  const sideChatListHeight = (thread.workingSideChats?.length ?? 0) * 1.5;
+   const shows = (id: SidebarRowItemId) => !props.layout.hidden.some((token) => token.id === id);
+ 
+   if (variant !== "card") {
+@@ -2196,7 +2276,12 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+         {...sortableRootProps}
+         {...(fileDropHandlers ?? {})}
+         style={
+-          outline ? sortableRootProps.style : { ...sortableRootProps.style, ...skipOffscreenStyle }
++          outline
++            ? sortableRootProps.style
++            : {
++                ...sortableRootProps.style,
++                containIntrinsicSize: `auto ${baseHeight + threadLinesHeight + wrappedLinesHeight + sideChatListHeight}rem`,
++              }
+         }
+         className={cn(
+           "list-none",
+@@ -2507,6 +2592,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+           {threadLines}
+           {multiline ? metaLine : null}
+         </ThreadHoverCardTrigger>
++        {sideChatList}
+       </li>
+     );
+   }
+@@ -2526,7 +2612,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+       )}
+       style={{
+         ...sortableRootProps.style,
+-        containIntrinsicSize: `auto calc(${cardHeight} + ${wrappedLinesHeight}rem)`,
++        containIntrinsicSize: `auto calc(${cardHeight} + ${wrappedLinesHeight + sideChatListHeight}rem)`,
+       }}
+     >
+       <ThreadHoverCardTrigger
+@@ -2719,6 +2805,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+           {metaLine}
+         </div>
+       </ThreadHoverCardTrigger>
++      {sideChatList}
+     </li>
+   );
+ });
+diff --git a/apps/web/src/components/sidebar/SidebarThreadTabs.tsx b/apps/web/src/components/sidebar/SidebarThreadTabs.tsx
+index 5999165dfe..5247c82a44 100644
+--- a/apps/web/src/components/sidebar/SidebarThreadTabs.tsx
++++ b/apps/web/src/components/sidebar/SidebarThreadTabs.tsx
+@@ -1,6 +1,7 @@
+ import { Tabs } from "@base-ui/react/tabs";
+ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
+ import { resolveThreadListRowStatus } from "@t3tools/client-runtime/state/thread-status";
++import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+ import type { TimestampFormat } from "@t3tools/contracts/settings";
+ import * as Schema from "effect/Schema";
+ import { useGT } from "gt-react";
+@@ -12,12 +13,14 @@ import { textDirection } from "~/textDirection";
+ import type { SnoozePreset } from "../Sidebar.snooze";
+ import { PreviewCard, PreviewCardPopup, PreviewCardTrigger } from "../ui/preview-card";
+ import {
++  resolveSideChatsStatusPresentation,
+   resolveThreadStatusPresentation,
+   SidebarProviderSingleIcon,
+   SidebarProviderStack,
+   ThreadStateTime,
+   TopStatusIcon,
+   useSidebarThreadModel,
++  WorkingSideChatList,
+   type SidebarProviderEntry,
+ } from "./SidebarThreadRow";
+ import { SnoozeHoverPicker } from "./SnoozeHoverPicker";
+@@ -52,6 +55,7 @@ export function SidebarThreadTabs({
+   timestampFormat,
+   onSelect,
+   onOpenThread,
++  onOpenSideChat,
+   onSnoozeThread,
+   onUnsnoozeThread,
+ }: {
+@@ -65,6 +69,7 @@ export function SidebarThreadTabs({
+   timestampFormat?: TimestampFormat;
+   onSelect: (tab: SidebarTab) => void;
+   onOpenThread: (thread: EnvironmentThreadShell) => void;
++  onOpenSideChat?: (thread: EnvironmentThreadShell, sideChatId: ThreadId) => void;
+   onSnoozeThread?: (
+     thread: EnvironmentThreadShell,
+     preset: Pick<SnoozePreset, "snoozedUntil">,
+@@ -206,6 +211,14 @@ export function SidebarThreadTabs({
+                             setPreviewed(null);
+                             onOpenThread(thread);
+                           }}
++                          onOpenSideChat={
++                            onOpenSideChat
++                              ? (sideChatId) => {
++                                  setPreviewed(null);
++                                  onOpenSideChat(thread, sideChatId);
++                                }
++                              : undefined
++                          }
+                         />
+                       </li>
+                     ))}
+@@ -235,6 +248,7 @@ function PreviewThread({
+   onUnsnooze,
+   onSnoozePickerOpenChange,
+   onOpen,
++  onOpenSideChat,
+ }: {
+   thread: EnvironmentThreadShell;
+   projectName: string | null;
+@@ -245,14 +259,16 @@ function PreviewThread({
+   onUnsnooze?: (() => void) | undefined;
+   onSnoozePickerOpenChange?: ((open: boolean) => void) | undefined;
+   onOpen: () => void;
++  onOpenSideChat?: ((sideChatId: ThreadId) => void) | undefined;
+ }) {
+   const gt = useGT();
+-  const status = resolveThreadStatusPresentation(gt, {
+-    status: resolveThreadListRowStatus(thread),
+-    goal: thread.goal?.status === "active",
+-    woke: false,
+-    unread: false,
+-  });
++  const status =
++    resolveThreadStatusPresentation(gt, {
++      status: resolveThreadListRowStatus(thread),
++      goal: thread.goal?.status === "active",
++      woke: false,
++      unread: false,
++    }) ?? resolveSideChatsStatusPresentation(gt, thread.workingSideChats?.length ?? 0);
+   const lines = useThreadLines(thread);
+   const displayTitle = lines.title ?? thread.title;
+   const resolvedModel = useSidebarThreadModel(thread, providerEntryByInstanceId);
+@@ -357,6 +373,9 @@ function PreviewThread({
+           {lines.description}
+         </span>
+       ) : null}
++      {onOpenSideChat ? (
++        <WorkingSideChatList thread={thread} onOpen={onOpenSideChat} className="-mx-1.5" />
++      ) : null}
+     </div>
+   );
+ }
+diff --git a/apps/web/test/fakeEnvironment.ts b/apps/web/test/fakeEnvironment.ts
+index b0e14001b4..e64428b966 100644
+--- a/apps/web/test/fakeEnvironment.ts
++++ b/apps/web/test/fakeEnvironment.ts
+@@ -244,6 +244,8 @@ export interface FakeThread {
+   /** Makes this an older settled thread the shell leaves out; only its family read returns it. */
+   readonly olderSettled?: true;
+   readonly settled?: true;
++  /** Makes the list show the latest run as still going. The thread's own detail stays finished. */
++  readonly working?: true;
+   /** Makes this a thread whose snooze has ended, which the sidebar marks Woke until it is visited. */
+   readonly woke?: true;
+   /** Makes this a thread deleted on the server: the shell leaves it out and its detail says so. */
+@@ -321,9 +323,9 @@ function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
+     createdBy: thread.providerSubagentOf ? "agent" : "user",
+     creationSource: thread.providerSubagentOf ? "provider" : "web",
+     latestRunId: latest?.id ?? null,
+-    activeRunId: null,
++    activeRunId: thread.working ? (latest?.id ?? null) : null,
+     // Idle reads as waiting on the user, which shows a per-second duration in the sidebar.
+-    status: latest ? "completed" : "idle",
++    status: thread.working ? "running" : latest ? "completed" : "idle",
+     pendingRuntimeRequest: null,
+     latestVisibleMessage: null,
+     latestUserMessageAt: AT,
+diff --git a/packages/client-runtime/src/state/models.ts b/packages/client-runtime/src/state/models.ts
+index b8867abaa1..702c9b8fba 100644
+--- a/packages/client-runtime/src/state/models.ts
++++ b/packages/client-runtime/src/state/models.ts
+@@ -203,12 +203,21 @@ function threadRunStatusIsActive(status: ThreadRuntimeSummary["status"]): boolea
+   );
+ }
+ 
++/** A side chat at work, as its parent's row lists it. */
++export interface WorkingSideChat {
++  readonly id: ThreadId;
++  readonly title: string;
++  readonly startedAt: string | null;
++}
++
+ export interface EnvironmentThreadShell {
+   readonly environmentId: EnvironmentId;
+   /** Set only while `threadFollowsConnection`, so a phase change leaves idle rows as they are. */
+   readonly connectionPhase?: EnvironmentConnectionPhase | undefined;
+   /** A task it delegated to a linked environment is at work while it has no state of its own. */
+   readonly remoteWorking?: boolean | undefined;
++  /** Its side chats at work now, which have no row of their own. Absent when none is. */
++  readonly workingSideChats?: ReadonlyArray<WorkingSideChat> | undefined;
+   readonly id: ThreadId;
+   readonly projectId: ProjectId;
+   readonly title: string;
+diff --git a/packages/client-runtime/src/state/threadInbox.ts b/packages/client-runtime/src/state/threadInbox.ts
+index 5b638cec3f..ed4ee1b147 100644
+--- a/packages/client-runtime/src/state/threadInbox.ts
++++ b/packages/client-runtime/src/state/threadInbox.ts
+@@ -19,11 +19,23 @@ type WorkingThreadInput = Pick<
+   | "latestRun"
+   | "runtime"
+   | "remoteWorking"
++  | "workingSideChats"
+ >;
+ 
+ export function isThreadWorking(thread: WorkingThreadInput): boolean {
+   if ((thread.pendingGuestMessageCount ?? 0) > 0) return false;
+-  return isThreadRunWorking(thread);
++  return isThreadRunWorking(thread) || isHeldBySideChats(thread);
++}
++
++/** A side chat at work keeps its idle parent in Working, unless the parent needs its user. */
++function isHeldBySideChats(thread: WorkingThreadInput): boolean {
++  return (
++    (thread.workingSideChats?.length ?? 0) > 0 &&
++    !thread.hasPendingApprovals &&
++    !thread.hasPendingUserInput &&
++    thread.pendingSubagentRequest == null &&
++    !(thread.interactionMode === "plan" && thread.hasActionableProposedPlan)
++  );
+ }
+ 
+ /** Like `isThreadWorking`, but a pending guest request does not pause the run itself. */
+diff --git a/packages/client-runtime/src/state/threadShell.test.ts b/packages/client-runtime/src/state/threadShell.test.ts
+index dbf31a5a3c..f485143952 100644
+--- a/packages/client-runtime/src/state/threadShell.test.ts
++++ b/packages/client-runtime/src/state/threadShell.test.ts
+@@ -288,6 +288,54 @@ describe("v2 thread shell lists", () => {
+     registry.dispose();
+   });
+ 
++  it("keeps an idle parent in Working while a side chat runs, whatever its own state", () => {
++    const { registry, threads, snapshotAtom } = makeHarness();
++    const root = {
++      ...v2ThreadShell,
++      latestRunId: RunId.make("root-run"),
++      status: "interrupted" as const,
++    };
++    const sideChat = {
++      ...v2ThreadShell,
++      id: ThreadId.make("side-chat"),
++      title: "Check the logs",
++      status: "running" as const,
++      activityRunStatus: "running" as const,
++      latestRunId: RunId.make("side-chat-run"),
++      activeRunId: RunId.make("side-chat-run"),
++      lineage: { ...v2ThreadShell.lineage, parentThreadId: root.id, sideChat: true },
++    };
++    const parent = () => registry.get(threads.navigationThreadShellsAtom)[0]!;
++    const dispose = registry.mount(threads.navigationThreadShellsAtom);
++    const publish = (...list: ReadonlyArray<typeof v2ThreadShell>) =>
++      registry.set(snapshotAtom(environmentId), { ...v2ShellSnapshot, threads: list });
++
++    publish(root, sideChat);
++    expect(parent().workingSideChats).toMatchObject([{ id: sideChat.id, title: "Check the logs" }]);
++    expect(isThreadWorking(parent())).toBe(true);
++    const held = parent();
++    publish(root, { ...sideChat, itemCount: sideChat.itemCount + 1 });
++    expect(parent()).toBe(held);
++
++    publish({ ...root, status: "failed" as const }, sideChat);
++    expect(isThreadWorking(parent())).toBe(true);
++    publish({ ...root, pendingGuestMessageCount: 1 }, sideChat);
++    expect(isThreadWorking(parent())).toBe(false);
++
++    publish(root, { ...sideChat, archivedAt: root.createdAt });
++    expect(isThreadWorking(parent())).toBe(false);
++    publish(root, {
++      ...sideChat,
++      status: "completed" as const,
++      activityRunStatus: null,
++      activeRunId: null,
++    });
++    expect(parent().workingSideChats).toBeUndefined();
++    expect(isThreadWorking(parent())).toBe(false);
++    dispose();
++    registry.dispose();
++  });
++
+   it("publishes whole families and keeps only the parent and forks in navigation", () => {
+     const { registry, threads, snapshotAtom } = makeHarness();
+     const root = v2ThreadShell;
+diff --git a/packages/client-runtime/src/state/threadShell.ts b/packages/client-runtime/src/state/threadShell.ts
+index 7f0e894004..846001c6bc 100644
+--- a/packages/client-runtime/src/state/threadShell.ts
++++ b/packages/client-runtime/src/state/threadShell.ts
+@@ -18,15 +18,17 @@ import * as Atom from "effect/reactivity/Atom";
+ import { sameData, sameDataIgnoring } from "./sameData.ts";
+ import { getShellArrayReplacementIndex } from "./shellReducer.ts";
+ 
+-import type { EnvironmentThreadShell, PendingSubagentRequest } from "./models.ts";
++import type { EnvironmentThreadShell, PendingSubagentRequest, WorkingSideChat } from "./models.ts";
+ import {
+   delegatedChildIsWorking,
+   presentThreadShell,
++  resolveThreadWorkingStartedAt,
+   shellRuntime,
+   threadFollowsConnection,
+   threadRuntimeIsActive,
+ } from "./models.ts";
+ import { createListedThreadGroupsCache } from "./threadGroups.ts";
++import { isThreadWorking } from "./threadInbox.ts";
+ import { hiddenThreadKeys, NO_HIDDEN_THREADS } from "./threadTagFilter.ts";
+ import { type EnvironmentCatalogState, enabledEnvironmentIds } from "./connections.ts";
+ import type { EnvironmentConnectionPhase } from "../connection/presentation.ts";
+@@ -48,6 +50,7 @@ const EMPTY_SIDE_CHATS_BY_PARENT: ReadonlyMap<
+   ThreadId,
+   ReadonlyArray<OrchestrationV2ThreadShell>
+ > = new Map();
++const NO_WORKING_SIDE_CHATS: ReadonlyMap<ThreadId, ReadonlyArray<WorkingSideChat>> = new Map();
+ const EMPTY_THREAD_SHELLS: ReadonlyArray<EnvironmentThreadShell> = Object.freeze([]);
+ const EMPTY_THREAD_REFS_BY_PROJECT: ReadonlyMap<
+   ProjectId,
+@@ -372,6 +375,7 @@ function sameQuietThreadShell(
+     previous.connectionPhase === next.connectionPhase &&
+     previous.pendingSubagentRequest === next.pendingSubagentRequest &&
+     previous.remoteWorking === next.remoteWorking &&
++    previous.workingSideChats === next.workingSideChats &&
+     sameQuietThread(previous.source, next.source, threadRuntimeIsActive(next.runtime))
+   );
+ }
+@@ -810,6 +814,51 @@ export function createEnvironmentThreadShellAtoms(input: {
+     }).pipe(Atom.withLabel(`environment-pending-subagent-requests:${environmentId}`));
+   });
+ 
++  // Each parent's side chats at work. A parent keeps its array while its rows would read the same,
++  // so a streaming side chat does not re-render the list.
++  const workingSideChatsByParentAtom = Atom.family((environmentId: EnvironmentId) => {
++    let previous = NO_WORKING_SIDE_CHATS;
++    return Atom.make((get) => {
++      const sideChatsByParent = get(environmentSideChatsByParentAtom(environmentId));
++      if (sideChatsByParent.size === 0) return (previous = NO_WORKING_SIDE_CHATS);
++      const subagentRequests = get(pendingSubagentRequestsAtom(environmentId));
++      const next = new Map<ThreadId, ReadonlyArray<WorkingSideChat>>();
++      let unchanged = true;
++      for (const [parentId, sideChats] of sideChatsByParent) {
++        const working = sideChats.flatMap((thread): WorkingSideChat[] => {
++          if (thread.archivedAt !== null) return [];
++          const shell = scopedThread(environmentId, thread, subagentRequests, undefined);
++          if (!isThreadWorking(shell)) return [];
++          const startedAt = resolveThreadWorkingStartedAt(shell);
++          return [{ id: shell.id, title: shell.title, startedAt }];
++        });
++        if (working.length === 0) continue;
++        const prior = previous.get(parentId);
++        const same = prior !== undefined && sameData(prior, working);
++        if (!same) unchanged = false;
++        next.set(parentId, same ? prior : working);
++      }
++      if (unchanged && next.size === previous.size) return previous;
++      previous = next.size === 0 ? NO_WORKING_SIDE_CHATS : next;
++      return previous;
++    }).pipe(Atom.withLabel(`environment-working-side-chats:${environmentId}`));
++  });
++
++  // One copy for each parent and list of side chats, so rows keep their identity.
++  const shellsWithSideChats = new WeakMap<EnvironmentThreadShell, EnvironmentThreadShell>();
++  const withWorkingSideChats = (
++    shell: EnvironmentThreadShell,
++    byParent: ReadonlyMap<ThreadId, ReadonlyArray<WorkingSideChat>>,
++  ): EnvironmentThreadShell => {
++    const workingSideChats = byParent.get(shell.id);
++    if (workingSideChats === undefined) return shell;
++    const held = shellsWithSideChats.get(shell);
++    if (held?.workingSideChats === workingSideChats) return held;
++    const next = { ...shell, workingSideChats };
++    shellsWithSideChats.set(shell, next);
++    return next;
++  };
++
+   const environmentThreadRefsAtom = Atom.family((environmentId: EnvironmentId) => {
+     let previousThreads: ReadonlyArray<OrchestrationV2ThreadShell> | undefined;
+     let previous: ReadonlyArray<ScopedThreadRef> = [];
+@@ -915,12 +964,15 @@ export function createEnvironmentThreadShellAtoms(input: {
+       const source = get(environmentThreadIndexAtom(ref.environmentId)).get(ref.threadId) ?? null;
+       return source === null
+         ? null
+-        : scopedThread(
+-            ref.environmentId,
+-            source,
+-            get(pendingSubagentRequestsAtom(ref.environmentId)),
+-            get(input.connectionPhaseAtom(ref.environmentId)),
+-            get(remoteWorkAtom),
++        : withWorkingSideChats(
++            scopedThread(
++              ref.environmentId,
++              source,
++              get(pendingSubagentRequestsAtom(ref.environmentId)),
++              get(input.connectionPhaseAtom(ref.environmentId)),
++              get(remoteWorkAtom),
++            ),
++            get(workingSideChatsByParentAtom(ref.environmentId)),
+           );
+     }).pipe(Atom.withLabel(`environment-thread-shell:${key}`));
+   });
+@@ -1098,6 +1150,7 @@ export function createEnvironmentThreadShellAtoms(input: {
+         const threads = get(environmentThreadIndexAtom(projectRef.environmentId));
+         const subagentRequests = get(pendingSubagentRequestsAtom(projectRef.environmentId));
+         const connectionPhase = get(input.connectionPhaseAtom(projectRef.environmentId));
++        const sideChats = get(workingSideChatsByParentAtom(projectRef.environmentId));
+         for (const ref of refs) {
+           const key = threadKey(ref);
+           if (seen.has(key)) {
+@@ -1107,7 +1160,10 @@ export function createEnvironmentThreadShellAtoms(input: {
+           const thread = threads.get(ref.threadId);
+           if (thread !== undefined) {
+             next.push(
+-              scopedThread(ref.environmentId, thread, subagentRequests, connectionPhase, remote),
++              withWorkingSideChats(
++                scopedThread(ref.environmentId, thread, subagentRequests, connectionPhase, remote),
++                sideChats,
++              ),
+             );
+           }
+         }
+@@ -1139,8 +1195,14 @@ export function createEnvironmentThreadShellAtoms(input: {
+     for (const environmentId of enabledEnvironmentIds(get(input.catalogValueAtom))) {
+       const subagentRequests = get(pendingSubagentRequestsAtom(environmentId));
+       const connectionPhase = get(input.connectionPhaseAtom(environmentId));
++      const sideChats = get(workingSideChatsByParentAtom(environmentId));
+       for (const thread of get(environmentThreadsAtom(environmentId))) {
+-        next.push(scopedThread(environmentId, thread, subagentRequests, connectionPhase, remote));
++        next.push(
++          withWorkingSideChats(
++            scopedThread(environmentId, thread, subagentRequests, connectionPhase, remote),
++            sideChats,
++          ),
++        );
+       }
+     }
+     return next;
+@@ -1299,6 +1361,7 @@ export function createEnvironmentThreadShellAtoms(input: {
+     for (const environmentId of enabledEnvironmentIds(get(input.catalogValueAtom))) {
+       const subagentRequests = get(pendingSubagentRequestsAtom(environmentId));
+       const connectionPhase = get(input.connectionPhaseAtom(environmentId));
++      const sideChats = get(workingSideChatsByParentAtom(environmentId));
+       for (const thread of get(environmentThreadsAtom(environmentId))) {
+         if (
+           thread.archivedAt !== null ||
+@@ -1309,7 +1372,12 @@ export function createEnvironmentThreadShellAtoms(input: {
+         ) {
+           continue;
+         }
+-        next.push(scopedThread(environmentId, thread, subagentRequests, connectionPhase, remote));
++        next.push(
++          withWorkingSideChats(
++            scopedThread(environmentId, thread, subagentRequests, connectionPhase, remote),
++            sideChats,
++          ),
++        );
+       }
+     }
+     const movedCopies = movedThreadCopyKeys(next);

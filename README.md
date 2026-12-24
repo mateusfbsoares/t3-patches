@@ -51,6 +51,7 @@ Unofficial patches for the T3 Code desktop app. This project is independent of T
 | [Thread Snooze Hover](patches/frontend/thread-snooze-hover) | Hover a snoozed thread's remaining time in the sidebar or tab hover preview to open a right-side picker and change its snooze duration in one click. |
 | [Usage Limit Failover](patches/frontend/usage-limit-failover) | When a thread stops at a usage limit, it continues on your Default Model if that one still has limit left, except in threads you locked. Requires Response Usage. |
 | [Visible Thread Model](patches/frontend/visible-thread-model) | Show each thread's provider icon and model name in sidebar thread cards and in the Sidebar Tabs hover previews (current or last used). |
+| [Working Side Chats](patches/frontend/working-side-chats) | A thread stays in the Working tab while its side chats run, with each running side chat listed under it by title. Click one to open it. Requires Sidebar Tabs. |
 | [Working Time Without Idle](patches/frontend/working-time-without-idle) | Working and Waiting times in the sidebar count only time the computer was awake, with sleep and closed-app time shown beside them as idle. |
 
 The Linux patcher builds a custom frontend from the [upstream source](https://github.com/pingdotgg/t3code) at the installed desktop version. It reapplies your selection after desktop updates. It leaves the bundled app intact. [Patch catalog and maintenance](PATCHES.md) · [MIT license](LICENSE)
