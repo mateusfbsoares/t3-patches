@@ -1,12 +1,6 @@
 # Patch catalog
 
-Almost all changes target the desktop frontend. The updater reads only [patches/frontend](patches/frontend), in folder and filename order. Companion programs with their own installer live in [services](services). Desktop app changes live in [patches/desktop](patches/desktop) with [their own installer](install-desktop.sh); reserve the same for future server changes.
-
-| Desktop app | Patch | Effect |
-| --- | --- | --- |
-| [Shift+Alt Menu](patches/desktop/shift-alt-menu) | [bin/desktop-patch](bin/desktop-patch) | On Linux, the application menu opens with Shift+Alt instead of a lone Alt tap. Updates stay differential. |
-
-## Frontend
+All current changes target the desktop frontend. The updater reads only [patches/frontend](patches/frontend), in folder and filename order. Companion programs with their own installer live in [services](services). Reserve separate directories and installers for future native desktop or server changes.
 
 | Feature | Patch | Effect |
 | --- | --- | --- |

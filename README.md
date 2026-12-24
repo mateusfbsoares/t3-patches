@@ -2,10 +2,6 @@
 
 Unofficial patches for the T3 Code desktop app. This project is independent of T3 Tools, Inc. and has no affiliation or endorsement. It distributes source patches only.
 
-| Desktop app | What changes |
-| --- | --- |
-| [Shift+Alt Menu](patches/desktop/shift-alt-menu) | On Linux, the application menu opens with Shift+Alt instead of a lone Alt tap. Updates stay differential. Installed separately with `./install-desktop.sh`. |
-
 | Desktop frontend | What changes |
 | --- | --- |
 | [Alternate Send Modifiers](patches/frontend/alternate-send-modifiers) | Only show and trigger the alternate send action (Queue/Steer) when the held modifiers match your `composer.sendAlternate` shortcut (e.g. Ctrl+Shift instead of Ctrl alone). |
@@ -54,7 +50,7 @@ Unofficial patches for the T3 Code desktop app. This project is independent of T
 | [Visible Thread Model](patches/frontend/visible-thread-model) | Show each thread's provider icon and model name in sidebar thread cards and in the Sidebar Tabs hover previews (current or last used). |
 | [Working Time Without Idle](patches/frontend/working-time-without-idle) | Working and Waiting times in the sidebar count only time the computer was awake, with sleep and closed-app time shown beside them as idle. |
 
-The Linux patcher builds a custom frontend from the [upstream source](https://github.com/pingdotgg/t3code) at the installed desktop version. It reapplies your selection after desktop updates. The frontend patches leave the bundled app intact. [Patch catalog and maintenance](PATCHES.md) · [MIT license](LICENSE)
+The Linux patcher builds a custom frontend from the [upstream source](https://github.com/pingdotgg/t3code) at the installed desktop version. It reapplies your selection after desktop updates. It leaves the bundled app intact. [Patch catalog and maintenance](PATCHES.md) · [MIT license](LICENSE)
 
 **Review before installing.** A custom frontend has access to your conversations, connected environments and command execution. Read the [scripts](bin), patches and [custom frontend documentation](https://github.com/pingdotgg/t3code/blob/main/docs/user/custom-frontends.md). Git and pnpm download source and dependencies. Package installation can execute code. No prebuilt frontend is supplied.
 
