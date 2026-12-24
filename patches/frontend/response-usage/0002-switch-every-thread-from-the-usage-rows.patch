@@ -1165,8 +1165,8 @@ index 0000000..be68f4f
 +const readProviders = (environmentId: EnvironmentId) =>
 +  appAtomRegistry.get(serverEnvironment.providersValueAtom(environmentId)) ?? NO_PROVIDERS;
 +
-+/** Sets the model's reasoning/thinking option to Low when the model offers one. */
-+function withLowReasoning(
++/** Sets the model's reasoning/thinking option to Medium when the model offers one. */
++function withMediumReasoning(
 +  target: ServerProvider,
 +  model: string,
 +  options: ReadonlyArray<ProviderOptionSelection> | undefined,
@@ -1176,15 +1176,15 @@ index 0000000..be68f4f
 +    (entry) => entry.type === "select" && isReasoningSelect(entry),
 +  );
 +  if (!reasoning) return options;
-+  const low = reasoning.options.find(
-+    (choice) => choice.id.toLowerCase() === "low" || choice.label.toLowerCase() === "low",
++  const medium = reasoning.options.find(
++    (choice) => choice.id.toLowerCase() === "medium" || choice.label.toLowerCase() === "medium",
 +  );
-+  if (!low) return options;
++  if (!medium) return options;
 +  const others = (options ?? []).filter((entry) => entry.id !== reasoning.id);
-+  return [...others, { id: reasoning.id, value: low.id }];
++  return [...others, { id: reasoning.id, value: medium.id }];
 +}
 +
-+/** The preferred model for the provider, else last used or default, with Low reasoning. */
++/** The preferred model for the provider, else last used or default, with Medium reasoning. */
 +function modelFor(
 +  environmentId: EnvironmentId,
 +  providers: ReadonlyArray<ServerProvider>,
@@ -1206,7 +1206,7 @@ index 0000000..be68f4f
 +  const baseOptions =
 +    stickyOptionsByModelByProvider[target.instanceId]?.[model] ??
 +    (last?.model === model ? last.options : undefined);
-+  const options = withLowReasoning(target, model, baseOptions);
++  const options = withMediumReasoning(target, model, baseOptions);
 +  return normalizeSelectionOptions(
 +    createModelSelection(target.instanceId, model, options),
 +    target.driver,
@@ -1326,7 +1326,7 @@ index 0000000..be68f4f
 +      // Other unsent chats are out of sight, so only the open one counts.
 +      if (result === "switched" && draft.threadId === openThreadId) switched += 1;
 +    }
-+    // Update the default model (at Low reasoning) on every connected environment, plus sticky fallback.
++    // Update the default model (at Medium reasoning) on every connected environment, plus sticky fallback.
 +    const openEnvironmentId =
 +      (openThreadId === null
 +        ? undefined

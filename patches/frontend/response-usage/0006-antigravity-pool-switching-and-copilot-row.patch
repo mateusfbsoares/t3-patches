@@ -546,12 +546,12 @@ index d6a912c..7fe08cc 100644
  const readProviders = (environmentId: EnvironmentId) =>
    appAtomRegistry.get(serverEnvironment.providersValueAtom(environmentId)) ?? NO_PROVIDERS;
  
-@@ -62,23 +70,33 @@ function withLowReasoning(
-   return [...others, { id: reasoning.id, value: low.id }];
+@@ -62,23 +70,33 @@ function withMediumReasoning(
+   return [...others, { id: reasoning.id, value: medium.id }];
  }
  
--/** The preferred model for the provider, else last used or default, with Low reasoning. */
-+/** The preferred model for the provider (or Antigravity pool), else last used or default, with Low reasoning. */
+-/** The preferred model for the provider, else last used or default, with Medium reasoning. */
++/** The preferred model for the provider (or Antigravity pool), else last used or default, with Medium reasoning. */
  function modelFor(
    environmentId: EnvironmentId,
    providers: ReadonlyArray<ServerProvider>,
