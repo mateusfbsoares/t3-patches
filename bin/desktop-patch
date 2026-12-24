@@ -1,0 +1,233 @@
+#!/usr/bin/env python3
+"""Patches T3 Code's desktop app (Linux AppImage), for changes a custom frontend cannot make.
+
+Patches the installed AppImage and an update the app has downloaded but not installed yet, so the
+new version starts already patched. Deterministic, no network. Needs unsquashfs and mksquashfs.
+Safe to run any time: a patched file is recognised by its block map and left alone.
+Updates stay differential. --restore puts the official files back.
+The patched app takes effect the next time T3 Code starts; a running one is not touched.
+"""
+import base64
+import fcntl
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import zlib
+
+ROOT = Path(__file__).resolve().parent.parent
+HOME = Path.home()
+STATE = Path(os.environ.get("XDG_DATA_HOME") or HOME / ".local/share") / "t3code-desktop-patch"
+PENDING = Path(os.environ.get("XDG_CACHE_HOME") or HOME / ".cache") / "t3code-updater/pending"
+
+# (name, first bytes of the code, what follows it, sha256 of the code, replacement). The replacement is
+# padded to the same length, so the archive's file offsets stay valid.
+PATCHES = [
+    # The application menu opens on Shift+Alt, like a shortcut, instead of on a lone Alt tap.
+    ("shift-alt-menu",
+     b"function makeAltMenuTap(open) {",
+     b"// src/window/MacKeyHold.ts",
+     "56408de07bf97075f49360353fe64d3e70c292e705708959e60b96f2eb1913e6",
+     b"""function makeAltMenuTap(open) {
+	return {
+		onKey(input) {
+			if (input.type !== "keyDown" || input.isAutoRepeat || input.control || input.meta) return;
+			const alt = /^Alt/.test(input.code) && input.key !== "AltGraph";
+			if (alt && input.shift || /^Shift/.test(input.code) && input.alt) open();
+		},
+		disarm() {},
+		reset() {}
+	};
+}
+"""),
+]
+PATCH_ID = hashlib.sha256(repr(PATCHES).encode()).hexdigest()[:16]
+
+
+def log(message):
+    print(f"[t3code-desktop-patch] {message}", flush=True)
+
+
+def installed_appimage():
+    if os.environ.get("T3_APPIMAGE"):
+        return Path(os.environ["T3_APPIMAGE"])
+    cli = HOME / ".t3/bin/t3"
+    if cli.is_file():
+        match = re.search(r"^app='(.+)'$", cli.read_text(), re.M)
+        if match:
+            return Path(match[1])
+    return None
+
+
+# A patched AppImage is: the patched app, then the untouched official file, then a block map.
+# T3 Code's updater downloads only the blocks it cannot find in the installed file. It finds them
+# through the block map at the end of the file, so pointing that map at the official copy inside
+# keeps updates as small as without the patch.
+def block_map(path):
+    with path.open("rb") as file:
+        file.seek(-4, os.SEEK_END)
+        size = int.from_bytes(file.read(4), "big")
+        if size + 4 > path.stat().st_size:
+            raise LookupError("The AppImage has no block map")
+        file.seek(-4 - size, os.SEEK_END)
+        try:
+            return json.loads(zlib.decompress(file.read(size), -15))
+        except (zlib.error, ValueError):
+            raise LookupError("The AppImage has no block map") from None
+
+
+def state_of(path):
+    try:
+        return block_map(path).get("t3patches")
+    except (LookupError, OSError):
+        return None
+
+
+def patched(path):
+    return (state_of(path) or {}).get("id") == PATCH_ID
+
+
+def copy_range(source, out, offset, length):
+    source.seek(offset)
+    while length:
+        chunk = source.read(min(length, 1 << 20))
+        if not chunk:
+            raise OSError("Unexpected end of file")
+        out.write(chunk)
+        length -= len(chunk)
+
+
+def replace(path, stage, before):
+    stage.chmod(before.st_mode)
+    after = path.stat()
+    if (after.st_ino, after.st_size, after.st_mtime_ns) != (before.st_ino, before.st_size, before.st_mtime_ns):
+        raise InterruptedError(f"{path.name} changed while being patched")
+    os.replace(stage, path)
+
+
+def extract_original(path, target):
+    """The official file: the copy inside a patched one, otherwise the file itself."""
+    info = state_of(path)
+    with path.open("rb") as source, target.open("wb") as out:
+        if info:
+            copy_range(source, out, info["offset"], info["length"])
+        else:
+            shutil.copyfileobj(source, out)
+
+
+def downloaded_update():
+    """The update waiting to be installed, only once it is complete and matches its checksum."""
+    try:
+        info = json.loads((PENDING / "update-info.json").read_text())
+        path = PENDING / Path(info["fileName"]).name
+        if path.suffix != ".AppImage" or state_of(path):
+            return None
+        digest = hashlib.sha512()
+        with path.open("rb") as file:
+            for chunk in iter(lambda: file.read(1 << 20), b""):
+                digest.update(chunk)
+        return path if base64.b64encode(digest.digest()).decode() == info["sha512"] else None
+    except (OSError, ValueError, KeyError):
+        return None
+
+
+def patch(path):
+    before = path.stat()
+    with tempfile.TemporaryDirectory(dir=STATE) as work:
+        work = Path(work)
+        original = work / "original.AppImage"
+        extract_original(path, original)
+        original.chmod(0o755)
+        blocks = block_map(original)
+        # The AppImage says where its filesystem starts; everything before that is the launcher.
+        offset = int(subprocess.check_output([original, "--appimage-offset"]))
+        tree = work / "tree"
+        subprocess.run(["unsquashfs", "-q", "-n", "-o", str(offset), "-d", tree, original],
+                       check=True, stdout=subprocess.DEVNULL)
+        asar = tree / "resources/app.asar"
+        data = asar.read_bytes()
+        for name, first, following, digest, new in PATCHES:
+            start = data.find(first)
+            end = data.find(following, start)
+            old = data[start:end]
+            if start < 0 or end < 0 or hashlib.sha256(old).hexdigest() != digest or len(new) > len(old):
+                raise LookupError(f"{name} no longer matches the app")
+            data = data[:start] + new.ljust(len(old) - 1) + b"\n" + data[end:]
+        asar.write_bytes(data)
+        image = work / "image"
+        subprocess.run(["mksquashfs", tree, image, "-comp", "zstd", "-b", "131072", "-root-owned",
+                        "-noappend", "-no-xattrs", "-quiet", "-no-progress"],
+                       check=True, stdout=subprocess.DEVNULL)
+        # Next to the target, so the final rename is atomic.
+        stage = path.with_name(path.name + ".patching")
+        try:
+            with stage.open("wb") as out:
+                with original.open("rb") as source:
+                    copy_range(source, out, 0, offset)
+                    with image.open("rb") as filesystem:
+                        shutil.copyfileobj(filesystem, out)
+                    start = out.tell()
+                    source.seek(0)
+                    shutil.copyfileobj(source, out)
+                blocks["files"][0]["offset"] += start
+                blocks["t3patches"] = {"id": PATCH_ID, "offset": start, "length": original.stat().st_size}
+                packer = zlib.compressobj(9, zlib.DEFLATED, -15)
+                packed = packer.compress(json.dumps(blocks, separators=(",", ":")).encode()) + packer.flush()
+                out.write(packed + len(packed).to_bytes(4, "big"))
+            stage.chmod(0o755)
+            subprocess.run([stage, "--appimage-offset"], check=True, stdout=subprocess.DEVNULL)
+            replace(path, stage, before)
+        finally:
+            stage.unlink(missing_ok=True)
+    log(f"patched {path}")
+
+
+def restore(path):
+    stage = path.with_name(path.name + ".restoring")
+    try:
+        before = path.stat()
+        extract_original(path, stage)
+        replace(path, stage, before)
+    finally:
+        stage.unlink(missing_ok=True)
+    log(f"restored the official {path}")
+
+
+def pending_updates():
+    return [p for p in PENDING.glob("*.AppImage") if state_of(p)]
+
+
+def main():
+    STATE.mkdir(parents=True, exist_ok=True)
+    with (STATE / "lock").open("w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if sys.argv[1:] == ["--restore"]:
+            app = installed_appimage()
+            for path in [app, *pending_updates()]:
+                if path and path.is_file() and state_of(path):
+                    restore(path)
+            return 0
+        failed = False
+        for path in (installed_appimage(), downloaded_update()):
+            if not path or not path.is_file() or patched(path):
+                continue
+            try:
+                patch(path)
+            except LookupError as error:
+                # The official app changed: leave it as it is and say so once per version.
+                failed = True
+                log(str(error))
+                stat = path.stat()
+                subprocess.run([ROOT / "bin/patch-inbox", STATE, f"desktop-patch:{stat.st_size}", "build-failed",
+                                "T3 Code desktop patch no longer applies",
+                                f"{error}. The app runs unpatched.", ""], check=False)
+        return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

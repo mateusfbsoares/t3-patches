@@ -1,0 +1,9 @@
+[Unit]
+Description=Check the T3 Code desktop patch
+
+[Timer]
+OnStartupSec=1min
+OnUnitActiveSec=1h
+
+[Install]
+WantedBy=timers.target
