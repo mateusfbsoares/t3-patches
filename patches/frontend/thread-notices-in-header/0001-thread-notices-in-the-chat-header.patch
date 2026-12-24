@@ -100,7 +100,7 @@ new file mode 100644
 index 0000000..ee8992d
 --- /dev/null
 +++ b/apps/web/src/components/chat/HeaderThreadNotices.tsx
-@@ -0,0 +1,109 @@
+@@ -0,0 +1,116 @@
 +import { useGT } from "gt-react";
 +import { ChevronDownIcon, XIcon } from "lucide-react";
 +import { useEffect, useState } from "react";
@@ -177,34 +177,42 @@ index 0000000..ee8992d
 +    >
 +      <NoticeRow notice={newest} />
 +      {older.length > 0 ? (
-+        <button
-+          type="button"
-+          className="flex h-6 shrink-0 items-center gap-0.5 rounded-full border border-border/60 pr-1.5 pl-2 text-muted-foreground text-xs transition-colors hover:bg-foreground/6 hover:text-foreground"
-+          aria-expanded={expanded}
-+          onClick={() => setExpanded((value) => !value)}
++        <div
++          className="relative shrink-0"
++          onPointerEnter={() => setExpanded(true)}
++          onPointerLeave={() => setExpanded(false)}
 +        >
-+          {gt`${older.length} more`}
-+          <ChevronDownIcon
-+            className={cn("size-3 transition-transform", expanded && "rotate-180")}
-+          />
-+        </button>
-+      ) : null}
-+      {expanded && older.length > 0 ? (
-+        <div className="absolute top-full right-0 z-50 mt-1 flex w-max max-w-[28rem] flex-col gap-1 rounded-lg border bg-popover p-1.5 shadow-lg">
-+          {older.map((notice) => (
-+            <NoticeRow key={notice.id} notice={notice} onOpened={() => setExpanded(false)} />
-+          ))}
-+          <Button
-+            size="xs"
-+            variant="ghost-muted"
-+            className="self-end"
-+            onClick={() => {
-+              setExpanded(false);
-+              headerThreadNotices.closeAll();
-+            }}
++          <button
++            type="button"
++            className="flex h-6 shrink-0 items-center gap-0.5 rounded-full border border-border/60 pr-1.5 pl-2 text-muted-foreground text-xs transition-colors hover:bg-foreground/6 hover:text-foreground"
++            aria-expanded={expanded}
++            onClick={() => setExpanded((value) => !value)}
 +          >
-+            {gt`Dismiss all`}
-+          </Button>
++            {gt`${older.length} more`}
++            <ChevronDownIcon
++              className={cn("size-3 transition-transform", expanded && "rotate-180")}
++            />
++          </button>
++          {expanded ? (
++            <div className="absolute top-full right-0 z-50 pt-1">
++              <div className="dropdown-glass flex w-max max-w-[28rem] flex-col gap-1 rounded-lg p-1.5 text-popover-foreground shadow-[0_16px_40px_-18px_rgb(0_0_0/55%)] dark:shadow-[0_18px_44px_-18px_rgb(0_0_0/80%)]">
++                {older.map((notice) => (
++                  <NoticeRow key={notice.id} notice={notice} onOpened={() => setExpanded(false)} />
++                ))}
++                <Button
++                  size="xs"
++                  variant="ghost-muted"
++                  className="self-end"
++                  onClick={() => {
++                    setExpanded(false);
++                    headerThreadNotices.closeAll();
++                  }}
++                >
++                  {gt`Dismiss all`}
++                </Button>
++              </div>
++            </div>
++          ) : null}
 +        </div>
 +      ) : null}
 +    </div>
@@ -276,7 +284,7 @@ index 0000000..a380e05
 +  await expect
 +    .element(page.getByRole("button", { name: "Thread completed: GNOME volume and shortcuts" }))
 +    .toBeVisible();
-+  await page.getByRole("button", { name: "1 more" }).click();
++  await page.getByRole("button", { name: "1 more" }).hover();
 +  await expect
 +    .element(page.getByRole("button", { name: "Thread completed: Older thread" }))
 +    .toBeVisible();
