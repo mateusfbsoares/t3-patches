@@ -1,0 +1,62 @@
+diff --git a/apps/web/src/components/CommandPaletteThreadItems.tsx b/apps/web/src/components/CommandPaletteThreadItems.tsx
+index f22abfb686..a67d0ed1f2 100644
+--- a/apps/web/src/components/CommandPaletteThreadItems.tsx
++++ b/apps/web/src/components/CommandPaletteThreadItems.tsx
+@@ -40,6 +40,7 @@ import { formatRelativeTimeLabel } from "@t3tools/client-runtime/relative-time";
+ import type { SidebarThreadSummary } from "../types";
+ import { buildThreadActionItems, ITEM_ICON_CLASS } from "./CommandPalette.logic";
+ import { useEnvironmentLookups, useProjectLookups } from "./CommandPaletteLookups";
++import { useThreadSummaryShells } from "./sidebar/threadSummaryStore";
+ import { ThreadCommandSubtitle } from "./ThreadCommandSubtitle";
+ import {
+   ThreadRowLeadingStatus,
+@@ -154,7 +155,7 @@ function useThreadActionItems(input: {
+   const { activeThread, runThread } = input;
+   const messages = useMessages();
+   const gt = useGT();
+-  const threads = usePaletteThreadShells();
++  const threads = useThreadSummaryShells(usePaletteThreadShells());
+   const { projectEnvironmentLocationById } = useEnvironmentLookups();
+   const providerEntryByEnvironmentAndInstanceId = useAtomValue(
+     providerEntryByEnvironmentAndInstanceIdAtom,
+diff --git a/apps/web/src/components/sidebar/threadSummaryStore.test.ts b/apps/web/src/components/sidebar/threadSummaryStore.test.ts
+index 46c5c0a6a6..4dee1c437a 100644
+--- a/apps/web/src/components/sidebar/threadSummaryStore.test.ts
++++ b/apps/web/src/components/sidebar/threadSummaryStore.test.ts
+@@ -42,5 +42,10 @@ describe("parseThreadSummaries", () => {
+     );
+     expect(renamed.map((shell) => shell.title)).toEqual(["New", "Old"]);
+     expect(renamed[1]).toBe(shells[1]);
++    const again = withSummaryTitles(
++      shells,
++      new Map([["env:a", { title: "New", description: "Two" }]]),
++    );
++    expect(again[0]).toBe(renamed[0]);
+   });
+ });
+diff --git a/apps/web/src/components/sidebar/threadSummaryStore.ts b/apps/web/src/components/sidebar/threadSummaryStore.ts
+index 3942eec6b1..e719de97b1 100644
+--- a/apps/web/src/components/sidebar/threadSummaryStore.ts
++++ b/apps/web/src/components/sidebar/threadSummaryStore.ts
+@@ -130,12 +130,20 @@ export function useThreadSummaryShells<
+   return withSummaryTitles(shells, current);
+ }
+ 
++// Search caches what it derives from a thread by object, so a renamed thread stays the same object.
++const renamedShells = new WeakMap<object, { readonly title: string }>();
++
+ export function withSummaryTitles<
+   T extends { readonly environmentId: EnvironmentId; readonly id: ThreadId; readonly title: string },
+ >(shells: ReadonlyArray<T>, titles: ReadonlyMap<string, ThreadSummary>): ReadonlyArray<T> {
+   return shells.map((shell) => {
+     const title = titles.get(`${shell.environmentId}:${shell.id}`)?.title;
+-    return title ? { ...shell, title } : shell;
++    if (!title) return shell;
++    const known = renamedShells.get(shell) as typeof shell | undefined;
++    if (known?.title === title) return known;
++    const renamed = { ...shell, title };
++    renamedShells.set(shell, renamed);
++    return renamed;
+   });
+ }
+ 
