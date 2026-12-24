@@ -1,7 +1,7 @@
 diff --git a/apps/web/src/components/chat/TimelineAssistantRows.tsx b/apps/web/src/components/chat/TimelineAssistantRows.tsx
 --- a/apps/web/src/components/chat/TimelineAssistantRows.tsx
 +++ b/apps/web/src/components/chat/TimelineAssistantRows.tsx
-@@ -276,37 +276,39 @@
+@@ -276,37 +276,7 @@
    const m = useMessages();
 
    return (
@@ -14,19 +14,9 @@ diff --git a/apps/web/src/components/chat/TimelineAssistantRows.tsx b/apps/web/s
 -        className,
 -      )}
 -    >
-+    <div className={cn("flex items-center gap-2 text-xs tabular-nums", className)}>
-       {projectedItem && projectedItem.item.status !== "completed" ? (
+-      {projectedItem && projectedItem.item.status !== "completed" ? (
 -        <AssistantStatusBadge status={projectedItem.item.status} />
-+        <span
-+          className={cn(
-+            "flex transition-opacity duration-200",
-+            !alwaysVisible &&
-+              "opacity-0 pointer-coarse:opacity-100 group-hover/assistant:opacity-100 group-focus-within/assistant:opacity-100",
-+          )}
-+        >
-+          <AssistantStatusBadge status={projectedItem.item.status} />
-+        </span>
-       ) : null}
+-      ) : null}
 -      <AssistantCopyButton
 -        message={message}
 -        showCopyButton={showCopyButton}
@@ -44,13 +34,33 @@ diff --git a/apps/web/src/components/chat/TimelineAssistantRows.tsx b/apps/web/s
 -          text={message.text}
 -          environmentId={ctx.activeThreadEnvironmentId}
 -          windowsDrivePaths={ctx.windowsDrivePaths}
+-        />
+-      )}
++    <div className={cn("flex items-center gap-2 text-xs tabular-nums", className)}>
+       {!message.streaming && (
+         <SharedTooltipTrigger
+           render={<p className="text-muted-foreground text-xs tabular-nums" />}
+@@ -315,6 +285,38 @@
+           {formatDayAwareTimestamp(message.updatedAt, ctx.timestampFormat, undefined, undefined, m)}
+         </SharedTooltipTrigger>
+       )}
++      {projectedItem && projectedItem.item.status !== "completed" ? (
++        <span
++          className={cn(
++            "flex transition-opacity duration-200",
++            !alwaysVisible &&
++              "opacity-0 pointer-coarse:opacity-100 group-hover/assistant:opacity-100 group-focus-within/assistant:opacity-100",
++          )}
++        >
++          <AssistantStatusBadge status={projectedItem.item.status} />
++        </span>
++      ) : null}
 +      <div className="flex items-center gap-2 opacity-0 empty:hidden transition-opacity duration-200 pointer-coarse:opacity-100 focus-within:opacity-100 group-hover/assistant:opacity-100">
 +        <AssistantCopyButton
 +          message={message}
 +          showCopyButton={showCopyButton}
 +          streaming={copyStreaming}
-         />
--      )}
++        />
 +        {projectedItem?.item.type === "assistant_message" ? (
 +          <AssistantForkButton projectedItem={projectedItem} />
 +        ) : null}
@@ -66,13 +76,13 @@ diff --git a/apps/web/src/components/chat/TimelineAssistantRows.tsx b/apps/web/s
 +          />
 +        )}
 +      </div>
-       {!message.streaming && (
-         <SharedTooltipTrigger
-           render={<p className="text-muted-foreground text-xs tabular-nums" />}
+     </div>
+   );
+ }
 diff --git a/apps/web/src/components/chat/TimelineUserMessageRow.tsx b/apps/web/src/components/chat/TimelineUserMessageRow.tsx
 --- a/apps/web/src/components/chat/TimelineUserMessageRow.tsx
 +++ b/apps/web/src/components/chat/TimelineUserMessageRow.tsx
-@@ -536,13 +536,16 @@
+@@ -536,23 +536,21 @@
        </div>
        {note ? <div className="flex max-w-full justify-end pe-1">{note}</div> : null}
        {expanded ? (
@@ -91,30 +101,74 @@ diff --git a/apps/web/src/components/chat/TimelineUserMessageRow.tsx b/apps/web/
                >
                  <T>Open automation</T>
                </Link>
-@@ -552,7 +555,7 @@
-               timestampFormat={ctx.timestampFormat}
-               alwaysVisible
-             />
+             ) : null}
+-            <TimelineRowTimestamp
+-              createdAt={row.message.createdAt}
+-              timestampFormat={ctx.timestampFormat}
+-              alwaysVisible
+-            />
 -            <div className="flex items-center gap-0.5">
 +            <div className={cn("flex items-center gap-0.5", ACTIONS_REVEAL_CLASS_NAME)}>
                {typeof revertTurnCount === "number" && (
                  <RevertUserMessageButton turnCount={revertTurnCount} messageId={row.message.id} />
                )}
-@@ -1103,7 +1106,13 @@
-           m,
-         )}
-       </SharedTooltipTrigger>
--      <div className={cn("flex items-center gap-0.5", floatActions && "flex-wrap justify-end")}>
+@@ -566,6 +564,11 @@
+                 />
+               )}
+             </div>
++            <TimelineRowTimestamp
++              createdAt={row.message.createdAt}
++              timestampFormat={ctx.timestampFormat}
++              alwaysVisible
++            />
+           </div>
+         </div>
+       ) : null}
+@@ -1091,19 +1094,13 @@
+         floatActions ? "flex-wrap" : "shrink-0",
+       )}
+     >
+-      <SharedTooltipTrigger
+-        render={<p className="text-muted-foreground text-xs tabular-nums" />}
+-        label={formatChatTimestampTooltip(row.message.createdAt, ctx.timestampFormat, m)}
 +      <div
 +        className={cn(
 +          "flex items-center gap-0.5",
 +          floatActions && "flex-wrap justify-end",
 +          ACTIONS_REVEAL_CLASS_NAME,
 +        )}
-+      >
+       >
+-        {formatDayAwareTimestamp(
+-          row.message.createdAt,
+-          ctx.timestampFormat,
+-          undefined,
+-          undefined,
+-          m,
+-        )}
+-      </SharedTooltipTrigger>
+-      <div className={cn("flex items-center gap-0.5", floatActions && "flex-wrap justify-end")}>
          {typeof revertTurnCount === "number" && (
            <RevertUserMessageButton turnCount={revertTurnCount} messageId={row.message.id} />
          )}
+@@ -1129,6 +1126,18 @@
+           />
+         )}
+       </div>
++      <SharedTooltipTrigger
++        render={<p className="text-muted-foreground text-xs tabular-nums" />}
++        label={formatChatTimestampTooltip(row.message.createdAt, ctx.timestampFormat, m)}
++      >
++        {formatDayAwareTimestamp(
++          row.message.createdAt,
++          ctx.timestampFormat,
++          undefined,
++          undefined,
++          m,
++        )}
++      </SharedTooltipTrigger>
+     </div>
+   );
+   const footerActions =
 @@ -1138,7 +1147,6 @@
            "flex justify-end",
            note ? "max-w-full shrink-0" : "w-full max-w-[80%] pe-1",
