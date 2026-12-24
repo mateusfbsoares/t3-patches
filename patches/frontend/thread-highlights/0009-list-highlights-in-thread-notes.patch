@@ -1,0 +1,236 @@
+diff --git a/apps/web/src/components/chat/MessagesTimeline.tsx b/apps/web/src/components/chat/MessagesTimeline.tsx
+index 86bf51f16d..3f46aa0375 100644
+--- a/apps/web/src/components/chat/MessagesTimeline.tsx
++++ b/apps/web/src/components/chat/MessagesTimeline.tsx
+@@ -1110,6 +1110,16 @@ const ConversationTimeline = memo(function ConversationTimeline({
+       viewOffset: TIMELINE_MINIMAP_TARGET_OFFSET,
+     });
+   };
++  const revealHighlightedMessage = (messageId: string) => {
++    const index = rows.findIndex((row) => row.kind === "message" && row.message.id === messageId);
++    if (index === -1) return;
++    navigateTimeline();
++    void listRef.current?.scrollToIndex({
++      index,
++      animated: !window.matchMedia("(prefers-reduced-motion: reduce)").matches,
++      viewOffset: TIMELINE_MINIMAP_TARGET_OFFSET,
++    });
++  };
+   // Where the last step is heading, so a second click before it lands counts from there.
+   const steppedToRef = useRef<{ readonly rowId: string; readonly latestId: string } | null>(null);
+   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to the reader's own scrolling, which ends a run of steps
+@@ -2034,6 +2044,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
+             <ThreadHighlightsLayer
+               viewport={timelineViewportElement}
+               threadRef={citationThreadRef ?? null}
++              onRevealMessage={revealHighlightedMessage}
+             />
+             <LegendList<MessagesTimelineRow>
+               ref={setTimelineList}
+diff --git a/apps/web/src/components/chat/ThreadHighlightsLayer.browser.test.tsx b/apps/web/src/components/chat/ThreadHighlightsLayer.browser.test.tsx
+index 2d95cc9531..001c5d1288 100644
+--- a/apps/web/src/components/chat/ThreadHighlightsLayer.browser.test.tsx
++++ b/apps/web/src/components/chat/ThreadHighlightsLayer.browser.test.tsx
+@@ -96,10 +96,13 @@ describe("ThreadHighlightsLayer", () => {
+       .poll(() => document.querySelector(`[data-thread-highlight-badge="${hl.id}"]`))
+       .not.toBeNull();
+ 
+-    // With no notes yet, the tab opens straight into the editor.
++    // The highlight is already listed, so a new note starts from the list's button.
+     const noteTab = document.querySelector<HTMLButtonElement>("[data-thread-note-tab]");
+     expect(noteTab).not.toBeNull();
+     noteTab?.click();
++    const addNote = () => document.querySelector<HTMLButtonElement>("[data-thread-note-add]");
++    await expect.poll(addNote).not.toBeNull();
++    addNote()?.click();
+ 
+     await expect
+       .poll(() => document.querySelector("[data-thread-note-editor='new']"))
+@@ -276,4 +279,32 @@ describe("ThreadHighlightsLayer", () => {
+ 
+     await screen.unmount();
+   });
++
++  it("lists highlights with and without comments beside the thread notes", async () => {
++    const anchor = {
++      messageId: "msg-1",
++      text: "pastel yellow",
++      start: 41,
++      end: 54,
++      prefix: "highlight in ",
++      suffix: ".",
++    };
++    const plain = addThreadHighlight("env:thread", anchor, "");
++    const commented = addThreadHighlight("env:thread", anchor, "Why yellow");
++    addThreadNote("env:thread", "Come back to this");
++    const screen = await render(<Harness wide />);
++    const tab = () => document.querySelector<HTMLButtonElement>("[data-thread-note-tab]");
++    await expect.poll(() => tab()?.textContent).toBe("3");
++    tab()!.click();
++
++    const entry = (id: string) => document.querySelector(`[data-thread-note-highlight="${id}"]`);
++    await expect.poll(() => entry(plain.id)?.textContent).toBe("pastel yellow");
++    expect(entry(commented.id)?.textContent).toBe("pastel yellowWhy yellow");
++    expect(document.querySelectorAll("[data-thread-note-card]")).toHaveLength(1);
++
++    entry(plain.id)!.querySelector<HTMLButtonElement>("[aria-label='Remove highlight']")!.click();
++    await expect.poll(() => entry(plain.id)).toBeNull();
++    await expect.poll(() => tab()?.textContent).toBe("2");
++    await screen.unmount();
++  });
+ });
+diff --git a/apps/web/src/components/chat/ThreadHighlightsLayer.tsx b/apps/web/src/components/chat/ThreadHighlightsLayer.tsx
+index d1d98f1d24..6a28bf0feb 100644
+--- a/apps/web/src/components/chat/ThreadHighlightsLayer.tsx
++++ b/apps/web/src/components/chat/ThreadHighlightsLayer.tsx
+@@ -1,4 +1,5 @@
+ import {
++  HighlighterIcon,
+   MessageSquareTextIcon,
+   StickyNoteIcon,
+   Trash2Icon,
+@@ -31,13 +32,14 @@ import {
+   resolveHighlightRange,
+   subscribeThreadAnnotations,
+   type ThreadHighlightAnnotation,
+-  type ThreadNoteAnnotation,
+   updateThreadAnnotationComment,
+ } from "~/lib/threadHighlights";
+ 
+ interface ThreadHighlightsLayerProps {
+   viewport: HTMLElement | null;
+   threadRef: { environmentId: string; threadId: string } | null;
++  /** Brings a message the virtualized timeline has not rendered into view. */
++  onRevealMessage?: (messageId: string) => void;
+ }
+ 
+ interface HighlightGeometry {
+@@ -105,6 +107,21 @@ function findClosestBlockRangeInMessage(
+   return range;
+ }
+ 
++/** Scrolls only the chat's own scroller, centring the passage. */
++function centerRange(viewport: HTMLElement, range: Range) {
++  const win = viewport.ownerDocument.defaultView;
++  let scroller = range.startContainer.parentElement;
++  while (scroller && scroller !== viewport) {
++    const scrolls = /auto|scroll/.test(win?.getComputedStyle(scroller).overflowY ?? "");
++    if (scrolls && scroller.scrollHeight > scroller.clientHeight) break;
++    scroller = scroller.parentElement;
++  }
++  if (!scroller) return;
++  const box = scroller.getBoundingClientRect();
++  const rect = range.getBoundingClientRect();
++  scroller.scrollBy({ top: rect.top + rect.height / 2 - (box.top + box.height / 2) });
++}
++
+ /** A thread note field, styled like the native citation comment box. */
+ function NoteEditor(props: {
+   id: string;
+@@ -151,7 +168,11 @@ function NoteEditor(props: {
+   );
+ }
+ 
+-export function ThreadHighlightsLayer({ viewport, threadRef }: ThreadHighlightsLayerProps) {
++export function ThreadHighlightsLayer({
++  viewport,
++  threadRef,
++  onRevealMessage,
++}: ThreadHighlightsLayerProps) {
+   const threadKey = threadRef ? `${threadRef.environmentId}:${threadRef.threadId}` : null;
+ 
+   const annotations = useSyncExternalStore(
+@@ -165,10 +186,6 @@ export function ThreadHighlightsLayer({ viewport, threadRef }: ThreadHighlightsL
+       annotations.filter((item): item is ThreadHighlightAnnotation => item.kind === "highlight"),
+     [annotations],
+   );
+-  const notes = useMemo(
+-    () => annotations.filter((item): item is ThreadNoteAnnotation => item.kind === "note"),
+-    [annotations],
+-  );
+ 
+   const [geometries, setGeometries] = useState<HighlightGeometry[]>([]);
+   const [marginLeft, setMarginLeft] = useState<number | null>(null);
+@@ -188,7 +205,6 @@ export function ThreadHighlightsLayer({ viewport, threadRef }: ThreadHighlightsL
+   useEffect(() => setNotesOpen(false), [threadKey]);
+   const [draftNote, setDraftNote] = useState("");
+ 
+-
+   const geometriesRef = useRef<HighlightGeometry[]>([]);
+   geometriesRef.current = geometries;
+ 
+@@ -287,7 +303,7 @@ export function ThreadHighlightsLayer({ viewport, threadRef }: ThreadHighlightsL
+       doc.removeEventListener("transitionend", schedule, true);
+       doc.removeEventListener("animationend", schedule, true);
+     };
+-  }, [viewport, threadKey, notes.length]);
++  }, [viewport, threadKey, annotations.length]);
+ 
+   const recomputeLayout = useCallback(() => {
+     if (!viewport) {
+@@ -673,6 +689,13 @@ export function ThreadHighlightsLayer({ viewport, threadRef }: ThreadHighlightsL
+     }
+   };
+ 
++  const showHighlight = (highlight: ThreadHighlightAnnotation) => {
++    if (!viewport) return;
++    const range = resolveHighlightRange(viewport, highlight);
++    if (range) centerRange(viewport, range);
++    else onRevealMessage?.(highlight.messageId);
++  };
++
+   const saveNote = () => {
+     if (!threadKey) return;
+     const trimmed = draftNote.trim();
+@@ -923,19 +946,47 @@ export function ThreadHighlightsLayer({ viewport, threadRef }: ThreadHighlightsL
+           )}
+           onClick={() => {
+             setNotesOpen(true);
+-            if (notes.length > 0) return;
++            if (annotations.length > 0) return;
+             setAddingNote(true);
+             setEditingNoteId(null);
+             setDraftNote("");
+           }}
+         >
+           <MessageSquareTextIcon className="size-4" />
+-          {notes.length > 0 ? <span>{notes.length}</span> : null}
++          {annotations.length > 0 ? <span>{annotations.length}</span> : null}
+         </button>
+         {showNotes ? (
+           <div className="flex min-h-0 flex-col items-end gap-1.5 overflow-y-auto">
+-            {notes.map((note) =>
+-              editingNoteId === note.id ? (
++            {annotations.map((note) =>
++              note.kind === "highlight" ? (
++                <div
++                  key={note.id}
++                  data-thread-note-highlight={note.id}
++                  className="flex w-60 shrink-0 items-start gap-1.5 rounded-xl border border-border bg-popover text-popover-foreground shadow-lg p-2.5 text-xs"
++                >
++                  <HighlighterIcon className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
++                  <button
++                    type="button"
++                    className="min-w-0 flex-1 text-left leading-snug break-words hover:opacity-85"
++                    onClick={() => showHighlight(note)}
++                  >
++                    <span className="line-clamp-3 border-l-2 border-[var(--thread-highlight-line)] pl-1.5 text-muted-foreground">
++                      {note.text}
++                    </span>
++                    {note.comment ? (
++                      <span className="mt-1 block whitespace-pre-wrap">{note.comment}</span>
++                    ) : null}
++                  </button>
++                  <button
++                    type="button"
++                    aria-label="Remove highlight"
++                    className="shrink-0 rounded p-0.5 text-muted-foreground/70 hover:bg-accent hover:text-foreground"
++                    onClick={() => deleteHighlight(note.id)}
++                  >
++                    <XIcon className="size-3" />
++                  </button>
++                </div>
++              ) : editingNoteId === note.id ? (
+                 <NoteEditor
+                   key={note.id}
+                   id={note.id}
