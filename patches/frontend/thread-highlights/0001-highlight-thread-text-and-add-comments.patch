@@ -92,10 +92,10 @@ index 88b2385c6d..86bf51f16d 100644
                data={rows}
 diff --git a/apps/web/src/components/chat/ThreadHighlightsLayer.browser.test.tsx b/apps/web/src/components/chat/ThreadHighlightsLayer.browser.test.tsx
 new file mode 100644
-index 0000000000..ea6909bb90
+index 0000000000..1c03ee6168
 --- /dev/null
 +++ b/apps/web/src/components/chat/ThreadHighlightsLayer.browser.test.tsx
-@@ -0,0 +1,171 @@
+@@ -0,0 +1,200 @@
 +import { useState } from "react";
 +import { beforeEach, describe, expect, it } from "vite-plus/test";
 +
@@ -135,6 +135,15 @@ index 0000000000..ea6909bb90
 +      />
 +    </div>
 +  );
++}
++
++function tapShiftAlt() {
++  const press = (type: string, init: KeyboardEventInit) =>
++    window.dispatchEvent(new KeyboardEvent(type, { ...init, bubbles: true }));
++  press("keydown", { key: "Shift", code: "ShiftLeft", shiftKey: true });
++  press("keydown", { key: "Meta", code: "AltLeft", shiftKey: true, altKey: true });
++  press("keyup", { key: "Meta", code: "AltLeft", shiftKey: true });
++  press("keyup", { key: "Shift", code: "ShiftLeft" });
 +}
 +
 +describe("ThreadHighlightsLayer", () => {
@@ -200,7 +209,7 @@ index 0000000000..ea6909bb90
 +    await screen.unmount();
 +  });
 +
-+  it("highlights the block under the pointer on Alt tap and keeps it as a plain highlight when OK is pressed empty", async () => {
++  it("highlights the block under the pointer on Shift+Alt tap and keeps it as a plain highlight when OK is pressed empty", async () => {
 +    const screen = await render(<Harness wide />);
 +
 +    const para = document.querySelector<HTMLElement>("[data-message-id='msg-1'] p")!;
@@ -212,8 +221,7 @@ index 0000000000..ea6909bb90
 +        bubbles: true,
 +      }),
 +    );
-+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Alt", bubbles: true }));
-+    window.dispatchEvent(new KeyboardEvent("keyup", { key: "Alt", bubbles: true }));
++    tapShiftAlt();
 +
 +    await expect
 +      .poll(() => document.querySelector("[data-thread-highlight-editor]"))
@@ -233,6 +241,28 @@ index 0000000000..ea6909bb90
 +    await screen.unmount();
 +  });
 +
++  it("leaves Alt alone to the desktop menu", async () => {
++    const screen = await render(<Harness wide />);
++
++    const para = document.querySelector<HTMLElement>("[data-message-id='msg-1'] p")!;
++    const rect = para.getBoundingClientRect();
++    window.dispatchEvent(
++      new PointerEvent("pointermove", {
++        clientX: rect.left + 20,
++        clientY: rect.top + rect.height / 2,
++        bubbles: true,
++      }),
++    );
++    for (const type of ["keydown", "keyup"]) {
++      window.dispatchEvent(new KeyboardEvent(type, { key: "Alt", code: "AltLeft", bubbles: true }));
++    }
++
++    expect(document.querySelector("[data-thread-highlight-editor]")).toBeNull();
++    expect(window.getSelection()?.toString()).toBe("");
++
++    await screen.unmount();
++  });
++
 +  it("cancels and removes a newly created highlight when Escape is pressed", async () => {
 +    const screen = await render(<Harness wide />);
 +
@@ -245,8 +275,7 @@ index 0000000000..ea6909bb90
 +        bubbles: true,
 +      }),
 +    );
-+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Alt", bubbles: true }));
-+    window.dispatchEvent(new KeyboardEvent("keyup", { key: "Alt", bubbles: true }));
++    tapShiftAlt();
 +
 +    await expect
 +      .poll(() => document.querySelector("[data-thread-highlight-editor] textarea"))
@@ -269,10 +298,10 @@ index 0000000000..ea6909bb90
 +});
 diff --git a/apps/web/src/components/chat/ThreadHighlightsLayer.tsx b/apps/web/src/components/chat/ThreadHighlightsLayer.tsx
 new file mode 100644
-index 0000000000..b3335b53ee
+index 0000000000..f6570f2429
 --- /dev/null
 +++ b/apps/web/src/components/chat/ThreadHighlightsLayer.tsx
-@@ -0,0 +1,1048 @@
+@@ -0,0 +1,1054 @@
 +import {
 +  HighlighterIcon,
 +  MessageSquarePlusIcon,
@@ -333,8 +362,8 @@ index 0000000000..b3335b53ee
 +const MARGIN_CARD_WIDTH = 216;
 +const MARGIN_CARD_GAP = 10;
 +const ESTIMATED_CARD_HEIGHT = 76;
-+const ALT_TAP_MAX_MS = 450;
-+const ALT_TAP_MAX_MOVE_PX = 8;
++const HIGHLIGHT_TAP_MAX_MS = 450;
++const HIGHLIGHT_TAP_MAX_MOVE_PX = 8;
 +
 +interface CaretPoint {
 +  node: Node;
@@ -651,10 +680,11 @@ index 0000000000..b3335b53ee
 +    };
 +  }, [viewport, threadKey, highlightCurrentSelection]);
 +
-+  // Alt hover-select & Alt tap-select (like Shift select/cite, but for Highlight & Comment):
-+  // - Hold Alt + move mouse over text in a message -> selects from anchor to pointer; release Alt -> highlight & open comment box.
-+  // - Tap Alt over a message block -> selects that block, highlights it, and opens the comment box.
++  // Shift+Alt hover-select & tap-select (like Shift select/cite, but for Highlight & Comment):
++  // - Hold Shift+Alt + move mouse over text in a message -> selects from anchor to pointer; release -> highlight & open comment box.
++  // - Tap Shift+Alt over a message block -> selects that block, highlights it, and opens the comment box.
 +  // - Pressing OK with an empty comment leaves it as a plain pastel-yellow highlight.
++  // Alt alone is left to the desktop app, which opens its menu.
 +  useEffect(() => {
 +    if (!viewport || !threadKey) return;
 +    const doc = viewport.ownerDocument;
@@ -662,52 +692,52 @@ index 0000000000..b3335b53ee
 +    if (!win) return;
 +
 +    let pointer = { x: 0, y: 0, valid: false };
-+    let altDownAt = 0;
-+    let altStartPoint = { x: 0, y: 0 };
-+    let altAnchor: CaretPoint | null = null;
-+    let altMessage: HTMLElement | null = null;
-+    let altActive = false;
-+    let altDragged = false;
-+    let altChorded = false;
++    let gestureDownAt = 0;
++    let gestureStartPoint = { x: 0, y: 0 };
++    let gestureAnchor: CaretPoint | null = null;
++    let gestureMessage: HTMLElement | null = null;
++    let gestureActive = false;
++    let gestureDragged = false;
++    let gestureChorded = false;
 +
-+    const resetAlt = () => {
-+      altActive = false;
-+      altDragged = false;
-+      altChorded = false;
-+      altAnchor = null;
-+      altMessage = null;
-+      altDownAt = 0;
++    const resetGesture = () => {
++      gestureActive = false;
++      gestureDragged = false;
++      gestureChorded = false;
++      gestureAnchor = null;
++      gestureMessage = null;
++      gestureDownAt = 0;
 +    };
 +
 +    const onPointerMove = (event: PointerEvent) => {
 +      pointer = { x: event.clientX, y: event.clientY, valid: true };
-+      if (!altActive || altChorded) return;
++      if (!gestureActive || gestureChorded) return;
 +
-+      const dist = Math.hypot(event.clientX - altStartPoint.x, event.clientY - altStartPoint.y);
-+      if (dist >= ALT_TAP_MAX_MOVE_PX) {
-+        altDragged = true;
++      const dist = Math.hypot(event.clientX - gestureStartPoint.x, event.clientY - gestureStartPoint.y);
++      if (dist >= HIGHLIGHT_TAP_MAX_MOVE_PX) {
++        gestureDragged = true;
 +      }
 +
-+      if (!altDragged) return;
++      if (!gestureDragged) return;
 +
 +      const currentPoint = caretPointFromCoordinates(doc, event.clientX, event.clientY);
 +      if (!currentPoint) return;
 +      const currentMsg = findMessageContainer(currentPoint.node, viewport);
 +      if (!currentMsg) return;
 +
-+      if (!altAnchor || !altMessage) {
-+        altAnchor = currentPoint;
-+        altMessage = currentMsg;
++      if (!gestureAnchor || !gestureMessage) {
++        gestureAnchor = currentPoint;
++        gestureMessage = currentMsg;
 +        return;
 +      }
-+      if (currentMsg !== altMessage) return;
++      if (currentMsg !== gestureMessage) return;
 +
 +      const selection = win.getSelection();
 +      if (!selection) return;
 +      try {
 +        selection.setBaseAndExtent(
-+          altAnchor.node,
-+          altAnchor.offset,
++          gestureAnchor.node,
++          gestureAnchor.offset,
 +          currentPoint.node,
 +          currentPoint.offset,
 +        );
@@ -716,38 +746,43 @@ index 0000000000..b3335b53ee
 +      }
 +    };
 +
++    // With Shift held, Linux may name the Alt key "Meta", so go by the physical key.
++    const isAlt = (event: KeyboardEvent) =>
++      event.code.startsWith("Alt") && event.key !== "AltGraph";
++
 +    const onKeyDown = (event: KeyboardEvent) => {
-+      if (event.key === "Alt") {
-+        if (event.repeat || event.ctrlKey || event.metaKey || event.shiftKey) return;
++      if (isAlt(event) || event.key === "Shift") {
++        const bothHeld = isAlt(event) ? event.shiftKey : event.altKey;
++        if (!bothHeld || gestureActive || event.repeat || event.ctrlKey || event.metaKey) return;
 +        if (!pointer.valid) return;
 +        const underPointer = doc.elementFromPoint(pointer.x, pointer.y);
 +        if (!underPointer || !viewport.contains(underPointer)) return;
 +        const msg = findMessageContainer(underPointer, viewport);
 +        if (!msg) return;
 +
-+        altActive = true;
-+        altDragged = false;
-+        altChorded = false;
-+        altDownAt = Date.now();
-+        altStartPoint = { x: pointer.x, y: pointer.y };
-+        altAnchor = caretPointFromCoordinates(doc, pointer.x, pointer.y);
-+        altMessage = msg;
++        gestureActive = true;
++        gestureDragged = false;
++        gestureChorded = false;
++        gestureDownAt = Date.now();
++        gestureStartPoint = { x: pointer.x, y: pointer.y };
++        gestureAnchor = caretPointFromCoordinates(doc, pointer.x, pointer.y);
++        gestureMessage = msg;
 +        return;
 +      }
 +
-+      if (altActive) {
-+        // Any other key pressed while Alt is held makes it a chord, not an Alt highlight gesture.
-+        altChorded = true;
++      if (gestureActive) {
++        // Any other key pressed while Shift+Alt is held makes it a chord, not a highlight gesture.
++        gestureChorded = true;
 +      }
 +    };
 +
 +    const onKeyUp = (event: KeyboardEvent) => {
-+      if (event.key !== "Alt" || !altActive) return;
-+      const wasDragged = altDragged;
-+      const wasChorded = altChorded;
-+      const elapsed = Date.now() - altDownAt;
++      if (!(isAlt(event) || event.key === "Shift") || !gestureActive) return;
++      const wasDragged = gestureDragged;
++      const wasChorded = gestureChorded;
++      const elapsed = Date.now() - gestureDownAt;
 +      const tapPoint = { ...pointer };
-+      resetAlt();
++      resetGesture();
 +
 +      if (wasChorded) return;
 +
@@ -758,7 +793,7 @@ index 0000000000..b3335b53ee
 +        return;
 +      }
 +
-+      if (elapsed <= ALT_TAP_MAX_MS && tapPoint.valid) {
++      if (elapsed <= HIGHLIGHT_TAP_MAX_MS && tapPoint.valid) {
 +        const range = findClosestBlockRangeInMessage(doc, viewport, tapPoint.x, tapPoint.y);
 +        if (!range) return;
 +        const selection = win.getSelection();
@@ -771,7 +806,7 @@ index 0000000000..b3335b53ee
 +      }
 +    };
 +
-+    const onBlur = () => resetAlt();
++    const onBlur = () => resetGesture();
 +
 +    win.addEventListener("pointermove", onPointerMove, { passive: true });
 +    win.addEventListener("keydown", onKeyDown, true);
