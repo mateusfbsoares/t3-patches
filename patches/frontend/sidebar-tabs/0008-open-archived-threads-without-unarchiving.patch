@@ -96,11 +96,10 @@ index cc86de33da..0e4fa02b94 100644
          : [],
      );
    const sent = { text: "keep going", instanceId: CODEX_PROVIDER.instanceId };
-@@ -1843,3 +1858,19 @@ it("a tool call's start and finish reach the timeline without rendering the chat
-   await expect.element(page.getByText("Ran ls")).toBeVisible();
-   expect(renders, "ChatView rendered for a tool status change").not.toHaveBeenCalled();
+@@ -1786,6 +1786,22 @@ it("keeps pasted long text as an attachment when the editor loses focus", async
+   expect(editor.element().textContent).not.toContain("retrying build job");
  });
-+
+ 
 +it("an archived thread opens read-only and only its button unarchives it", async () => {
 +  const archived = { ...threadWithHistory("thread-archived", 1), archived: true as const };
 +  using _environment = installFakeEnvironment([archived], { acceptCommands: true });
@@ -116,6 +115,10 @@ index cc86de33da..0e4fa02b94 100644
 +  await page.getByRole("button", { name: "Unarchive", exact: true }).click();
 +  await vi.waitFor(() => expect(unarchives()).toHaveLength(1));
 +});
++
+ // ChatView calls this once per render, so its calls count the screen's renders.
+ vi.mock(import("~/components/ChatView.logic"), async (original) => {
+   const logic = await original();
 diff --git a/apps/web/src/components/ChatView.tsx b/apps/web/src/components/ChatView.tsx
 index 1432f8810d..41ab6a1841 100644
 --- a/apps/web/src/components/ChatView.tsx

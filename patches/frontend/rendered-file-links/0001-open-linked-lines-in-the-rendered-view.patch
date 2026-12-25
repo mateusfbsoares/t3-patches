@@ -729,22 +729,22 @@ index b3011b5c2a..d3e4f543c3 100644
    revealRequestId: number;
    onSettleReveal?: ((relativePath: string, revealRequestId: number) => void) | undefined;
    onOpenFile: (relativePath: string, tabMode?: FileTabMode) => void;
-@@ -360,6 +364,7 @@ export function WorkspaceBrowserPreview(props: {
+@@ -355,6 +355,7 @@ export function WorkspaceBrowserPreview(props: {
+   readonly draft: boolean;
+   readonly absolutePath: string;
+   readonly workspaceRoot: string;
++  readonly pdfReveal?: PdfPageReveal | undefined;
    readonly title: string;
    readonly workspaceMutationId: string | null;
    readonly refreshRevision?: number;
-+  readonly pdfReveal?: PdfPageReveal | undefined;
- }) {
-   const messages = useMessages();
-   const isLocalFile = useAtomValue(clientHostEnvironmentAtom(props.environmentId));
-@@ -476,6 +481,7 @@ export function WorkspaceBrowserPreview(props: {
+@@ -470,6 +471,7 @@ export function WorkspaceBrowserPreview(props: {
+       documentId={documentId}
+       reconnects={reconnects}
+       title={props.title}
++      pdfReveal={props.pdfReveal}
        pdf={pdf}
        isLocalFile={isLocalFile}
        threadRef={props.threadRef}
-+      pdfReveal={props.pdfReveal}
-       pdfActions={
-         <WorkspacePdfSaveAction
-           environmentId={props.environmentId}
 @@ -1526,6 +1532,8 @@ function RenderedMarkdownSurface({
    workspaceMutationId,
    readOnly,
@@ -862,10 +862,10 @@ index b3011b5c2a..d3e4f543c3 100644
                }}
              >
                {rendered ? (
-@@ -2359,6 +2415,20 @@ function FilePreviewPanelContent({
-               title={relativePath}
-               workspaceMutationId={workspaceMutationId}
-               refreshRevision={fileRefreshRevision}
+@@ -2353,6 +2409,20 @@ function FilePreviewPanelContent({
+               environmentId={environmentId}
+               threadRef={threadRef}
+               draft={draft}
 +              pdfReveal={
 +                isPdf && (quotedPage ?? revealLine) !== null
 +                  ? {
@@ -880,9 +880,9 @@ index b3011b5c2a..d3e4f543c3 100644
 +                    }
 +                  : undefined
 +              }
-             />
-           ) : relativePath && absolutePath && showsLargeText ? (
-             <WorkspaceLargeTextPreview
+               absolutePath={absolutePath}
+               workspaceRoot={cwd}
+               title={relativePath}
 @@ -2454,6 +2524,17 @@ function FilePreviewPanelContent({
                    file.data.truncated || file.data.readOnly === true || isHostFile || !canWriteFiles
                  }
