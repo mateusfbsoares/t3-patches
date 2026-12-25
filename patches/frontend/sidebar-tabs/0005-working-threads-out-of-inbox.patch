@@ -73,9 +73,10 @@ diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sideb
 index b439ee1..23abc98 100644
 --- a/apps/web/src/components/Sidebar.tsx
 +++ b/apps/web/src/components/Sidebar.tsx
-@@ -57,6 +57,7 @@ import {
+@@ -57,7 +57,8 @@ import {
    adjacentGroupMembers,
    pinnedThreadsByGroup,
+   threadGroupDestinations,
    threadGroupPinTargets,
 +  threadGroups,
  } from "@t3tools/client-runtime/state/thread-groups";

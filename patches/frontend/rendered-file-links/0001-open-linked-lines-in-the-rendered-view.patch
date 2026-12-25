@@ -442,28 +442,25 @@ diff --git a/apps/web/src/components/files/FilePreviewDialog.tsx b/apps/web/src/
 index edd32362a7..4173f37e4a 100644
 --- a/apps/web/src/components/files/FilePreviewDialog.tsx
 +++ b/apps/web/src/components/files/FilePreviewDialog.tsx
-@@ -16,7 +16,11 @@ import { lazyPanel } from "../../lib/lazyPanel";
- import { isElementOfAnyWindow, useOwnerWindow } from "../../lib/ownerWindow";
+@@ -17,8 +17,9 @@ import { isElementOfAnyWindow, useOwnerWindow } from "../../lib/ownerWindow";
  import { FILE_PREVIEW_DIALOG_ID } from "../../lib/previewFocus";
  import { isMacPlatform } from "../../lib/utils";
--import { rightPanelHostRef, useRightPanelStore } from "../../rightPanelStore";
-+import {
-+  type FileRevealDetail,
-+  rightPanelHostRef,
-+  useRightPanelStore,
-+} from "../../rightPanelStore";
- import { appAtomRegistry } from "../../rpc/atomRegistry";
  import {
-   closeThreadOverlay,
-@@ -37,6 +41,7 @@ const FilePreviewPanel = lazyPanel(() => import("./FilePreviewPanel"));
++  type FileRevealDetail,
+   nextFileRevealRequestId,
+   rightPanelHostRef,
+   useRightPanelStore,
+ } from "../../rightPanelStore";
+ import { appAtomRegistry } from "../../rpc/atomRegistry";
+@@ -41,6 +42,7 @@ const FilePreviewPanel = lazyPanel(() => import("./FilePreviewPanel"));
  const filePreviewDialogAtom = makeThreadOverlayAtom<{
    readonly relativePath: string;
    readonly line: number | undefined;
 +  readonly detail?: FileRevealDetail | undefined;
    readonly revealRequestId: number;
  }>("file-preview-dialog");
- let lastRevealRequestId = 0;
-@@ -93,6 +98,7 @@ export function openFileLinkFromChat(
+ 
+@@ -95,6 +97,7 @@ export function openFileLinkFromChat(
    threadRef: ScopedThreadRef,
    relativePath: string,
    line: number | undefined,
@@ -471,7 +468,7 @@ index edd32362a7..4173f37e4a 100644
  ): void {
    const panels = useRightPanelStore.getState();
    if (
-@@ -100,7 +106,7 @@ export function openFileLinkFromChat(
+@@ -102,7 +105,7 @@ export function openFileLinkFromChat(
      relativePath === "." ||
      /[\\/]$/.test(relativePath)
    ) {
@@ -480,12 +477,12 @@ index edd32362a7..4173f37e4a 100644
      return;
    }
    // A side chat's links open over the thread whose panel holds it.
-@@ -109,7 +115,7 @@ export function openFileLinkFromChat(
+@@ -111,7 +114,7 @@ export function openFileLinkFromChat(
    panels.markUserAction(hostRef);
    appAtomRegistry.set(filePreviewDialogAtom, {
      threadKey: scopedThreadKey(hostRef),
--    value: { relativePath, line, revealRequestId: ++lastRevealRequestId },
-+    value: { relativePath, line, detail, revealRequestId: ++lastRevealRequestId },
+-    value: { relativePath, line, revealRequestId: nextFileRevealRequestId() },
++    value: { relativePath, line, detail, revealRequestId: nextFileRevealRequestId() },
    });
  }
  
@@ -1483,7 +1480,7 @@ index fc9283c3b0..f2ba23d604 100644
              if (requestedPath === ".") {
 @@ -1394,6 +1407,7 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
                normalizeRevealLine(line),
-               ++lastFileRevealRequestId,
+               nextFileRevealRequestId(),
                preview ? "preview" : "kept",
 +              detail,
              );

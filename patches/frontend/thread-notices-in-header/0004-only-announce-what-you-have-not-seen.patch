@@ -2,23 +2,19 @@ diff --git a/apps/web/src/components/ThreadNotificationCoordinator.badge.browser
 index 607f9b171b..2105a08fd8 100644
 --- a/apps/web/src/components/ThreadNotificationCoordinator.badge.browser.test.ts
 +++ b/apps/web/src/components/ThreadNotificationCoordinator.badge.browser.test.ts
-@@ -1,3 +1,4 @@
-+import { ThreadId } from "@t3tools/contracts/baseSchemas";
- import type { AnyRouter } from "@tanstack/react-router";
- import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
- import * as DateTime from "effect/DateTime";
-@@ -104,6 +105,7 @@ vi.mock(import("../threadNotifications"), async (original) => ({
- 
+@@ -105,6 +105,7 @@ vi.mock(import("../threadNotifications"), async (original) => ({
+ import { useRightPanelStore } from "../rightPanelStore";
  import { useUiStateStore } from "../uiStateStore";
  import { startThreadNotifications } from "./ThreadNotificationCoordinator";
 +import { threadSettledByUser } from "../threadSettledByUser";
  
  let registry: AtomRegistry.AtomRegistry;
  const shellAtom = Atom.family((_id: string) => Atom.make<unknown>(null));
-@@ -638,3 +640,73 @@ it("notifies when a side chat finishes", async () => {
-     params: { environmentId: EnvironmentId.make("one"), threadId: "parent" },
-   });
- });
+@@ -676,4 +677,74 @@ it.each(["toast", "desktop"] as const)(
+     if (surface === "toast") expect(state.closeToast).toHaveBeenCalledWith("side-chat-toast");
+     else expect(TestNotification.sent[0]!.close).toHaveBeenCalledOnce();
+   },
+ );
 +
 +const finished = (overrides: Record<string, unknown> = {}) => ({
 +  status: "live",
@@ -150,9 +146,9 @@ index 8796c17a63..5910652c55 100644
 +  const unsubscribeSettledByUser = threadSettledByUser.subscribe((threadRef) =>
 +    dismissSettled(threadKey(threadRef)),
 +  );
-   const closeOpenedThreadNotifications = () => {
-     const { environmentId, threadId } = activeThread();
-     if (environmentId === undefined || threadId === undefined) return;
+   const closeThreadNotifications = (environmentId: EnvironmentId, threadId: ThreadId) => {
+     const opened = threadKey({ environmentId, threadId });
+     closeToasts((key) => key === opened);
 @@ -307,6 +338,7 @@ export function startThreadNotifications(
        (!isOnScreen(environmentId, thread) || isThreadPoppedOut(threadRef))
      ) {
@@ -196,11 +192,12 @@ index 8796c17a63..5910652c55 100644
            if (current && visitedAtMs(current.thread) <= visitedAtMs(state.thread)) {
              present(environmentId, state, kind, m);
            }
-@@ -660,6 +713,7 @@ export function startThreadNotifications(
+@@ -675,7 +728,8 @@ export function startThreadNotifications(
      unsubscribeEnvironmentIds();
      for (const unsubscribe of unsubscribeHidden) unsubscribe();
      unsubscribeRoute();
 +    unsubscribeSettledByUser();
+     unsubscribePanel();
      for (const entry of watched.values()) entry.unsubscribe();
      watched.clear();
      stopModeListeners();

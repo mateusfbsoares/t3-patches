@@ -195,12 +195,13 @@ index 36ff405..0e8c75d 100644
  } from "@t3tools/client-runtime/state/thread-inbox";
  import {
    createMemoizedSettledThreadSorter,
-@@ -55,6 +55,7 @@ import {
+@@ -55,7 +55,8 @@ import {
  } from "@t3tools/client-runtime/state/thread-list";
  import { activeSortKeys, sortSettledThreads } from "@t3tools/client-runtime/state/thread-sort";
  import {
 +  adjacentGroupMembers,
    pinnedThreadsByGroup,
+   threadGroupDestinations,
    threadGroupPinTargets,
  } from "@t3tools/client-runtime/state/thread-groups";
 @@ -274,6 +275,7 @@ import {
