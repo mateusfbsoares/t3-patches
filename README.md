@@ -56,6 +56,7 @@ Unofficial patches for the T3 Code desktop app. This project is independent of T
 | [Working Side Chats](patches/frontend/working-side-chats) | A thread stays in the Working tab while its side chats run, with each running side chat listed under it by title. Click one to open it. Requires Sidebar Tabs. |
 | [Working Time Without Idle](patches/frontend/working-time-without-idle) | Working and Waiting times in the sidebar count only time the computer was awake, with sleep and closed-app time shown beside them as idle. |
 | [Thread Subgroups](patches/frontend/workspace-thread-subgroups) | Split a thread group into collapsible subgroups. Other devices, mobile included, still see one flat group. Requires Tidy Collapsed Groups and Working Side Chats. |
+| [Waiting Group in Inbox](patches/frontend/workspace-waiting-group-in-inbox) | Threads in a group named Waiting trigger to continue show under it in Inbox while they wait, not only in the Working tab. Requires Sidebar Tabs, Working Side Chats and Thread Subgroups. |
 
 The Linux patcher builds a custom frontend from the [upstream source](https://github.com/pingdotgg/t3code) at the installed desktop version. It reapplies your selection after desktop updates. It leaves the bundled app intact. [Patch catalog and maintenance](PATCHES.md) · [MIT license](LICENSE)
 

@@ -104,6 +104,7 @@ All current changes target the desktop frontend. The updater reads only [patches
 | [Working Time Without Idle](patches/frontend/working-time-without-idle) | [0001](patches/frontend/working-time-without-idle/0001-subtract-sleep-and-closed-app-from-local-durations.patch) | Leaves time the computer slept or the app was closed out of local Working and Waiting times, and shows it as idle beside them in the thread rows. |
 | [Working Time Without Idle](patches/frontend/working-time-without-idle) | [0002](patches/frontend/working-time-without-idle/0002-spell-out-idle-time-in-thread-snippet-hovers.patch) | Spells out the idle time in the Thread Snippet and Sidebar Tabs hovers. Requires both. |
 | [Thread Subgroups](patches/frontend/workspace-thread-subgroups) | [0001](patches/frontend/workspace-thread-subgroups/0001-subgroups-inside-thread-groups.patch) | Collapsible one-level subgroups inside sidebar thread groups, kept only in this app, and moving a group into another. |
+| [Waiting Group in Inbox](patches/frontend/workspace-waiting-group-in-inbox) | [0001](patches/frontend/workspace-waiting-group-in-inbox/0001-list-the-waiting-groups-working-threads-in-the-inbox.patch) | Lists the working threads of the group named `Waiting trigger to continue` under it in Inbox as well as in Working. Requires Sidebar Tabs, Working Side Chats and Thread Subgroups. |
 
 ## Maintaining a feature
 

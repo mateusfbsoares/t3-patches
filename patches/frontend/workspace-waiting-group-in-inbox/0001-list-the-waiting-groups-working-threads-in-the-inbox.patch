@@ -1,0 +1,105 @@
+diff --git a/apps/web/src/components/Sidebar.tabs.browser.test.tsx b/apps/web/src/components/Sidebar.tabs.browser.test.tsx
+index 067c057b4b..13ec3654ca 100644
+--- a/apps/web/src/components/Sidebar.tabs.browser.test.tsx
++++ b/apps/web/src/components/Sidebar.tabs.browser.test.tsx
+@@ -414,7 +414,9 @@ it("shows working group indicators in the inbox without listing working members"
+   await expect.element(screen.getByText("Working member", { exact: true })).not.toBeInTheDocument();
+   await expect.element(screen.getByText("Only member", { exact: true })).not.toBeInTheDocument();
+   const heading = (id: string) =>
+-    screen.container.querySelector<HTMLButtonElement>(`button[data-sidebar-row="group:active:${id}"]`);
++    screen.container.querySelector<HTMLButtonElement>(
++      `button[data-sidebar-row="group:active:${id}"]`,
++    );
+   const spinner = (element: Element | null | undefined) =>
+     element?.querySelector(".lucide-circle-dashed") ?? null;
+   expect(spinner(heading(mixed.id))).not.toBeNull();
+@@ -429,10 +431,14 @@ it("shows working group indicators in the inbox without listing working members"
+   await expect.element(screen.getByText("Working member", { exact: true })).toBeVisible();
+   await expect.element(screen.getByText("Only member", { exact: true })).toBeVisible();
+ 
+-  vi.mocked(useQuietThreadShells).mockReturnValue([idleMember, workingMember, {
+-    ...onlyMember,
+-    runtime: null,
+-  }]);
++  vi.mocked(useQuietThreadShells).mockReturnValue([
++    idleMember,
++    workingMember,
++    {
++      ...onlyMember,
++      runtime: null,
++    },
++  ]);
+   await screen.rerender(ui(304));
+   await screen.getByRole("tab", { name: "Inbox 2" }).click();
+   await expect.element(screen.getByText("Only member", { exact: true })).toBeVisible();
+@@ -478,3 +484,20 @@ it("counts only listed threads beside status icons on group headings", async ()
+   await expect.poll(() => failedHeading()?.getAttribute("aria-expanded")).toBe("false");
+   expect(failedHeading()?.textContent).toMatch(/Failed.*1$/);
+ });
++
++it("also lists the waiting group's working threads in the inbox", async () => {
++  setup();
++  const group = { id: "waiting-trigger", name: "Waiting trigger to continue" };
++  const member = thread("Waiting member", { group, ...running });
++  vi.mocked(useQuietThreadShells).mockReturnValue([thread("Idle"), member]);
++  await using screen = await render(ui(304));
++
++  await expect.element(screen.getByRole("tab", { name: "Inbox 1" })).toBeVisible();
++  await expect.element(screen.getByText("Waiting member", { exact: true })).toBeVisible();
++  const heading = screen.container.querySelector(
++    `button[data-sidebar-row="group:active:${group.id}"]`,
++  );
++  expect(heading?.textContent).toMatch(/1$/);
++  await screen.getByRole("tab", { name: "Working 1" }).click();
++  await expect.element(screen.getByText("Waiting member", { exact: true })).toBeVisible();
++});
+diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
+index a35ea18610..df6517c788 100644
+--- a/apps/web/src/components/Sidebar.tsx
++++ b/apps/web/src/components/Sidebar.tsx
+@@ -717,9 +717,11 @@ function useSidebarThreads(input: {
+   ];
+   const sectionByThreadKey = new Map<string, SidebarSection>();
+   for (const [list, section] of [
++    // A thread can list in both Inbox and Working. The shown tab decides its section.
++    ...(inboxTab ? ([[workingThreads, "working"]] as const) : []),
+     [pinnedThreads, "pinned"],
+     [activeThreads, "active"],
+-    [workingThreads, "working"],
++    ...(inboxTab ? [] : ([[workingThreads, "working"]] as const)),
+     [snoozedThreads, "snoozed"],
+     [settledThreads, "settled"],
+   ] as const) {
+@@ -781,6 +783,9 @@ function useSidebarThreads(input: {
+   };
+ }
+ 
++// The one group whose working threads stay listed in the inbox too, under its heading.
++const INBOX_WAITING_GROUP_NAME = "Waiting trigger to continue";
++
+ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
+   const {
+     threads,
+@@ -856,7 +861,8 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
+   });
+   const isWorking = workingShelfEnabled ? inboxObservation.isWorking : isThreadWorking;
+   // With the Working shelf off, running threads stay in the inbox as before.
+-  const inInbox = (thread: EnvironmentThreadShell) => !workingShelfEnabled || !isWorking(thread);
++  const inInbox = (thread: EnvironmentThreadShell) =>
++    !workingShelfEnabled || thread.group?.name === INBOX_WAITING_GROUP_NAME || !isWorking(thread);
+   const pinnedThreads = partition.pinnedThreads.filter(inInbox);
+   const activeThreads = partition.activeThreads.filter(inInbox);
+   // A side chat can run while its parent is settled or snoozed. The parent waits in Working too.
+@@ -2689,7 +2695,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+         event.activatorEvent instanceof PointerEvent ? event.activatorEvent.clientY : null,
+     });
+   };
+-  const inboxThreads = [...pinnedThreads, ...activeThreads].filter(isVisibleThread);
++  // Threads also listed in Working count only there.
++  const alsoWorking = new Set(workingShelfEnabled ? workingThreads.map(threadShellKey) : []);
++  const inboxThreads = [...pinnedThreads, ...activeThreads].filter(
++    (thread) => isVisibleThread(thread) && !alsoWorking.has(threadShellKey(thread)),
++  );
+   const hasProjectFolders = projectFolders !== null && projectFolders.length > 0;
+   // Subscribe to draft content only when an otherwise empty sidebar could toggle its empty state.
+   const canShowEmptyState =
