@@ -1,0 +1,76 @@
+diff --git a/apps/web/src/components/sidebar/SidebarThreadUndoNotice.browser.test.tsx b/apps/web/src/components/sidebar/SidebarThreadUndoNotice.browser.test.tsx
+index 22ba079780..be85832717 100644
+--- a/apps/web/src/components/sidebar/SidebarThreadUndoNotice.browser.test.tsx
++++ b/apps/web/src/components/sidebar/SidebarThreadUndoNotice.browser.test.tsx
+@@ -26,7 +26,7 @@ describe("undo history", () => {
+         <SidebarThreadUndoNotice />
+       </ul>,
+     );
+-    await userEvent.hover(page.getByRole("img", { name: "Undo history" }));
++    await userEvent.hover(page.getByRole("button", { name: "Undo history" }));
+     await userEvent.click(page.getByRole("button", { name: /older/ }));
+     await expect.poll(() => older!.mock.calls.length).toBe(1);
+     expect(newer).not.toHaveBeenCalled();
+diff --git a/apps/web/src/components/sidebar/SidebarThreadUndoNotice.tsx b/apps/web/src/components/sidebar/SidebarThreadUndoNotice.tsx
+index ff11b8b269..b42d1db736 100644
+--- a/apps/web/src/components/sidebar/SidebarThreadUndoNotice.tsx
++++ b/apps/web/src/components/sidebar/SidebarThreadUndoNotice.tsx
+@@ -14,8 +14,8 @@ import { shortcutLabelForCommand } from "../../keybindings";
+ import { cn } from "../../lib/utils";
+ import { primaryServerKeybindingsAtom } from "../../state/server";
+ import { InlineButton } from "../ui/button";
++import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
+ import { SidebarMenuItem } from "../ui/sidebar";
+-import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+ 
+ const SHORT_SUMMARY = {
+   Settled: ({ count }: { count: number }) =>
+@@ -74,7 +74,7 @@ function ageLabel(at: number): string {
+   return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h`;
+ }
+ 
+-/** Mounted only while the tooltip is open, so the ages are current. */
++/** Mounted only while the popover is open, so the ages are current. */
+ function UndoHistory({ history }: { history: ThreadUndoHistoryEntry[] }) {
+   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
+   const m = useMessages();
+@@ -114,12 +114,14 @@ function UndoHistoryIndicator() {
+     // Takes the free space from whatever follows, so it sits right beside the update button. The
+     // footer drags the desktop window, which would swallow the hover without no-drag.
+     <SidebarMenuItem className="ms-auto flex shrink-0 [-webkit-app-region:no-drag] [&~li]:ms-0">
+-      <Tooltip>
+-        <TooltipTrigger
++      {/* A popover, not a tooltip: screen readers skip tooltips, and these rows are clicked. */}
++      <Popover>
++        <PopoverTrigger
++          openOnHover
+           delay={0}
+           render={
+-            <span
+-              role="img"
++            <button
++              type="button"
+               aria-label={m(msg("Undo history"))}
+               className="flex h-6 items-center gap-0.5 px-1 text-2xs text-sidebar-muted-foreground"
+             />
+@@ -127,16 +129,11 @@ function UndoHistoryIndicator() {
+         >
+           <Undo2Icon className="size-3.5" />
+           {history.length}
+-        </TooltipTrigger>
+-        {/* Tooltips ignore the pointer by default; these rows are clicked. */}
+-        <TooltipPopup
+-          side="top"
+-          align="end"
+-          className="data-open:pointer-events-auto [-webkit-app-region:no-drag]"
+-        >
++        </PopoverTrigger>
++        <PopoverPopup side="top" align="end" tooltipStyle>
+           <UndoHistory history={history} />
+-        </TooltipPopup>
+-      </Tooltip>
++        </PopoverPopup>
++      </Popover>
+     </SidebarMenuItem>
+   );
+ }
