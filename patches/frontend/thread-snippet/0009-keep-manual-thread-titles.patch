@@ -1,0 +1,532 @@
+diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
+index 88e87014cf..0de2d3e426 100644
+--- a/apps/web/src/components/Sidebar.tsx
++++ b/apps/web/src/components/Sidebar.tsx
+@@ -123,6 +123,12 @@ import { readLocalApi } from "../localApi";
+ import { configuredHostedAppUrl } from "../hostedPairing";
+ import { useSidebarPendingFileDropStore } from "../sidebarPendingFileDropStore";
+ import { SidebarFolderDrop } from "./sidebar/SidebarFolderDrop";
++import {
++  hasManualThreadTitle,
++  lockManualThreadTitle,
++  readThreadSummaryTitle,
++  unlockManualThreadTitle,
++} from "./sidebar/threadSummaryStore";
+ import {
+   pickableProjectGroups,
+   projectDisplayNamesByKey,
+@@ -1881,9 +1887,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+   // The ref write stops the compiler memoizing this, and every row receives it.
+   const startThreadRename = useStableCallback((threadRef: ScopedThreadRef, title: string) => {
+     if (!readEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope)) return;
++    const initialTitle = readThreadSummaryTitle(threadRef.environmentId, threadRef.threadId) ?? title;
+     setRenamingThreadRef(threadRef);
+-    setRenamingTitle(title);
+-    renamingOriginalTitleRef.current = title;
++    setRenamingTitle(initialTitle);
++    renamingOriginalTitleRef.current = initialTitle;
+   });
+   const cancelThreadRename = () => setRenamingThreadRef(null);
+   const commitThreadRename = (threadRef: ScopedThreadRef, title: string) => {
+@@ -1901,7 +1908,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+         environmentId: threadRef.environmentId,
+         input: { threadId: threadRef.threadId, title: trimmed },
+       });
+-      if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
++      if (result._tag === "Success") {
++        lockManualThreadTitle(threadRef.environmentId, threadRef.threadId);
++      } else if (!isAtomCommandInterrupted(result)) {
+         const error = squashAtomCommandFailure(result);
+         toastManager.add(
+           stackedThreadToast({
+@@ -3360,6 +3369,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+       }
+       if (clicked.value === "regenerate-title") {
+         clearSelection();
++        for (const thread of regeneratableTitleThreads) {
++          unlockManualThreadTitle(thread.environmentId, thread.id);
++        }
+         const toast = titleRegenerationToast(
+           await Promise.all(
+             regeneratableTitleThreads.map((thread) =>
+@@ -3566,6 +3578,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+                 isSnoozed,
+                 canSnoozeNow: canSnooze(thread, { now: new Date().toISOString() }),
+                 isRegeneratingTitle,
++                hasManualTitle: hasManualThreadTitle(threadRef.environmentId, threadRef.threadId),
+                 isRunning: !threadRuntimeCanArchive(thread.runtime),
+                 hasCompletedRun: canMarkLatestRunUnread(thread.latestRun, thread.source),
+                 canShareWithGuest: appAtomRegistry.get(
+@@ -3674,6 +3687,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+           case "rename":
+             startThreadRename(threadRef, thread.title);
+             return;
++          case "use-generated-title":
++            unlockManualThreadTitle(threadRef.environmentId, threadRef.threadId);
++            return;
+           case "share-guest":
+             openGuestShareDialog(threadRef);
+             return;
+@@ -3684,6 +3700,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+             openThreadHandoffDialog(threadRef);
+             return;
+           case "regenerate-title": {
++            unlockManualThreadTitle(threadRef.environmentId, threadRef.threadId);
+             if (isRegeneratingTitle) return;
+             const toast = titleRegenerationToast(
+               [
+diff --git a/apps/web/src/components/chat/ChatHeader.tsx b/apps/web/src/components/chat/ChatHeader.tsx
+index 4a15064f95..49703643b9 100644
+--- a/apps/web/src/components/chat/ChatHeader.tsx
++++ b/apps/web/src/components/chat/ChatHeader.tsx
+@@ -26,7 +26,7 @@ import {
+ } from "react";
+ import { flushSync } from "react-dom";
+ import { isTrailingDoubleClick } from "../Sidebar.logic";
+-import { useThreadSummaryTitle } from "../sidebar/threadSummaryStore";
++import { lockManualThreadTitle, useThreadSummaryTitle } from "../sidebar/threadSummaryStore";
+ import { Badge } from "../ui/badge";
+ import { MiddleTruncate } from "../ui/middle-truncate";
+ import { toastManager } from "../ui/toast";
+@@ -197,7 +197,7 @@ export const ChatHeader = memo(function ChatHeader({
+     setRenaming({
+       environmentId: activeThreadEnvironmentId,
+       threadId: activeThreadId,
+-      title: activeThreadTitle,
++      title: displayThreadTitle,
+     });
+   };
+   const closeRename = () => {
+@@ -209,7 +209,7 @@ export const ChatHeader = memo(function ChatHeader({
+     if (!readEnvironmentScope(activeThreadEnvironmentId, AuthOrchestrationOperateScope)) return;
+     const resolution = resolveRenameCommit({
+       title,
+-      originalTitle: renamingTitle ?? activeThreadTitle,
++      originalTitle: renamingTitle ?? displayThreadTitle,
+     });
+     if (resolution.action === "reject-empty") {
+       toastManager.add({ type: "warning", title: gt`Thread title cannot be empty` });
+@@ -220,7 +220,9 @@ export const ChatHeader = memo(function ChatHeader({
+       environmentId: activeThreadEnvironmentId,
+       input: { threadId: activeThreadId, title: resolution.title },
+     }).then((result) => {
+-      if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
++      if (result._tag === "Success") {
++        lockManualThreadTitle(activeThreadEnvironmentId, activeThreadId);
++      } else if (!isAtomCommandInterrupted(result)) {
+         const error = squashAtomCommandFailure(result);
+         toastManager.add({
+           type: "error",
+diff --git a/apps/web/src/components/chat/useThreadLifecycle.tsx b/apps/web/src/components/chat/useThreadLifecycle.tsx
+index e54557fd4b..b534005b42 100644
+--- a/apps/web/src/components/chat/useThreadLifecycle.tsx
++++ b/apps/web/src/components/chat/useThreadLifecycle.tsx
+@@ -56,6 +56,7 @@ import { type ChatMessage, DEFAULT_INTERACTION_MODE } from "../../types";
+ import { AlarmClockIcon } from "lucide-react";
+ import { stackedThreadToast, toastManager } from "../ui/toast";
+ import { titleRegenerationToast } from "../threadTitleRegenerationToast";
++import { unlockManualThreadTitle } from "../sidebar/threadSummaryStore";
+ import { newMessageId } from "~/lib/utils";
+ import { buildThreadRouteParams } from "../../threadRoutes";
+ import { getClientSettings } from "../../hooks/useSettings";
+@@ -859,6 +860,7 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
+         return false;
+       if (!readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)) return false;
+       if (event.repeat || !activeThreadShell || !activeThreadRef || !serverConfigLoaded) return;
++      unlockManualThreadTitle(activeThreadRef.environmentId, activeThreadRef.threadId);
+       if (activeThreadShell.titleRegeneration != null) return;
+       void regenerateThreadTitle({
+         environmentId: activeThreadRef.environmentId,
+diff --git a/apps/web/src/components/sidebar/threadSummaryStore.test.ts b/apps/web/src/components/sidebar/threadSummaryStore.test.ts
+index 4dee1c437a..075efc6a54 100644
+--- a/apps/web/src/components/sidebar/threadSummaryStore.test.ts
++++ b/apps/web/src/components/sidebar/threadSummaryStore.test.ts
+@@ -2,7 +2,13 @@ import { describe, expect, it } from "vite-plus/test";
+ 
+ import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+ 
+-import { parseThreadSummaries, withSummaryTitles } from "./threadSummaryStore";
++import {
++  hasManualThreadTitle,
++  lockManualThreadTitle,
++  parseThreadSummaries,
++  unlockManualThreadTitle,
++  withSummaryTitles,
++} from "./threadSummaryStore";
+ 
+ const file = (threads: unknown) => JSON.stringify({ version: 1, environmentId: "env", threads });
+ 
+@@ -48,4 +54,30 @@ describe("parseThreadSummaries", () => {
+     );
+     expect(again[0]).toBe(renamed[0]);
+   });
++
++  it("keeps manual titles on locked threads and resumes generated titles once unlocked", () => {
++    const environmentId = "env" as EnvironmentId;
++    const threadId = "manual" as ThreadId;
++    const shells = [
++      { environmentId, id: threadId, title: "Manual name" },
++      { environmentId, id: "auto" as ThreadId, title: "Old auto" },
++    ];
++    const titles = new Map([
++      ["env:manual", { title: "Generated manual", description: "Desc 1" }],
++      ["env:auto", { title: "Generated auto", description: "Desc 2" }],
++    ]);
++
++    expect(hasManualThreadTitle(environmentId, threadId)).toBe(false);
++    lockManualThreadTitle(environmentId, threadId);
++    expect(hasManualThreadTitle(environmentId, threadId)).toBe(true);
++
++    const locked = withSummaryTitles(shells, titles, new Set(["env:manual"]));
++    expect(locked.map((shell) => shell.title)).toEqual(["Manual name", "Generated auto"]);
++    expect(locked[0]).toBe(shells[0]);
++
++    unlockManualThreadTitle(environmentId, threadId);
++    expect(hasManualThreadTitle(environmentId, threadId)).toBe(false);
++    const unlocked = withSummaryTitles(shells, titles, new Set());
++    expect(unlocked.map((shell) => shell.title)).toEqual(["Generated manual", "Generated auto"]);
++  });
+ });
+diff --git a/apps/web/src/components/sidebar/threadSummaryStore.ts b/apps/web/src/components/sidebar/threadSummaryStore.ts
+index e719de97b1..4fa98df64b 100644
+--- a/apps/web/src/components/sidebar/threadSummaryStore.ts
++++ b/apps/web/src/components/sidebar/threadSummaryStore.ts
+@@ -6,6 +6,7 @@ import { useThreadSnippet } from "./threadSnippetStore";
+ 
+ const POLL_MS = 3_000;
+ const MISSING_POLL_MS = 60_000;
++const MANUAL_TITLES_STORAGE_KEY = "t3code:sidebar:manual-title-threads";
+ 
+ export interface ThreadSummary {
+   readonly title: string;
+@@ -61,11 +62,55 @@ export function parseThreadSummaries(
+ }
+ 
+ let summaries: ReadonlyMap<string, ThreadSummary> = new Map();
++let manualTitleKeys: ReadonlySet<string> = new Set();
++let manualTitlesLoaded = false;
++let stateSnapshot = { summaries, manualTitleKeys };
+ let loadedText = "";
+ let timer: ReturnType<typeof setTimeout> | undefined;
+ let loading = false;
+ const listeners = new Set<() => void>();
+ 
++function notifyListeners() {
++  stateSnapshot = { summaries, manualTitleKeys };
++  for (const listener of listeners) listener();
++}
++
++function readManualTitleKeysFromStorage(): ReadonlySet<string> {
++  try {
++    const raw = window.localStorage.getItem(MANUAL_TITLES_STORAGE_KEY);
++    if (!raw) return new Set();
++    const parsed: unknown = JSON.parse(raw);
++    if (!Array.isArray(parsed)) return new Set();
++    return new Set(parsed.filter((entry): entry is string => typeof entry === "string"));
++  } catch {
++    return new Set();
++  }
++}
++
++function ensureManualTitlesLoaded(): ReadonlySet<string> {
++  if (!manualTitlesLoaded) {
++    manualTitlesLoaded = true;
++    manualTitleKeys = readManualTitleKeysFromStorage();
++    stateSnapshot = { summaries, manualTitleKeys };
++  }
++  return manualTitleKeys;
++}
++
++function writeManualTitleKeysToStorage(keys: ReadonlySet<string>) {
++  try {
++    window.localStorage.setItem(MANUAL_TITLES_STORAGE_KEY, JSON.stringify([...keys]));
++  } catch {
++    // Ignore storage quota or unavailable localStorage errors.
++  }
++}
++
++function handleStorage(event: StorageEvent) {
++  if (event.key !== MANUAL_TITLES_STORAGE_KEY) return;
++  manualTitlesLoaded = true;
++  manualTitleKeys = readManualTitleKeysFromStorage();
++  notifyListeners();
++}
++
+ async function load() {
+   clearTimeout(timer);
+   timer = undefined;
+@@ -83,7 +128,7 @@ async function load() {
+         delay = POLL_MS;
+         loadedText = text;
+         summaries = next;
+-        for (const listener of listeners) listener();
++        notifyListeners();
+       }
+     }
+   } catch {
+@@ -96,8 +141,10 @@ async function load() {
+ const loadWhenVisible = () => void load();
+ 
+ function subscribe(listener: () => void) {
++  ensureManualTitlesLoaded();
+   if (listeners.size === 0) {
+     document.addEventListener("visibilitychange", loadWhenVisible);
++    window.addEventListener("storage", handleStorage);
+     void load();
+   }
+   listeners.add(listener);
+@@ -105,17 +152,52 @@ function subscribe(listener: () => void) {
+     listeners.delete(listener);
+     if (listeners.size > 0) return;
+     document.removeEventListener("visibilitychange", loadWhenVisible);
++    window.removeEventListener("storage", handleStorage);
+     clearTimeout(timer);
+     timer = undefined;
+   };
+ }
+ 
++/** Whether the user manually renamed this thread and locked its title against generated titles. */
++export function hasManualThreadTitle(
++  environmentId: EnvironmentId,
++  threadId: ThreadId,
++): boolean {
++  return ensureManualTitlesLoaded().has(`${environmentId}:${threadId}`);
++}
++
++/** Keeps a manually renamed thread's title instead of overriding it with generated titles. */
++export function lockManualThreadTitle(environmentId: EnvironmentId, threadId: ThreadId): void {
++  const key = `${environmentId}:${threadId}`;
++  const current = ensureManualTitlesLoaded();
++  if (current.has(key)) return;
++  const next = new Set(current);
++  next.add(key);
++  manualTitleKeys = next;
++  writeManualTitleKeysToStorage(next);
++  notifyListeners();
++}
++
++/** Resumes showing live generated titles for a previously manually renamed thread. */
++export function unlockManualThreadTitle(environmentId: EnvironmentId, threadId: ThreadId): void {
++  const key = `${environmentId}:${threadId}`;
++  const current = ensureManualTitlesLoaded();
++  if (!current.has(key)) return;
++  const next = new Set(current);
++  next.delete(key);
++  manualTitleKeys = next;
++  writeManualTitleKeysToStorage(next);
++  notifyListeners();
++}
++
+ /** The generated title right now, for a title read once, such as in an event handler. */
+ export function readThreadSummaryTitle(
+   environmentId: EnvironmentId,
+   threadId: ThreadId,
+ ): string | null {
+-  return summaries.get(`${environmentId}:${threadId}`)?.title ?? null;
++  const key = `${environmentId}:${threadId}`;
++  if (ensureManualTitlesLoaded().has(key)) return null;
++  return summaries.get(key)?.title ?? null;
+ }
+ 
+ /** Threads under their generated titles, so a list of them is matched and labelled like the sidebar. */
+@@ -124,10 +206,10 @@ export function useThreadSummaryShells<
+ >(shells: ReadonlyArray<T>): ReadonlyArray<T> {
+   const current = useSyncExternalStore(
+     subscribe,
+-    () => summaries,
+-    () => summaries,
++    () => stateSnapshot,
++    () => stateSnapshot,
+   );
+-  return withSummaryTitles(shells, current);
++  return withSummaryTitles(shells, current.summaries, current.manualTitleKeys);
+ }
+ 
+ // Search caches what it derives from a thread by object, so a renamed thread stays the same object.
+@@ -135,9 +217,15 @@ const renamedShells = new WeakMap<object, { readonly title: string }>();
+ 
+ export function withSummaryTitles<
+   T extends { readonly environmentId: EnvironmentId; readonly id: ThreadId; readonly title: string },
+->(shells: ReadonlyArray<T>, titles: ReadonlyMap<string, ThreadSummary>): ReadonlyArray<T> {
++>(
++  shells: ReadonlyArray<T>,
++  titles: ReadonlyMap<string, ThreadSummary>,
++  lockedManualKeys?: ReadonlySet<string>,
++): ReadonlyArray<T> {
+   return shells.map((shell) => {
+-    const title = titles.get(`${shell.environmentId}:${shell.id}`)?.title;
++    const key = `${shell.environmentId}:${shell.id}`;
++    if (lockedManualKeys?.has(key)) return shell;
++    const title = titles.get(key)?.title;
+     if (!title) return shell;
+     const known = renamedShells.get(shell) as typeof shell | undefined;
+     if (known?.title === title) return known;
+@@ -155,14 +243,18 @@ export function useThreadSummaryTitle(
+   const key = threadId === null ? null : `${environmentId}:${threadId}`;
+   return useSyncExternalStore(
+     subscribe,
+-    () => (key === null ? null : (summaries.get(key)?.title ?? null)),
++    () => {
++      if (key === null || ensureManualTitlesLoaded().has(key)) return null;
++      return summaries.get(key)?.title ?? null;
++    },
+     () => null,
+   );
+ }
+ 
+ /**
+  * The generated title and description for a thread, or without the service no title override and
+- * the latest message as the description.
++ * the latest message as the description. Manually renamed threads keep their manual title while
++ * still showing the generated description.
+  */
+ export function useThreadLines(
+   thread: {
+@@ -181,13 +273,20 @@ export function useThreadLines(
+     () => summaries.get(key) ?? null,
+     () => null,
+   );
++  const isManualTitle = useSyncExternalStore(
++    subscribe,
++    () => ensureManualTitlesLoaded().has(key),
++    () => false,
++  );
+   const snippet = useThreadSnippet({
+     environmentId: thread.environmentId,
+     threadId: thread.id,
+     updatedAt: thread.updatedAt,
+     enabled: !preview && summary === null && (thread.itemCount > 0 || thread.visibleItemCount > 0),
+   });
+-  if (summary !== null && !preview) return summary;
++  if (summary !== null && !preview) {
++    return isManualTitle ? { title: null, description: summary.description } : summary;
++  }
+   if (snippet === null) return { title: null, description: null };
+   return {
+     title: null,
+diff --git a/apps/web/src/components/threadActionMenu.logic.test.ts b/apps/web/src/components/threadActionMenu.logic.test.ts
+index 9308386e8b..324467d207 100644
+--- a/apps/web/src/components/threadActionMenu.logic.test.ts
++++ b/apps/web/src/components/threadActionMenu.logic.test.ts
+@@ -82,6 +82,26 @@ describe("buildThreadActionMenuItems", () => {
+     expect(items.find((item) => item.id === "turn-into-project")?.disabled).toBe(true);
+     expect(items.find((item) => item.id === "continue-elsewhere")?.disabled).toBe(true);
+   });
++
++  it("offers Resume generated title only for manually renamed threads", () => {
++    const withoutManual = buildSidebarThreadMenuItems({ ...baseState, confirmsDelete: true });
++    expect(withoutManual.some((item) => item.id === "use-generated-title")).toBe(false);
++
++    const sidebarWithManual = buildSidebarThreadMenuItems({
++      ...baseState,
++      hasManualTitle: true,
++      confirmsDelete: true,
++    });
++    const sidebarIds = sidebarWithManual.map((item) => item.id);
++    expect(sidebarIds.indexOf("use-generated-title")).toBe(sidebarIds.indexOf("rename") + 1);
++
++    const headerWithManual = buildThreadActionMenuItems({
++      ...baseState,
++      hasManualTitle: true,
++    });
++    const headerIds = headerWithManual.map((item) => item.id);
++    expect(headerIds.indexOf("use-generated-title")).toBe(headerIds.indexOf("rename") + 1);
++  });
+ });
+ 
+ describe("buildSidebarThreadMenuItems", () => {
+diff --git a/apps/web/src/components/threadActionMenu.logic.ts b/apps/web/src/components/threadActionMenu.logic.ts
+index 7a6b4b34ec..b1b0031e26 100644
+--- a/apps/web/src/components/threadActionMenu.logic.ts
++++ b/apps/web/src/components/threadActionMenu.logic.ts
+@@ -26,6 +26,7 @@ export type ThreadActionMenuId =
+   | "unsnooze"
+   | GroupMenuId
+   | "rename"
++  | "use-generated-title"
+   | "regenerate-title"
+   | "mark-unread"
+   | "organize"
+@@ -126,6 +127,8 @@ export interface ThreadActionMenuState {
+   readonly isSnoozed: boolean;
+   readonly canSnoozeNow: boolean;
+   readonly isRegeneratingTitle: boolean;
++  /** True when the user manually renamed the thread and locked its title against generated titles. */
++  readonly hasManualTitle?: boolean;
+   /** Archive rejects attached providers, so disable it while running. */
+   readonly isRunning: boolean;
+   /** The server marks unread against the latest run's completion, so in-flight runs cannot be. */
+@@ -174,6 +177,7 @@ export function threadActionRequiresOperate(action: ThreadActionMenuId): boolean
+     "popout",
+     "pin-tab",
+     "unpin-tab",
++    "use-generated-title",
+     "new-thread-on-branch",
+     "project-settings",
+     "mark-unread",
+@@ -489,6 +493,14 @@ export function buildSidebarThreadMenuItems(
+         label: resolve(msg("Rename…")),
+         disabled: state.canRename === false,
+       },
++      ...(state.hasManualTitle
++        ? [
++            {
++              id: "use-generated-title" as const,
++              label: "Resume generated title",
++            },
++          ]
++        : []),
+       ...(state.supports.titleRegeneration
+         ? [
+             {
+@@ -636,6 +648,15 @@ export function buildThreadActionMenuItems(
+       disabled: state.canRename === false,
+       separatorBefore: true,
+     },
++    ...(state.hasManualTitle
++      ? [
++          {
++            id: "use-generated-title" as const,
++            label: "Resume generated title",
++            icon: "refresh-cw",
++          },
++        ]
++      : []),
+     ...(state.supports.titleRegeneration
+       ? [
+           {
+diff --git a/apps/web/src/hooks/useThreadActionMenu.ts b/apps/web/src/hooks/useThreadActionMenu.ts
+index ca20e8a6cc..684a63b26a 100644
+--- a/apps/web/src/hooks/useThreadActionMenu.ts
++++ b/apps/web/src/hooks/useThreadActionMenu.ts
+@@ -37,6 +37,10 @@ import { copyThreadReference } from "../lib/copyThreadReference";
+ import { popOutThread } from "../threadPopoutActions";
+ import { closeThreadPopout, isThreadPoppedOut, threadPopoutsSupported } from "../threadPopoutStore";
+ import { isThreadTabPinned, pinThreadTab, unpinThreadTab } from "../pinnedThreadTabsStore";
++import {
++  hasManualThreadTitle,
++  unlockManualThreadTitle,
++} from "../components/sidebar/threadSummaryStore";
+ import { buildThreadRouteParams } from "../threadRoutes";
+ import { threadChipCopyTarget } from "@t3tools/client-runtime/thread-reference";
+ import { threadCanStartHandoff } from "@t3tools/client-runtime/state/peerLinks";
+@@ -167,6 +171,7 @@ export function useThreadActionMenu(input: {
+           supports.snooze && thread.archivedAt == null && effectiveSnoozed(thread, { now: now.toISOString() }),
+         canSnoozeNow: thread.archivedAt == null && canSnooze(thread, { now: now.toISOString() }),
+         isRegeneratingTitle,
++        hasManualTitle: hasManualThreadTitle(threadRef.environmentId, threadRef.threadId),
+         isRunning: !threadRuntimeCanArchive(thread.runtime),
+         hasCompletedRun: canMarkLatestRunUnread(thread.latestRun, thread.source),
+         supports,
+@@ -323,7 +328,11 @@ export function useThreadActionMenu(input: {
+         case "rename":
+           onStartRename?.();
+           return;
++        case "use-generated-title":
++          unlockManualThreadTitle(threadRef.environmentId, threadRef.threadId);
++          return;
+         case "regenerate-title": {
++          unlockManualThreadTitle(threadRef.environmentId, threadRef.threadId);
+           if (isRegeneratingTitle) return;
+           const toast = titleRegenerationToast(
+             [
