@@ -1,8 +1,8 @@
 diff --git a/apps/web/src/components/ChatMarkdown.tsx b/apps/web/src/components/ChatMarkdown.tsx
-index b89922de18..addf54d94c 100644
+index fb4f46d842..891916d0ec 100644
 --- a/apps/web/src/components/ChatMarkdown.tsx
 +++ b/apps/web/src/components/ChatMarkdown.tsx
-@@ -1215,7 +1215,12 @@ function useChatMarkdownState(
+@@ -1209,7 +1209,12 @@ function useChatMarkdownState(
        return;
      }
      const openAt = (path: string) =>
@@ -147,10 +147,10 @@ index 465d0c4071..b25af04bec 100644
          onFocus={preloadUserMessageReviewCommentCard}
          render={
 diff --git a/apps/web/src/components/files/BrowserDocumentFrame.tsx b/apps/web/src/components/files/BrowserDocumentFrame.tsx
-index 2c21fe9999..1c726ebe6d 100644
+index 892e1cfc9b..6de26f5b2a 100644
 --- a/apps/web/src/components/files/BrowserDocumentFrame.tsx
 +++ b/apps/web/src/components/files/BrowserDocumentFrame.tsx
-@@ -43,7 +43,7 @@ import {
+@@ -52,7 +52,7 @@ import {
  import { isElectron } from "~/env";
  import { FileSurfaceLoading } from "./fileSurfaceChrome";
  import { createPositionMemory, PreviewPositionKey } from "./previewPosition";
@@ -159,7 +159,7 @@ index 2c21fe9999..1c726ebe6d 100644
  
  import { useOpenLink } from "~/browser/useOpenLink";
  import { ExpandedImageDialog } from "~/components/chat/ExpandedImageDialog";
-@@ -96,6 +96,7 @@ function PdfDocument(props: {
+@@ -106,6 +106,7 @@ function PdfDocument(props: {
    threadRef: ScopedThreadRef | undefined;
    reconnects: number;
    actions?: ReactNode;
@@ -167,7 +167,7 @@ index 2c21fe9999..1c726ebe6d 100644
  }) {
    const [view, setView] = useState<PdfViewState>({ page: 0, offset: 0, zoom: null, left: 0 });
    return (
-@@ -110,6 +111,7 @@ function PdfDocument(props: {
+@@ -120,6 +121,7 @@ function PdfDocument(props: {
        threadRef={props.threadRef}
        reconnects={props.reconnects}
        actions={props.actions}
@@ -175,7 +175,7 @@ index 2c21fe9999..1c726ebe6d 100644
      />
    );
  }
-@@ -125,6 +127,7 @@ function PdfDocumentRevision(props: {
+@@ -135,6 +137,7 @@ function PdfDocumentRevision(props: {
    threadRef: ScopedThreadRef | undefined;
    reconnects: number;
    actions?: ReactNode;
@@ -183,7 +183,7 @@ index 2c21fe9999..1c726ebe6d 100644
  }) {
    const [src] = useState(props.src);
    const openLink = useOpenLink(props.threadRef);
-@@ -157,6 +160,7 @@ function PdfDocumentRevision(props: {
+@@ -167,6 +170,7 @@ function PdfDocumentRevision(props: {
            void openLink(url, { event }).catch((cause: unknown) => console.error(cause));
          }}
          actions={props.actions}
@@ -191,7 +191,7 @@ index 2c21fe9999..1c726ebe6d 100644
        />
      </Suspense>
    );
-@@ -183,6 +187,7 @@ export function BrowserDocumentFrame(props: {
+@@ -193,6 +197,7 @@ export function BrowserDocumentFrame(props: {
    readonly onComplete?: () => void;
    /** Toolbar actions for the in-app PDF viewer; Chromium's own viewer brings its own. */
    readonly pdfActions?: ReactNode;
@@ -199,7 +199,7 @@ index 2c21fe9999..1c726ebe6d 100644
  }) {
    const key = props.documentKey ?? props.src;
    return props.pdf ? (
-@@ -195,6 +200,7 @@ export function BrowserDocumentFrame(props: {
+@@ -205,6 +210,7 @@ export function BrowserDocumentFrame(props: {
        threadRef={props.threadRef}
        reconnects={props.reconnects ?? 0}
        actions={props.pdfActions}
@@ -208,13 +208,13 @@ index 2c21fe9999..1c726ebe6d 100644
    ) : props.htmlRender ? (
      <HtmlRenderDocument
 diff --git a/apps/web/src/components/files/ChunkedMarkdown.tsx b/apps/web/src/components/files/ChunkedMarkdown.tsx
-index 5803b15c0a..3add86380e 100644
+index e85c53cf71..c20e2942a7 100644
 --- a/apps/web/src/components/files/ChunkedMarkdown.tsx
 +++ b/apps/web/src/components/files/ChunkedMarkdown.tsx
-@@ -3,7 +3,13 @@ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
- import { classifyMarkdownImageSource } from "@t3tools/client-runtime/markdown-images";
- import { LegendList, type LegendListRef } from "@legendapp/list/react";
- import type { Nodes } from "hast";
+@@ -5,19 +5,34 @@ import { buildFileLinkParentSuffixByPath, fileLinkLabel } from "@t3tools/shared/
+ import { isMarkdownFileLinkLabel } from "@t3tools/shared/markdownLinks";
+ import { THREAD_FIND_BLOCK_TAGS } from "@t3tools/shared/threadFindBlockTags";
+ import type { Nodes, Root } from "hast";
 -import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 +import {
 +  useEffect,
@@ -224,11 +224,18 @@ index 5803b15c0a..3add86380e 100644
 +  type MouseEvent as ReactMouseEvent,
 +} from "react";
  
- import {
-   decodeMarkdownFragmentId,
-@@ -26,6 +32,13 @@ import { FileMarkdownPreview, fileMarkdownBaseDir } from "./FileMarkdownPreview"
- import { RenderedMarkdownFind } from "./RenderedMarkdownFind";
+ import { markdownFileChips, type MarkdownLinkBase } from "~/components/chat/markdownFileChips";
+ import { renderedMarkdownFragmentId } from "~/components/chat/markdownFragments";
+ import { hastPlainTextDeep } from "~/components/chat/markdownHast.logic";
+ import { Spinner } from "~/components/ui/spinner";
++import { useClientSettings } from "~/hooks/useSettings";
+ import { type MarkdownFileLinkMeta, normalizeMarkdownLinkHrefKey } from "~/markdown-links";
+ import { serverEnvironment } from "~/state/server";
+ import { FileMarkdownPreview, fileMarkdownBaseDir } from "./FileMarkdownPreview";
  import { selectRenderedContentOnSelectAll } from "./fileSurfaceChrome";
+ import { countLineBreaks } from "./fullFileText";
+-import { findMarkdownFragment, type MarkdownPiece } from "./markdownPieces";
++import { findMarkdownFragment, markdownPieces, type MarkdownPiece } from "./markdownPieces";
  import { createPositionMemory, previewPositionKey } from "./previewPosition";
 +import {
 +  compactText,
@@ -236,19 +243,20 @@ index 5803b15c0a..3add86380e 100644
 +  findRenderedLines,
 +  holdRevealedRange,
 +  paintRenderedReveal,
++  locateRenderedLine,
 +} from "./renderedLineReveal";
- import { buildFileLinkParentSuffixByPath, fileLinkLabel } from "@t3tools/shared/fileLinks";
- import { maskMarkdownFrontmatter } from "@t3tools/shared/markdownFrontmatter";
- import { chatMarkdownImageSource } from "@t3tools/shared/markdownHast";
-@@ -438,6 +451,39 @@ function useSelectedRowIndices(container: HTMLElement | null) {
+ import { RenderedMarkdownFind } from "./RenderedMarkdownFind";
+ 
+ const ESTIMATED_LINE_PX = 24;
+@@ -217,6 +232,37 @@ function useSelectedRowIndices(container: HTMLElement | null) {
    return span ? Array.from({ length: span[1] - span[0] + 1 }, (_, i) => span[0] + i) : undefined;
  }
  
 +/** The piece a quote starts in, matching its rendered text, or at least its first line. */
-+function quotedChunkIndex(
-+  chunks: readonly MarkdownChunk[],
++function quotedPieceIndex(
++  pieces: readonly MarkdownPiece[],
 +  quote: string,
-+  render: (markdown: string) => string,
++  shownText: (piece: MarkdownPiece) => string,
 +): number {
 +  const full = compactText(quote);
 +  const firstLine = compactText(quote.split("\n").find((line) => line.trim()) ?? "");
@@ -256,12 +264,10 @@ index 5803b15c0a..3add86380e 100644
 +  let text = "";
 +  let firstLineRow = -1;
 +  const starts: number[] = [];
-+  for (const [index, chunk] of chunks.entries()) {
++  for (const [index, piece] of pieces.entries()) {
 +    const from = Math.max(0, text.length - full.length);
 +    starts.push(text.length);
-+    text += compactText(
-+      chunk.text.length > LARGE_MARKDOWN_CHUNK_MAX_CHARS ? chunk.text : render(chunk.text),
-+    );
++    text += compactText(shownText(piece));
 +    const found = text.indexOf(full, from);
 +    if (found >= 0) return starts.findLastIndex((start) => start <= found);
 +    if (firstLineRow < 0 && text.indexOf(firstLine, starts[index]) >= 0) firstLineRow = index;
@@ -277,10 +283,10 @@ index 5803b15c0a..3add86380e 100644
 +  readonly requestId: number;
 +}
 +
- /** Renders Markdown pieces in a virtualized list; task offsets are file offsets. */
+ /** Renders a Markdown file's pieces in a virtualized list; task offsets are file offsets. */
  export function ChunkedMarkdown(props: {
-   readonly chunks: readonly MarkdownChunk[];
-@@ -454,6 +500,10 @@ export function ChunkedMarkdown(props: {
+   /** The whole file, which copying all of it copies. */
+@@ -231,6 +277,10 @@ export function ChunkedMarkdown(props: {
    readonly onTaskListChange?:
      | ((input: { readonly markerOffset: number; readonly checked: boolean }) => void)
      | undefined;
@@ -289,12 +295,13 @@ index 5803b15c0a..3add86380e 100644
 +  /** Whether the reveal found its lines; when not, the caller can show the source instead. */
 +  readonly onRevealDone?: ((requestId: number, found: boolean) => void) | undefined;
  }) {
-   const { chunks, onTaskListChange } = props;
-   const items: ChunkItem[] = [];
-@@ -480,6 +530,111 @@ export function ChunkedMarkdown(props: {
+   const { text, pieces } = props;
+   const containerRef = useRef<HTMLDivElement | null>(null);
+@@ -243,6 +293,116 @@ export function ChunkedMarkdown(props: {
      configAtom,
      (config) => config?.environment.capabilities.windowsDrivePaths,
    );
++  const math = useClientSettings((settings) => settings.mathRenderingEnabled);
 +  const revealDone = useEffectEvent((requestId: number, found: boolean) =>
 +    props.onRevealDone?.(requestId, found),
 +  );
@@ -312,39 +319,42 @@ index 5803b15c0a..3add86380e 100644
 +    if (revealLine === null && revealText === null) return;
 +    if (handledRevealId.current === revealRequestId) return;
 +    const reveal = { requestId: revealRequestId, line: revealLine ?? 1, endLine: revealEndLine };
-+    const base: LinkBase = {
++    const base: MarkdownLinkBase = {
 +      cwd,
 +      dir: fileMarkdownBaseDir(cwd, relativePath),
 +      homeDirectory,
 +      windowsDrivePaths,
 +    };
-+    const render = (markdown: string) =>
-+      renderedMarkdownText(maskMarkdownFrontmatter(markdown), math, base);
-+    let row = -1;
-+    let firstLine = 1;
-+    if (revealLine === null) {
-+      row = quotedChunkIndex(chunks, revealText ?? "", render);
-+    } else {
-+      for (const [index, chunk] of chunks.entries()) {
-+        if (revealLine < firstLine + chunk.lines) {
-+          row = index;
-+          break;
-+        }
-+        firstLine += chunk.lines;
++    const shownText = (piece: MarkdownPiece) =>
++      piece.plainText ?? renderedMarkdownText(piece.tree, base);
++    // Each line's expected position renders all the lines before it, so keep what was rendered.
++    const rendered = new Map<string, string>();
++    const render = (markdown: string) => {
++      let shown = rendered.get(markdown);
++      if (shown === undefined) {
++        shown = markdownPieces(markdown, math).map(shownText).join("\0");
++        rendered.set(markdown, shown);
 +      }
-+    }
++      return shown;
++    };
++    const lines = revealLine === null ? [] : text.split(/\r\n|\r|\n/);
++    const target = {
++      lines,
++      start: reveal.line - 1,
++      end: Math.min((reveal.endLine ?? reveal.line) - 1, lines.length - 1),
++    };
++    const found =
++      revealLine === null ? null : locateRenderedLine(pieces.map(shownText), target, render);
++    const row =
++      revealLine === null
++        ? quotedPieceIndex(pieces, revealText ?? "", shownText)
++        : (found?.row ?? -1);
 +    if (row < 0) {
 +      if (loading) return;
 +      handledRevealId.current = reveal.requestId;
 +      revealDone(reveal.requestId, false);
 +      return;
 +    }
-+    const lines = chunks[row]!.text.split(/\r\n|\r|\n/);
-+    const target = {
-+      lines,
-+      start: reveal.line - firstLine,
-+      end: Math.min((reveal.endLine ?? reveal.line) - firstLine, lines.length - 1),
-+    };
 +    let cancelled = false;
 +    let frameId = 0;
 +    const rowElement = () => container.querySelector(`[data-markdown-find-row="${row}"]`);
@@ -353,7 +363,7 @@ index 5803b15c0a..3add86380e 100644
 +      if (!element) return null;
 +      return revealLine === null
 +        ? findQuotedText(container, revealText ?? "", { from: element, partial: true })
-+        : findRenderedLines(element, target, render);
++        : findRenderedLines(element, target, found!.rowStart, render);
 +    };
 +    const paint = (range: Range) => {
 +      clearRevealPaint.current?.();
@@ -389,7 +399,8 @@ index 5803b15c0a..3add86380e 100644
 +    revealEndLine,
 +    revealText,
 +    container,
-+    chunks,
++    text,
++    pieces,
 +    loading,
 +    cwd,
 +    relativePath,
@@ -403,7 +414,7 @@ index 5803b15c0a..3add86380e 100644
    const positionKey = previewPositionKey(
      props.threadRef.environmentId,
      props.threadRef.threadId,
-@@ -645,6 +800,10 @@ export function ChunkedMarkdown(props: {
+@@ -330,6 +490,10 @@ export function ChunkedMarkdown(props: {
          return () => ownerDocument.removeEventListener("copy", copyWholeFile);
        }}
        className="flex min-h-0 flex-1 flex-col"
@@ -694,21 +705,22 @@ index d1d91fa1ea..a68e18e0ad 100644
      using _settings = setup();
      using _style = withAppCss();
 diff --git a/apps/web/src/components/files/FilePreviewPanel.tsx b/apps/web/src/components/files/FilePreviewPanel.tsx
-index 0981583c57..afc6cdcea7 100644
+index b3011b5c2a..d3e4f543c3 100644
 --- a/apps/web/src/components/files/FilePreviewPanel.tsx
 +++ b/apps/web/src/components/files/FilePreviewPanel.tsx
-@@ -124,7 +124,10 @@ import FileBrowserPanel from "./FileBrowserPanel";
+@@ -124,8 +124,11 @@ import FileBrowserPanel from "./FileBrowserPanel";
  import { FileExplorerPane } from "./FileExplorerPane";
  import { FileBreadcrumbs } from "./FileBreadcrumbs";
  import { breadcrumbPathOf, retainedBreadcrumbTrail, trailChildOf } from "./filePath";
 -import { ChunkedMarkdown } from "./ChunkedMarkdown";
 +import { ChunkedMarkdown, type RenderedReveal } from "./ChunkedMarkdown";
+ import { markdownPieces } from "./markdownPieces";
 +import { followQuotedText, tableQuoteLine } from "./renderedLineReveal";
 +import type { PdfPageReveal } from "./PdfViewer";
 +import type { FileRevealDetail } from "~/rightPanelStore";
  import { createPositionMemory, PreviewPositionKey, previewPositionKey } from "./previewPosition";
- import { splitMarkdown } from "@t3tools/shared/markdownChunks";
  import {
+   type FileCommentAnnotationEntry,
 @@ -214,6 +217,7 @@ interface FilePreviewPanelProps {
    availableEditors: ReadonlyArray<EditorId>;
    openInShortcutEnabled: boolean;
@@ -751,7 +763,7 @@ index 0981583c57..afc6cdcea7 100644
  }) {
    const saveTarget = { environmentId, cwd, relativePath };
    useFileSaveSession(saveTarget, onPendingChange);
-@@ -1562,6 +1572,8 @@ function RenderedMarkdownSurface({
+@@ -1563,6 +1573,8 @@ function RenderedMarkdownSurface({
        threadRef={threadRef}
        workspaceMutationId={workspaceMutationId}
        onTaskListChange={onTaskListChange}
@@ -760,7 +772,7 @@ index 0981583c57..afc6cdcea7 100644
      />
    );
  }
-@@ -1620,6 +1632,7 @@ function FilePreviewPanelContent({
+@@ -1621,6 +1633,7 @@ function FilePreviewPanelContent({
    availableEditors,
    openInShortcutEnabled,
    revealLine,
@@ -768,7 +780,7 @@ index 0981583c57..afc6cdcea7 100644
    revealRequestId,
    onSettleReveal,
    onOpenFile,
-@@ -1768,11 +1781,62 @@ function FilePreviewPanelContent({
+@@ -1769,11 +1782,62 @@ function FilePreviewPanelContent({
    const revealHandled =
      revealLine === null ||
      (handledReveal?.path === relativePath && handledReveal.requestId === revealRequestId);
@@ -833,7 +845,7 @@ index 0981583c57..afc6cdcea7 100644
    const renderedMode = isMermaid
      ? ("mermaid" as const)
      : isMarkdown
-@@ -2123,15 +2187,7 @@ function FilePreviewPanelContent({
+@@ -2124,15 +2188,7 @@ function FilePreviewPanelContent({
                      : null,
                  );
                  // The local flag resets on remount; settle the stored reveal so the choice sticks.
@@ -850,7 +862,7 @@ index 0981583c57..afc6cdcea7 100644
                }}
              >
                {rendered ? (
-@@ -2358,6 +2414,20 @@ function FilePreviewPanelContent({
+@@ -2359,6 +2415,20 @@ function FilePreviewPanelContent({
                title={relativePath}
                workspaceMutationId={workspaceMutationId}
                refreshRevision={fileRefreshRevision}
@@ -871,7 +883,7 @@ index 0981583c57..afc6cdcea7 100644
              />
            ) : relativePath && absolutePath && showsLargeText ? (
              <WorkspaceLargeTextPreview
-@@ -2453,6 +2523,17 @@ function FilePreviewPanelContent({
+@@ -2454,6 +2524,17 @@ function FilePreviewPanelContent({
                    file.data.truncated || file.data.readOnly === true || isHostFile || !canWriteFiles
                  }
                  onPendingChange={handlePendingChange}
@@ -889,7 +901,7 @@ index 0981583c57..afc6cdcea7 100644
                />
              ) : tableDelimiter && renderTable ? (
                <DelimitedTablePreview
-@@ -2461,6 +2542,11 @@ function FilePreviewPanelContent({
+@@ -2462,6 +2543,11 @@ function FilePreviewPanelContent({
                  text={file.data.contents}
                  truncated={file.data.truncated}
                  delimiter={tableDelimiter}
@@ -986,10 +998,10 @@ index 733073b793..2101e9065b 100644
  );
 diff --git a/apps/web/src/components/files/renderedLineReveal.ts b/apps/web/src/components/files/renderedLineReveal.ts
 new file mode 100644
-index 0000000000..d0e6d811f2
+index 0000000000..a296a9d03d
 --- /dev/null
 +++ b/apps/web/src/components/files/renderedLineReveal.ts
-@@ -0,0 +1,375 @@
+@@ -0,0 +1,399 @@
 +import { findThreadSearchOccurrences } from "@t3tools/shared/threadSearch";
 +
 +import {
@@ -1005,7 +1017,7 @@ index 0000000000..d0e6d811f2
 +const NEEDLE_MAX_CHARS = 80;
 +
 +export interface RenderedLineTarget {
-+  /** Source lines of the piece, already split. */
++  /** Source lines of the file, already split. */
 +  readonly lines: readonly string[];
 +  /** 0-based index of the first and last referenced line within `lines`. */
 +  readonly start: number;
@@ -1104,17 +1116,41 @@ index 0000000000..d0e6d811f2
 +  return null;
 +}
 +
-+/** A range over the rendered text of the target's lines inside `row`, or null if not found. */
++/**
++ * Which of the rendered `rows` shows the target's first line, and where that row's text starts.
++ * The parser keeps no source positions, so the line is found by the text it renders to, nearest
++ * to where the lines before it end.
++ */
++export function locateRenderedLine(
++  rows: readonly string[],
++  target: RenderedLineTarget,
++  render: (markdown: string) => string,
++): { readonly row: number; readonly rowStart: number } | null {
++  if (target.start >= target.lines.length) return null;
++  const first = textLine(target, target.start, 1, render);
++  if (!first) return null;
++  const runs = rows.map((text) => ({ text }) as FindRun);
++  const expected = render(target.lines.slice(0, first.index).join("\n")).length;
++  const found = nearest(runs, first.needles, expected, 0, "start");
++  return found && { row: runs.indexOf(found.run), rowStart: found.global - found.offset };
++}
++
++/**
++ * A range over the rendered text of the target's lines inside `row`, or null if not found.
++ * `rowStart` is where the row's text starts in the file's rendered text.
++ */
 +export function findRenderedLines(
 +  row: Element,
 +  target: RenderedLineTarget,
++  rowStart: number,
 +  render: (markdown: string) => string,
 +): Range | null {
 +  const runs = collectFindRuns(row, true);
 +  if (runs.length === 0) return null;
 +  const first = textLine(target, target.start, 1, render);
 +  if (!first) return null;
-+  const expectedAt = (index: number) => render(target.lines.slice(0, index).join("\n")).length;
++  const expectedAt = (index: number) =>
++    render(target.lines.slice(0, index).join("\n")).length - rowStart;
 +  const start = nearest(runs, first.needles, expectedAt(first.index), 0, "start");
 +  if (!start) return null;
 +  const startRange = findRunRange(start.run, start.offset, start.length);
@@ -1387,7 +1423,7 @@ index a18aa8e744..8cdb3d8ae8 100644
     selectors never match the dark variant, so these keep the colours text matches really show. */
  [data-thread-find-highlights] [data-markdown-math="inline"][data-thread-find-match="match"],
 diff --git a/apps/web/src/rightPanelStore.ts b/apps/web/src/rightPanelStore.ts
-index 214c018fee..9017c63af0 100644
+index fc9283c3b0..f2ba23d604 100644
 --- a/apps/web/src/rightPanelStore.ts
 +++ b/apps/web/src/rightPanelStore.ts
 @@ -72,6 +72,7 @@ export type RightPanelSurface =
@@ -1436,7 +1472,7 @@ index 214c018fee..9017c63af0 100644
    revealRequestId,
    ...(tabMode === "preview" ? { tabMode: "preview" } : {}),
  });
-@@ -1371,7 +1384,7 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
+@@ -1373,7 +1386,7 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
              ),
            }));
          }),
@@ -1445,7 +1481,7 @@ index 214c018fee..9017c63af0 100644
          set((state) =>
            userAction(state, scopedThreadKey(ref), (current) => {
              if (requestedPath === ".") {
-@@ -1392,6 +1405,7 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
+@@ -1394,6 +1407,7 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
                normalizeRevealLine(line),
                ++lastFileRevealRequestId,
                preview ? "preview" : "kept",
@@ -1453,7 +1489,7 @@ index 214c018fee..9017c63af0 100644
              );
              const previewIndex = preview
                ? withoutStandaloneExplorer.findIndex(isPreviewFileSurface)
-@@ -1439,15 +1453,16 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
+@@ -1441,15 +1455,16 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
            );
            if (
              !existing ||

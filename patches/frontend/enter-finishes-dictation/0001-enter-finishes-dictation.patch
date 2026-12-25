@@ -1,5 +1,5 @@
 diff --git a/apps/web/src/components/ComposerPromptEditorTiptap.tsx b/apps/web/src/components/ComposerPromptEditorTiptap.tsx
-index e2cb644..8e568ba 100644
+index e2cb64427a..8e568ba692 100644
 --- a/apps/web/src/components/ComposerPromptEditorTiptap.tsx
 +++ b/apps/web/src/components/ComposerPromptEditorTiptap.tsx
 @@ -260,6 +260,8 @@ export interface ComposerPromptEditorProps {
@@ -65,7 +65,7 @@ index e2cb644..8e568ba 100644
              const isTaskItem = richText && (instance?.isActive("taskItem") ?? false);
              const isListItem = richText && (instance?.isActive("listItem") ?? false);
 diff --git a/apps/web/src/components/chat/ChatComposer.tsx b/apps/web/src/components/chat/ChatComposer.tsx
-index a41dfee..cf6a285 100644
+index 1d39f5ae7d..f151f1bf11 100644
 --- a/apps/web/src/components/chat/ChatComposer.tsx
 +++ b/apps/web/src/components/chat/ChatComposer.tsx
 @@ -137,6 +137,7 @@ import {
@@ -75,8 +75,8 @@ index a41dfee..cf6a285 100644
 +  enterFinishesDictation,
    expandCollapsedComposerCursor,
    formatAssistantCitationForComposer,
-   isPathSuggestionCurrent,
-@@ -3205,9 +3206,33 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+   isComposerMenuShown,
+@@ -3221,9 +3222,33 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
      submitComposerRef.current = (mode, intent, options) =>
        submitComposerStable(undefined, mode, intent, options);
    }, [submitComposerStable]);
@@ -110,7 +110,7 @@ index a41dfee..cf6a285 100644
        const intent = composerSubmissionIntentForKey({
          event,
          keybindings,
-@@ -3231,6 +3256,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+@@ -3247,6 +3272,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
            activeTurnDefault: followUpBehavior,
          }),
          intent === "next" && readSendAndNextChord(event).staysInThread ? "foreground" : intent,
@@ -118,7 +118,7 @@ index a41dfee..cf6a285 100644
        );
      },
    });
-@@ -3380,6 +3406,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+@@ -3396,6 +3422,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
        cancelHeldSend();
        return true;
      }
@@ -126,7 +126,7 @@ index a41dfee..cf6a285 100644
      return composerCommandKeyHandler({
        keybindings,
        getShortcutContext,
-@@ -3979,6 +4006,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+@@ -3995,6 +4022,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
    };
  
    const onComposerCommandKeyStable = useStableCallback(onComposerCommandKey);
@@ -134,7 +134,7 @@ index a41dfee..cf6a285 100644
    const isPathQueryActiveStable = useStableCallback(
      () => resolveActiveComposerTrigger().trigger?.kind === "path",
    );
-@@ -5431,6 +5459,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+@@ -5450,6 +5478,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                      className={cn(showMobilePendingAnswerActions && "max-sm:pb-12")}
                      onChange={onPromptChangeStable}
                      onCommandKeyDown={onComposerCommandKeyStable}
@@ -143,7 +143,7 @@ index a41dfee..cf6a285 100644
                      onPageScrollKeyUp={onPageScrollKeyUp}
                      onPageScrollRelease={onPageScrollRelease}
 diff --git a/apps/web/src/composer-logic.test.ts b/apps/web/src/composer-logic.test.ts
-index 1c36b3c..dd6377a 100644
+index 1c36b3caea..dd6377a325 100644
 --- a/apps/web/src/composer-logic.test.ts
 +++ b/apps/web/src/composer-logic.test.ts
 @@ -15,6 +15,7 @@ import {
@@ -235,7 +235,7 @@ index 1c36b3c..dd6377a 100644
    it.each(["\u3000"])("detects completion after Unicode space %j", (space) => {
      for (const [token, kind, query] of [
 diff --git a/apps/web/src/composer-logic.ts b/apps/web/src/composer-logic.ts
-index d72eb88..9e2570b 100644
+index 4ab2535982..b7c76838f4 100644
 --- a/apps/web/src/composer-logic.ts
 +++ b/apps/web/src/composer-logic.ts
 @@ -5,6 +5,7 @@ import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
@@ -246,7 +246,7 @@ index d72eb88..9e2570b 100644
  import {
    serializeAssistantCitation,
    withAssistantCitationComment,
-@@ -70,6 +71,35 @@ export function sendAndNextChordMeanings(
+@@ -78,6 +79,35 @@ export function sendAndNextChordMeanings(
    };
  }
  

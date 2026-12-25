@@ -11,7 +11,7 @@ While you dictate in the composer, Enter writes the transcript instead of sendin
 
 If you press Enter again before the transcript is ready, the message is sent once it is. Outside dictation, these shortcuts work as before.
 
-- **0001** is [upstream PR 49331](https://github.com/pingdotgg/t3code/pull/49331) by [Hristijan Manasijev](https://github.com/KIKOmanasijev), unmodified.
+- **0001** is [upstream PR 49331](https://github.com/pingdotgg/t3code/pull/49331) by [Hristijan Manasijev](https://github.com/KIKOmanasijev), with only its context rebased onto newer nightlies.
 - **0002** adds the Ctrl+Enter behavior and needs 0001.
 - **0003** adds the Ctrl+Shift+Enter behavior and needs 0002.
 

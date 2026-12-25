@@ -1,16 +1,16 @@
 diff --git a/apps/web/src/components/chat/ChatComposer.tsx b/apps/web/src/components/chat/ChatComposer.tsx
-index dfb3b8cc..0e9c537a 100644
+index f151f1bf11..a5b01cbbd0 100644
 --- a/apps/web/src/components/chat/ChatComposer.tsx
 +++ b/apps/web/src/components/chat/ChatComposer.tsx
-@@ -124,6 +124,7 @@ import {
+@@ -138,6 +138,7 @@ import {
    composerStateAtPromptEnd,
    detectComposerTrigger,
    enterFinishesDictation,
 +  enterSendsDictation,
    expandCollapsedComposerCursor,
    formatAssistantCitationForComposer,
-   isPathSuggestionCurrent,
-@@ -3124,6 +3125,20 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+   isComposerMenuShown,
+@@ -3227,6 +3228,20 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
    // Every key path checks this first: the window listener, and the editor before its own Enter
    // handling, which would otherwise keep recording in a code block or under a Mod+Enter shortcut.
    const finishDictationOnEnter = (event: KeyboardEvent) => {
@@ -32,10 +32,10 @@ index dfb3b8cc..0e9c537a 100644
        !voiceInputActive ||
        !enterFinishesDictation({
 diff --git a/apps/web/src/composer-logic.test.ts b/apps/web/src/composer-logic.test.ts
-index 67053e91..ff8cf90a 100644
+index dd6377a325..07776dc3eb 100644
 --- a/apps/web/src/composer-logic.test.ts
 +++ b/apps/web/src/composer-logic.test.ts
-@@ -14,6 +14,7 @@ import {
+@@ -16,6 +16,7 @@ import {
    composerStateAtPromptEnd,
    detectComposerTrigger,
    enterFinishesDictation,
@@ -43,7 +43,7 @@ index 67053e91..ff8cf90a 100644
    expandCollapsedComposerCursor,
  } from "./composer-logic";
  import { carryDisplacedCustomAnswerIntoPrompt } from "./pendingUserInput";
-@@ -289,6 +290,30 @@ describe("enterFinishesDictation", () => {
+@@ -317,6 +318,30 @@ describe("enterFinishesDictation", () => {
    });
  });
  
@@ -75,10 +75,10 @@ index 67053e91..ff8cf90a 100644
    it.each(["\u3000"])("detects completion after Unicode space %j", (space) => {
      for (const [token, kind, query] of [
 diff --git a/apps/web/src/composer-logic.ts b/apps/web/src/composer-logic.ts
-index d31807c3..f8229b57 100644
+index b7c76838f4..4455199296 100644
 --- a/apps/web/src/composer-logic.ts
 +++ b/apps/web/src/composer-logic.ts
-@@ -80,6 +80,24 @@ export function enterFinishesDictation(input: {
+@@ -108,6 +108,24 @@ export function enterFinishesDictation(input: {
    );
  }
  
