@@ -1,5 +1,5 @@
 diff --git a/apps/web/src/components/chat/AssistantCitationChip.tsx b/apps/web/src/components/chat/AssistantCitationChip.tsx
-index 4f09ee6..5c76df5 100644
+index 6d7ac429..29539180 100644
 --- a/apps/web/src/components/chat/AssistantCitationChip.tsx
 +++ b/apps/web/src/components/chat/AssistantCitationChip.tsx
 @@ -35,6 +35,7 @@ import {
@@ -10,15 +10,15 @@ index 4f09ee6..5c76df5 100644
  import { observeAssistantCitationCommentSource } from "./AssistantCitationSource";
  import { composerFloatingLayerProps } from "./composerEventScope";
  import { textDirection } from "~/textDirection";
-@@ -245,6 +246,7 @@ export function AssistantCitationChip({
+@@ -252,6 +253,7 @@ export function AssistantCitationChip({
    const draftCommentRef = useRef<string | null>(null);
    const editorRef = useRef<AssistantCitationCommentEditorHandle>(null);
    const [voiceSetupOpen, setVoiceSetupOpen] = useState(false);
 +  const [hoveredLink, setHoveredLink] = useState<HTMLElement | null>(null);
-   const [unavailableSourceAnchor, setUnavailableSourceAnchor] =
-     useState<AssistantCitationSourceAnchor | null>(null);
    const commentOpen = commentEditor?.open ?? false;
-@@ -321,6 +323,8 @@ export function AssistantCitationChip({
+   const sourceAnchor = commentEditor?.sourceAnchor;
+   const source = pencil ? pencil.source : sourceAnchor;
+@@ -380,6 +382,8 @@ export function AssistantCitationChip({
        {...sourceLinkProps}
        className="inline-flex min-w-0 items-center gap-[0.2em] self-baseline text-inherit no-underline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-current rounded-sm"
        aria-label={gt`View cited assistant text: ${{ label }}`}
@@ -27,7 +27,7 @@ index 4f09ee6..5c76df5 100644
      >
        <QuoteIcon aria-hidden="true" />
        <ContextChipLabel className="max-w-[16em]" dir={textDirection(label)}>
-@@ -336,6 +340,7 @@ export function AssistantCitationChip({
+@@ -395,6 +399,7 @@ export function AssistantCitationChip({
        data-markdown-copy={serializeAssistantCitation(citation)}
      >
        {composerSourceLink}
@@ -37,7 +37,7 @@ index 4f09ee6..5c76df5 100644
            open={commentEditor.open && !voiceSetupOpen}
 diff --git a/apps/web/src/components/chat/AssistantCitationHoverPreview.browser.test.tsx b/apps/web/src/components/chat/AssistantCitationHoverPreview.browser.test.tsx
 new file mode 100644
-index 0000000..5e8c6a2
+index 00000000..5e8c6a2c
 --- /dev/null
 +++ b/apps/web/src/components/chat/AssistantCitationHoverPreview.browser.test.tsx
 @@ -0,0 +1,136 @@
@@ -179,7 +179,7 @@ index 0000000..5e8c6a2
 +});
 diff --git a/apps/web/src/components/chat/AssistantCitationHoverPreview.tsx b/apps/web/src/components/chat/AssistantCitationHoverPreview.tsx
 new file mode 100644
-index 0000000..11db61b
+index 00000000..11db61b1
 --- /dev/null
 +++ b/apps/web/src/components/chat/AssistantCitationHoverPreview.tsx
 @@ -0,0 +1,271 @@
@@ -455,10 +455,10 @@ index 0000000..11db61b
 +  );
 +}
 diff --git a/apps/web/src/index.css b/apps/web/src/index.css
-index 0d5a58d..a18aa8e 100644
+index 26eff263..342145b0 100644
 --- a/apps/web/src/index.css
 +++ b/apps/web/src/index.css
-@@ -837,6 +837,9 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
+@@ -849,6 +849,9 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
  }
  
  @layer base {

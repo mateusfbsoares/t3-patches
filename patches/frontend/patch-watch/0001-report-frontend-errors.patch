@@ -1,9 +1,9 @@
 diff --git a/apps/web/src/main.tsx b/apps/web/src/main.tsx
-index 21a4ca6..2df1f47 100644
+index 9fdae2a8..5968420c 100644
 --- a/apps/web/src/main.tsx
 +++ b/apps/web/src/main.tsx
-@@ -12,6 +12,7 @@ import { startAppServices } from "./appInit";
- import { AppRoot } from "./AppRoot";
+@@ -13,6 +13,7 @@ import { AppRoot } from "./AppRoot";
+ import { preloadConnectOnboardingDialog } from "./components/cloud/ConnectOnboardingDialogHost";
  import { whenLocaleReady } from "./i18n/runtime";
  import { chunkLoadState } from "./lib/chunkReloadGuard";
 +import "./patchReport";
@@ -12,7 +12,7 @@ index 21a4ca6..2df1f47 100644
  import.meta.hot?.dispose(stopTrackingKeyboardLayout);
 diff --git a/apps/web/src/patchReport.ts b/apps/web/src/patchReport.ts
 new file mode 100644
-index 0000000..5518453
+index 00000000..55184534
 --- /dev/null
 +++ b/apps/web/src/patchReport.ts
 @@ -0,0 +1,38 @@

@@ -1,8 +1,8 @@
 diff --git a/apps/web/src/components/ChatView.browser.test.tsx b/apps/web/src/components/ChatView.browser.test.tsx
-index 329829fb89..99ecdef589 100644
+index 03e47789..9f853d20 100644
 --- a/apps/web/src/components/ChatView.browser.test.tsx
 +++ b/apps/web/src/components/ChatView.browser.test.tsx
-@@ -291,6 +291,25 @@ it("patch gate records pointer gestures with the layout regions", async () => {
+@@ -280,6 +280,25 @@ it("patch gate records pointer gestures with the layout regions", async () => {
    expect(context).toMatch(/rested until send \d+\.\ds at .* timeline/);
  });
  
@@ -29,7 +29,7 @@ index 329829fb89..99ecdef589 100644
    using _environment = installFakeEnvironment([]);
    using fetchSpy = vi.spyOn(globalThis, "fetch");
 diff --git a/apps/web/src/components/chat/useComposerSend.ts b/apps/web/src/components/chat/useComposerSend.ts
-index 3fd420f6a7..69c25c5822 100644
+index 3fd420f6..69c25c58 100644
 --- a/apps/web/src/components/chat/useComposerSend.ts
 +++ b/apps/web/src/components/chat/useComposerSend.ts
 @@ -760,6 +760,9 @@ export function useComposerSend(input: ComposerSendInput) {
@@ -51,7 +51,7 @@ index 3fd420f6a7..69c25c5822 100644
        }).finally(() => {
          sendInFlightRef.current = false;
 diff --git a/apps/web/src/components/chat/useSideChat.ts b/apps/web/src/components/chat/useSideChat.ts
-index 93c7d39504..38b0798a91 100644
+index 93c7d395..38b0798a 100644
 --- a/apps/web/src/components/chat/useSideChat.ts
 +++ b/apps/web/src/components/chat/useSideChat.ts
 @@ -24,6 +24,8 @@ import {
@@ -102,7 +102,7 @@ index 93c7d39504..38b0798a91 100644
        const drafts = useComposerDraftStore.getState();
        if (modelSelection !== undefined) drafts.setModelSelection(targetRef, modelSelection);
 diff --git a/apps/web/src/components/files/BrowserDocumentFrame.browser.test.tsx b/apps/web/src/components/files/BrowserDocumentFrame.browser.test.tsx
-index f603c92b14..0d73d1953d 100644
+index f603c92b..0d73d195 100644
 --- a/apps/web/src/components/files/BrowserDocumentFrame.browser.test.tsx
 +++ b/apps/web/src/components/files/BrowserDocumentFrame.browser.test.tsx
 @@ -13,6 +13,7 @@ import { cdp, page, userEvent } from "vite-plus/test/browser";
@@ -166,7 +166,7 @@ index f603c92b14..0d73d1953d 100644
    it("opens the next revision where the reader left the page", async () => {
      // The first page scrolls itself, as a reader would; the second is served without scrolling.
 diff --git a/apps/web/src/components/files/BrowserDocumentFrame.tsx b/apps/web/src/components/files/BrowserDocumentFrame.tsx
-index 6de26f5b2a..40ca822008 100644
+index 056ed35e..e2edbb80 100644
 --- a/apps/web/src/components/files/BrowserDocumentFrame.tsx
 +++ b/apps/web/src/components/files/BrowserDocumentFrame.tsx
 @@ -64,6 +64,12 @@ import { normalizeModifierKey } from "~/shortcutModifierState";
@@ -182,7 +182,7 @@ index 6de26f5b2a..40ca822008 100644
  import { readLocalApi } from "~/localApi";
  import { cn } from "~/lib/utils";
  import { primaryServerKeybindingsAtom, serverEnvironment } from "~/state/server";
-@@ -415,10 +421,11 @@ export function HtmlRenderDocument(props: {
+@@ -409,10 +415,11 @@ export function HtmlRenderDocument(props: {
      });
    const internalFrameRef = useRef<HTMLIFrameElement>(null);
    const frameRef = props.frameRef ?? internalFrameRef;
@@ -195,8 +195,8 @@ index 6de26f5b2a..40ca822008 100644
    const [loaded, setLoaded] = useState(false);
    const reveal = useHtmlRenderReveal(frameRef, props.awaitingHeight !== true || loaded);
    const progress = useRef({ hasHeight: false, hasLoaded: false });
-@@ -531,6 +538,13 @@ export function HtmlRenderDocument(props: {
-       props.onContentHeight?.(followHeight(size.height, event.timeStamp), size);
+@@ -528,6 +535,13 @@ export function HtmlRenderDocument(props: {
+       });
        return;
      }
 +    const pointer = readHtmlRenderPointerEvent(event.data);
@@ -209,7 +209,7 @@ index 6de26f5b2a..40ca822008 100644
      const active = frame.ownerDocument.activeElement;
      if (props.onCite || props.onAskInSideChat) {
        const selected = readHtmlRenderSelection(event.data);
-@@ -592,7 +606,7 @@ export function HtmlRenderDocument(props: {
+@@ -589,7 +603,7 @@ export function HtmlRenderDocument(props: {
      <>
        <iframe
          ref={frameRef}
@@ -218,7 +218,7 @@ index 6de26f5b2a..40ca822008 100644
          title={props.title}
          // Never allow-same-origin: the opaque origin keeps the page out of the app's session.
          sandbox="allow-scripts allow-forms"
-@@ -600,6 +614,7 @@ export function HtmlRenderDocument(props: {
+@@ -597,6 +611,7 @@ export function HtmlRenderDocument(props: {
          allow="fullscreen"
          loading={props.onUnhandledEscape === undefined ? "lazy" : "eager"}
          onLoad={(event) => {
@@ -227,7 +227,7 @@ index 6de26f5b2a..40ca822008 100644
            setSelection(null);
            report("hasLoaded");
 diff --git a/apps/web/src/lib/uiContextGestures.ts b/apps/web/src/lib/uiContextGestures.ts
-index 1dae47def7..ba730591c3 100644
+index 1dae47de..ba730591 100644
 --- a/apps/web/src/lib/uiContextGestures.ts
 +++ b/apps/web/src/lib/uiContextGestures.ts
 @@ -5,6 +5,11 @@
@@ -424,7 +424,7 @@ index 1dae47def7..ba730591c3 100644
        strokeStart = j + 1;
 diff --git a/apps/web/src/lib/uiContextHtmlRender.test.ts b/apps/web/src/lib/uiContextHtmlRender.test.ts
 new file mode 100644
-index 0000000000..63d4aaed3a
+index 00000000..63d4aaed
 --- /dev/null
 +++ b/apps/web/src/lib/uiContextHtmlRender.test.ts
 @@ -0,0 +1,188 @@
@@ -618,7 +618,7 @@ index 0000000000..63d4aaed3a
 +});
 diff --git a/apps/web/src/lib/uiContextHtmlRender.ts b/apps/web/src/lib/uiContextHtmlRender.ts
 new file mode 100644
-index 0000000000..e1233dbb32
+index 00000000..e1233dbb
 --- /dev/null
 +++ b/apps/web/src/lib/uiContextHtmlRender.ts
 @@ -0,0 +1,451 @@
@@ -1074,7 +1074,7 @@ index 0000000000..e1233dbb32
 +  return resolved;
 +}
 diff --git a/apps/web/src/lib/uiContextTracker.ts b/apps/web/src/lib/uiContextTracker.ts
-index cfdd875dae..83dc76200b 100644
+index cfdd875d..83dc7620 100644
 --- a/apps/web/src/lib/uiContextTracker.ts
 +++ b/apps/web/src/lib/uiContextTracker.ts
 @@ -8,6 +8,12 @@ import {

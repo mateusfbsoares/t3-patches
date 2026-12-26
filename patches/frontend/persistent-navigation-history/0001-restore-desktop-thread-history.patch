@@ -1,8 +1,8 @@
 diff --git a/apps/web/src/appInit.tsx b/apps/web/src/appInit.tsx
-index 338906cc880..0b6f3f21b7a 100644
+index 7d073b30..52b74315 100644
 --- a/apps/web/src/appInit.tsx
 +++ b/apps/web/src/appInit.tsx
-@@ -62,6 +62,7 @@ import {
+@@ -64,6 +64,7 @@ import { isLocalEnvironmentDisabled } from "./localEnvironment";
  import { startProviderAuthDelivery } from "./providerAuthDelivery";
  import { getRouter, type AppRouter } from "./router";
  import { useThreadPopoutStore } from "./threadPopoutStore";
@@ -10,7 +10,7 @@ index 338906cc880..0b6f3f21b7a 100644
  import { appAtomRegistry } from "./rpc/atomRegistry";
  import { environmentProjects } from "./state/projects";
  import { primaryRelayTracingAllowedAtom, primaryServerConfigAtom } from "./state/server";
-@@ -278,9 +279,10 @@ function startThreadOverlayRetention(router: AppRouter): void {
+@@ -282,9 +283,10 @@ function startThreadOverlayRetention(router: AppRouter): void {
   * Starts every app-lifetime service once, before the first render, and returns the router.
   * They run for the life of the page, so their disposers are dropped here.
   */
@@ -24,7 +24,7 @@ index 338906cc880..0b6f3f21b7a 100644
    const router = getRouter(isElectron ? createHashHistory() : createBrowserHistory());
 diff --git a/apps/web/src/desktopNavigationPersistence.ts b/apps/web/src/desktopNavigationPersistence.ts
 new file mode 100644
-index 00000000000..15fa1bd7921
+index 00000000..15fa1bd7
 --- /dev/null
 +++ b/apps/web/src/desktopNavigationPersistence.ts
 @@ -0,0 +1,99 @@
@@ -128,10 +128,10 @@ index 00000000000..15fa1bd7921
 +  navigation.addEventListener("currententrychange", saveNavigation);
 +}
 diff --git a/apps/web/src/main.tsx b/apps/web/src/main.tsx
-index 21a4ca668d9..f61f670ce1f 100644
+index 5968420c..1009c57f 100644
 --- a/apps/web/src/main.tsx
 +++ b/apps/web/src/main.tsx
-@@ -16,49 +16,49 @@ import { chunkLoadState } from "./lib/chunkReloadGuard";
+@@ -18,52 +18,52 @@ import "./patchReport";
  const stopTrackingKeyboardLayout = trackKeyboardLayout();
  import.meta.hot?.dispose(stopTrackingKeyboardLayout);
  
@@ -177,6 +177,9 @@ index 21a4ca668d9..f61f670ce1f 100644
  
 -export const startup = Promise.all([
 -  managedAuthShellModule?.then((module) => module.default) ?? null,
+-  hasCloudPublicConfig(cloudConfig)
+-    ? preloadConnectOnboardingDialog().catch(() => undefined)
+-    : null,
 -  // Chained so settings have usually hydrated; English resolves without a chunk load.
 -  initialRouteLoad.then(whenLocaleReady),
 -])
@@ -199,6 +202,9 @@ index 21a4ca668d9..f61f670ce1f 100644
 -  });
 +  return Promise.all([
 +    managedAuthShellModule?.then((module) => module.default) ?? null,
++    hasCloudPublicConfig(cloudConfig)
++      ? preloadConnectOnboardingDialog().catch(() => undefined)
++      : null,
 +    // Chained so settings have usually hydrated; English resolves without a chunk load.
 +    initialRouteLoad.then(whenLocaleReady),
 +  ])

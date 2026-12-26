@@ -8,8 +8,8 @@
       "file": "apps/web/src/lib/terminalFocus.ts",
       "from": "export function restoreFocusOnThreadEnter(",
       "to": "\n}",
-      "fingerprint": "a60dcb5f286390e1"
+      "fingerprint": "2c0b06ef77bd12d8"
     }
   ],
-  "reviewed": "v0.1.18-nightly.20261223.6670"
+  "reviewed": "v0.1.19-nightly.20261226.6820"
 }

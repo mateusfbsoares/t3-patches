@@ -1,8 +1,8 @@
 diff --git a/apps/web/src/components/ChatView.tsx b/apps/web/src/components/ChatView.tsx
-index 7d07856..3bb91d7 100644
+index 685974f2..c19110ad 100644
 --- a/apps/web/src/components/ChatView.tsx
 +++ b/apps/web/src/components/ChatView.tsx
-@@ -379,6 +379,7 @@ import {
+@@ -380,6 +380,7 @@ import {
    type ComposerPromptHistory,
  } from "./chat/composerPromptHistory";
  import { DraftHeroHeadline } from "./chat/DraftHeroHeadline";
@@ -10,7 +10,7 @@ index 7d07856..3bb91d7 100644
  import { ExpandedImageDialogHost, openExpandedImagePreview } from "./chat/ExpandedImageDialog";
  import { pendingDraftWork } from "./chat/pendingDraftWork";
  import {
-@@ -4493,6 +4494,25 @@ export default function ChatView(props: ChatViewProps) {
+@@ -4509,6 +4510,25 @@ export default function ChatView(props: ChatViewProps) {
                            activeProjectRef={activeProjectRef}
                            activeProjectTitle={activeProject?.title ?? null}
                          />
@@ -38,7 +38,7 @@ index 7d07856..3bb91d7 100644
                    ) : null}
 diff --git a/apps/web/src/components/RunUsageCoordinator.tsx b/apps/web/src/components/RunUsageCoordinator.tsx
 new file mode 100644
-index 0000000..615bd5c
+index 00000000..615bd5c1
 --- /dev/null
 +++ b/apps/web/src/components/RunUsageCoordinator.tsx
 @@ -0,0 +1,145 @@
@@ -189,7 +189,7 @@ index 0000000..615bd5c
 +}
 diff --git a/apps/web/src/components/chat/DraftHeroUsage.tsx b/apps/web/src/components/chat/DraftHeroUsage.tsx
 new file mode 100644
-index 0000000..e82cd11
+index 00000000..e82cd115
 --- /dev/null
 +++ b/apps/web/src/components/chat/DraftHeroUsage.tsx
 @@ -0,0 +1,43 @@
@@ -238,7 +238,7 @@ index 0000000..e82cd11
 +}
 diff --git a/apps/web/src/components/chat/RunUsageGrid.tsx b/apps/web/src/components/chat/RunUsageGrid.tsx
 new file mode 100644
-index 0000000..0abb942
+index 00000000..0abb9425
 --- /dev/null
 +++ b/apps/web/src/components/chat/RunUsageGrid.tsx
 @@ -0,0 +1,168 @@
@@ -412,7 +412,7 @@ index 0000000..0abb942
 +}
 diff --git a/apps/web/src/components/chat/RunUsageLine.tsx b/apps/web/src/components/chat/RunUsageLine.tsx
 new file mode 100644
-index 0000000..106e1da
+index 00000000..106e1da0
 --- /dev/null
 +++ b/apps/web/src/components/chat/RunUsageLine.tsx
 @@ -0,0 +1,290 @@
@@ -707,10 +707,10 @@ index 0000000..106e1da
 +  return <UsageRows rows={gridRows} ownLabel={gt`Used for this response`} details={details} />;
 +}
 diff --git a/apps/web/src/components/chat/TimelineAssistantRows.tsx b/apps/web/src/components/chat/TimelineAssistantRows.tsx
-index 2d6360d..52386d0 100644
+index b03bc74f..af4f8bfb 100644
 --- a/apps/web/src/components/chat/TimelineAssistantRows.tsx
 +++ b/apps/web/src/components/chat/TimelineAssistantRows.tsx
-@@ -25,6 +25,7 @@ import { ThreadFindTimelineContext } from "./ThreadFindProvider";
+@@ -27,6 +27,7 @@ import { ThreadFindTimelineContext } from "./ThreadFindProvider";
  import { HtmlRenderFrame } from "./HtmlRenderFrame";
  import { McpAppFrame } from "./McpAppFrame";
  import { readResponseSubagents, useAssistantMessageText } from "../../state/entities";
@@ -718,7 +718,7 @@ index 2d6360d..52386d0 100644
  import { MessageCopyButton } from "./MessageCopyButton";
  import { AssistantCitationSource } from "./AssistantCitationSource";
  import { resolveAssistantMessageCopyState } from "./MessagesTimeline.logic";
-@@ -127,6 +128,7 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
+@@ -133,6 +134,7 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
              copyStreaming={row.assistantCopyStreaming}
            />
          ) : null}
@@ -726,7 +726,7 @@ index 2d6360d..52386d0 100644
        </div>
      </>
    );
-@@ -253,6 +255,7 @@ export function AssistantMetaTimelineRow({
+@@ -259,6 +261,7 @@ export function AssistantMetaTimelineRow({
          copyStreaming={row.assistantCopyStreaming}
          alwaysVisible
        />
@@ -735,7 +735,7 @@ index 2d6360d..52386d0 100644
    );
  }
 diff --git a/apps/web/src/components/chat/composerProviderState.tsx b/apps/web/src/components/chat/composerProviderState.tsx
-index fb57dd3..0576522 100644
+index fb57dd37..05765224 100644
 --- a/apps/web/src/components/chat/composerProviderState.tsx
 +++ b/apps/web/src/components/chat/composerProviderState.tsx
 @@ -6,12 +6,14 @@ import type { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/
@@ -782,7 +782,7 @@ index fb57dd3..0576522 100644
    input: {
 diff --git a/apps/web/src/components/chat/composerReasoningLabel.test.ts b/apps/web/src/components/chat/composerReasoningLabel.test.ts
 new file mode 100644
-index 0000000..7554abd
+index 00000000..7554abdc
 --- /dev/null
 +++ b/apps/web/src/components/chat/composerReasoningLabel.test.ts
 @@ -0,0 +1,33 @@
@@ -821,7 +821,7 @@ index 0000000..7554abd
 +});
 diff --git a/apps/web/src/components/chat/resetCredits.test.ts b/apps/web/src/components/chat/resetCredits.test.ts
 new file mode 100644
-index 0000000..6ab4d0b
+index 00000000..6ab4d0be
 --- /dev/null
 +++ b/apps/web/src/components/chat/resetCredits.test.ts
 @@ -0,0 +1,48 @@
@@ -875,7 +875,7 @@ index 0000000..6ab4d0b
 +});
 diff --git a/apps/web/src/components/chat/resetCredits.ts b/apps/web/src/components/chat/resetCredits.ts
 new file mode 100644
-index 0000000..d4fc68a
+index 00000000..d4fc68a0
 --- /dev/null
 +++ b/apps/web/src/components/chat/resetCredits.ts
 @@ -0,0 +1,101 @@
@@ -982,7 +982,7 @@ index 0000000..d4fc68a
 +}
 diff --git a/apps/web/src/components/chat/runUsage.logic.test.ts b/apps/web/src/components/chat/runUsage.logic.test.ts
 new file mode 100644
-index 0000000..f79a154
+index 00000000..f79a154a
 --- /dev/null
 +++ b/apps/web/src/components/chat/runUsage.logic.test.ts
 @@ -0,0 +1,270 @@
@@ -1258,7 +1258,7 @@ index 0000000..f79a154
 +});
 diff --git a/apps/web/src/components/chat/runUsage.logic.ts b/apps/web/src/components/chat/runUsage.logic.ts
 new file mode 100644
-index 0000000..b32c053
+index 00000000..b32c053d
 --- /dev/null
 +++ b/apps/web/src/components/chat/runUsage.logic.ts
 @@ -0,0 +1,419 @@
@@ -1683,7 +1683,7 @@ index 0000000..b32c053
 +}
 diff --git a/apps/web/src/components/chat/runUsageStore.ts b/apps/web/src/components/chat/runUsageStore.ts
 new file mode 100644
-index 0000000..a046016
+index 00000000..a0460168
 --- /dev/null
 +++ b/apps/web/src/components/chat/runUsageStore.ts
 @@ -0,0 +1,73 @@
@@ -1762,7 +1762,7 @@ index 0000000..a046016
 +}
 diff --git a/apps/web/src/components/chat/runUsageTracker.test.ts b/apps/web/src/components/chat/runUsageTracker.test.ts
 new file mode 100644
-index 0000000..72ea4ac
+index 00000000..72ea4ac4
 --- /dev/null
 +++ b/apps/web/src/components/chat/runUsageTracker.test.ts
 @@ -0,0 +1,163 @@
@@ -1931,7 +1931,7 @@ index 0000000..72ea4ac
 +});
 diff --git a/apps/web/src/components/chat/runUsageTracker.ts b/apps/web/src/components/chat/runUsageTracker.ts
 new file mode 100644
-index 0000000..608b2aa
+index 00000000..608b2aa8
 --- /dev/null
 +++ b/apps/web/src/components/chat/runUsageTracker.ts
 @@ -0,0 +1,214 @@
@@ -2150,7 +2150,7 @@ index 0000000..608b2aa
 +  };
 +}
 diff --git a/apps/web/src/routes/__root.tsx b/apps/web/src/routes/__root.tsx
-index fc9a6a4..9da3cb9 100644
+index 4422dcc5..0c5065fe 100644
 --- a/apps/web/src/routes/__root.tsx
 +++ b/apps/web/src/routes/__root.tsx
 @@ -37,6 +37,7 @@ import { SshPasswordPromptDialog } from "../components/desktop/SshPasswordPrompt
@@ -2167,5 +2167,5 @@ index fc9a6a4..9da3cb9 100644
        {isElectron ? <RunningThreadKeepAlive /> : null}
 +      <RunUsageCoordinator />
        <RelayClientInstallDialog />
-       <ConnectOnboardingDialog />
+       <ConnectOnboardingDialogHost />
        <SshPasswordPromptDialog />

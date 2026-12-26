@@ -1,8 +1,8 @@
 diff --git a/apps/web/src/components/chat/ChatComposer.tsx b/apps/web/src/components/chat/ChatComposer.tsx
-index c14838887f..f3510467c9 100644
+index 19eec072..7ade8d3a 100644
 --- a/apps/web/src/components/chat/ChatComposer.tsx
 +++ b/apps/web/src/components/chat/ChatComposer.tsx
-@@ -3775,10 +3775,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+@@ -3896,10 +3896,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
        runtimeMode: compatibleRuntimeMode,
        runtimeModeCeilingDenial,
        runtimeModeLimits,
@@ -14,7 +14,7 @@ index c14838887f..f3510467c9 100644
          !requiresSelections,
        target,
      });
-@@ -5123,7 +5122,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+@@ -5249,7 +5248,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                        answers={activePendingDraftAnswers}
                        questionIndex={activePendingQuestionIndex}
                        onToggleOption={onSelectActivePendingUserInputOption}
@@ -22,7 +22,7 @@ index c14838887f..f3510467c9 100644
                        onDismiss={onDismissActivePendingUserInput}
                      />
                    </FileLinkOpenerContext>
-@@ -5390,7 +5388,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+@@ -5526,7 +5524,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                              ? gt`Choose an option above`
                              : activePendingProgress.activeQuestion?.options.length === 0
                                ? gt`Type your answer`
@@ -32,7 +32,7 @@ index c14838887f..f3510467c9 100644
                              ? gt`Choose a project above to start a thread`
                              : showProviderUnavailable
 diff --git a/apps/web/src/components/chat/ComposerPendingUserInputPanel.browser.test.tsx b/apps/web/src/components/chat/ComposerPendingUserInputPanel.browser.test.tsx
-index 48f07cd0e3..b449490546 100644
+index 48f07cd0..b4494905 100644
 --- a/apps/web/src/components/chat/ComposerPendingUserInputPanel.browser.test.tsx
 +++ b/apps/web/src/components/chat/ComposerPendingUserInputPanel.browser.test.tsx
 @@ -39,7 +39,6 @@ function panel(onToggleOption: (questionId: string, optionValue: string) => bool
@@ -52,7 +52,7 @@ index 48f07cd0e3..b449490546 100644
        />
      </div>
 diff --git a/apps/web/src/components/chat/ComposerPendingUserInputPanel.navigation.browser.test.tsx b/apps/web/src/components/chat/ComposerPendingUserInputPanel.navigation.browser.test.tsx
-index a2db06dd8d..78eab4ecf5 100644
+index e1b49cd2..78eab4ec 100644
 --- a/apps/web/src/components/chat/ComposerPendingUserInputPanel.navigation.browser.test.tsx
 +++ b/apps/web/src/components/chat/ComposerPendingUserInputPanel.navigation.browser.test.tsx
 @@ -5,7 +5,6 @@ import {
@@ -77,7 +77,7 @@ index a2db06dd8d..78eab4ecf5 100644
  import { pendingDraftWork } from "./pendingDraftWork";
  import { usePendingThreadRequests, usePendingUserInputDraft } from "./usePendingThreadRequests";
  
-@@ -211,77 +206,6 @@ it("stays on an unanswered question or one with pending draft work when the comp
+@@ -211,83 +206,6 @@ it("stays on an unanswered question or one with pending draft work when the comp
    await expect.element(screen.getByRole("status")).toHaveTextContent("Question 2");
  });
  
@@ -145,8 +145,14 @@ index a2db06dd8d..78eab4ecf5 100644
 -    />,
 -  );
 -  using _timers = fakeTimers();
--  await userEvent.click(screen.getByRole("button", { name: /Incremental/ }));
--  await userEvent.type(screen.getByRole("textbox", { name: "Answer" }), "s");
+-  // userEvent.click and type advance fake timers while they run; keyboard does not.
+-  screen
+-    .getByRole("button", { name: /Incremental/ })
+-    .element()
+-    .focus();
+-  await userEvent.keyboard("{Enter}");
+-  screen.getByRole("textbox", { name: "Answer" }).element().focus();
+-  await userEvent.keyboard("s");
 -  await act(() => vi.advanceTimersByTime(200));
 -  await expect.element(screen.getByText("Choose for question 1")).toBeVisible();
 -  await expect.element(screen.getByRole("textbox", { name: "Answer" })).toHaveValue("s");
@@ -155,7 +161,7 @@ index a2db06dd8d..78eab4ecf5 100644
  it("isolates drafts by environment, thread and request and discards only resolved requests", async () => {
    using _timers = fakeTimers();
    const environmentId = EnvironmentId.make("scope-environment");
-@@ -336,113 +260,17 @@ it("isolates drafts by environment, thread and request and discards only resolve
+@@ -342,113 +260,17 @@ it("isolates drafts by environment, thread and request and discards only resolve
    }
  });
  
@@ -180,12 +186,9 @@ index a2db06dd8d..78eab4ecf5 100644
 -    "displaced",
 -    "question-0",
 -  );
-+it("sends the typed note along with the chosen option, in either order", async () => {
-+  const environmentId = EnvironmentId.make("note-environment");
-+  const projection = questionProjection(threadRef.threadId, ["note"]);
-   await using _screen = await render(
-     <PendingRequestsProbe environmentId={environmentId} projection={projection} />,
-   );
+-  await using _screen = await render(
+-    <PendingRequestsProbe environmentId={environmentId} projection={projection} />,
+-  );
 -  if (text) {
 -    await act(() => requests.onChangeActivePendingUserInputCustomAnswer("question-0", text));
 -  }
@@ -244,9 +247,12 @@ index a2db06dd8d..78eab4ecf5 100644
 -    "Reference work",
 -  );
 -  const answer = `Like ${formatInlineContextReference(threadContextReference(reference))}`;
--  await using _screen = await render(
--    <PendingRequestsProbe environmentId={environmentId} projection={projection} />,
--  );
++it("sends the typed note along with the chosen option, in either order", async () => {
++  const environmentId = EnvironmentId.make("note-environment");
++  const projection = questionProjection(threadRef.threadId, ["note"]);
+   await using _screen = await render(
+     <PendingRequestsProbe environmentId={environmentId} projection={projection} />,
+   );
 -  const store = useComposerDraftStore.getState();
 -  await act(() => requests.onChangeActivePendingUserInputCustomAnswer("question-0", answer));
 -  store.setThreadContexts(questionDraft, [reference]);
@@ -278,7 +284,7 @@ index a2db06dd8d..78eab4ecf5 100644
 +  expect(requests.activePendingProgress?.resolvedAnswer).toBe("Incremental\n\none by one");
  });
 diff --git a/apps/web/src/components/chat/ComposerPendingUserInputPanel.tsx b/apps/web/src/components/chat/ComposerPendingUserInputPanel.tsx
-index 548b1055e4..1ffb49a953 100644
+index 00fcd937..9daeac32 100644
 --- a/apps/web/src/components/chat/ComposerPendingUserInputPanel.tsx
 +++ b/apps/web/src/components/chat/ComposerPendingUserInputPanel.tsx
 @@ -8,13 +8,10 @@ import {
@@ -451,7 +457,7 @@ index 548b1055e4..1ffb49a953 100644
                          handleOptionSelection(activeQuestion.id, optionValue);
                        }}
 diff --git a/apps/web/src/components/chat/usePendingThreadRequests.ts b/apps/web/src/components/chat/usePendingThreadRequests.ts
-index 80374194be..1975d5609b 100644
+index 80374194..1975d560 100644
 --- a/apps/web/src/components/chat/usePendingThreadRequests.ts
 +++ b/apps/web/src/components/chat/usePendingThreadRequests.ts
 @@ -559,64 +559,6 @@ export function usePendingThreadRequests(input: {
@@ -529,7 +535,7 @@ index 80374194be..1975d5609b 100644
    };
    const onSelectActivePendingUserInputOptionStable = useStableCallback(
 diff --git a/packages/client-runtime/src/state/pendingUserInput.test.ts b/packages/client-runtime/src/state/pendingUserInput.test.ts
-index 6500629971..9ddc6627ea 100644
+index 65006299..9ddc6627 100644
 --- a/packages/client-runtime/src/state/pendingUserInput.test.ts
 +++ b/packages/client-runtime/src/state/pendingUserInput.test.ts
 @@ -32,13 +32,15 @@ const nativeChoiceQuestion = {
@@ -555,7 +561,7 @@ index 6500629971..9ddc6627ea 100644
  
    it("lets an optional text question stay blank", () => {
 diff --git a/packages/client-runtime/src/state/pendingUserInput.ts b/packages/client-runtime/src/state/pendingUserInput.ts
-index b1d0de07f2..a7fb59d441 100644
+index b1d0de07..a7fb59d4 100644
 --- a/packages/client-runtime/src/state/pendingUserInput.ts
 +++ b/packages/client-runtime/src/state/pendingUserInput.ts
 @@ -75,14 +75,17 @@ export function resolvePendingUserInputAnswer(
