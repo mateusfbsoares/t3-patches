@@ -10,3 +10,5 @@ Everything that appears on hover appears and vanishes at once.
 Popups you can point into still stay open while the pointer travels to them. Delays that are not hover, such as holding a key to list history, are unchanged.
 
 It applies last, on top of the full set.
+
+[Fork branch](https://github.com/mateusfbsoares/t3code/tree/z-zero-hover-delays)

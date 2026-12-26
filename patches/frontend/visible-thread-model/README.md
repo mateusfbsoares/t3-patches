@@ -10,3 +10,5 @@ Shows each thread's provider icon and exact model name in sidebar thread cards a
 Run `./install.sh visible-thread-model` from the repository root, then [activate the frontend](../../../README.md#activate-once).
 
 **Retire when** upstream shows each thread's model name in sidebar cards and tab hover previews.
+
+[Fork branch](https://github.com/mateusfbsoares/t3code/tree/visible-thread-model)

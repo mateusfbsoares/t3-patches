@@ -29,3 +29,5 @@ Requires [Sidebar Tabs](../sidebar-tabs) and is built on top of the full patch s
 **Retire when** an official nightly keeps these threads in Working and names the side chats. The open [upstream pull request](https://github.com/pingdotgg/t3code/pull/28686) does only the first part; if it is merged, reduce this patch to the list. Every rebuild for a new version compares the official rule for working threads with the one listed in [upstream.json](upstream.json), and notifies when it changes.
 
 [Upstream report](https://github.com/pingdotgg/t3code/issues/28659) · [Upstream idea](https://github.com/pingdotgg/t3code/discussions/51728)
+
+[Fork branch](https://github.com/mateusfbsoares/t3code/tree/working-side-chats)

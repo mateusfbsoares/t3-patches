@@ -1,0 +1,135 @@
+#!/usr/bin/env python3
+"""Publish one branch per frontend feature to the T3 Code fork and link it from the catalog.
+
+Usage: bin/sync-branches <clone of the fork> <upstream tag> [--push] [feature...]
+
+The clone needs a remote for the fork (--remote, default "fork") and the tag fetched.
+Only committed patches are published. An existing branch is never force-pushed: the new
+state is added on top of it. Without --push nothing is published.
+"""
+import argparse, hashlib, os, re, subprocess, sys, tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+URL = "https://github.com/mateusfbsoares/t3code/tree/"
+
+
+def git(repo, *args, env=None, check=True):
+    done = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True,
+                          env={**os.environ, **(env or {})})
+    if check and done.returncode:
+        sys.exit(f"git {' '.join(args)}: {done.stderr.strip()}")
+    return done.stdout.strip() if done.returncode == 0 else None
+
+
+def patches(name):
+    return git(ROOT, "ls-files", f"patches/frontend/{name}/*.patch").splitlines()
+
+
+def features():
+    files = git(ROOT, "ls-files", "patches/frontend/*.patch").splitlines()
+    return sorted({f.split("/")[2] for f in files}, key=lambda n: f"{n}/")
+
+
+def requirements(name, known, seen=None):
+    """Features named after "Requires" or "Applies on top of" in the README, transitively."""
+    seen = set() if seen is None else seen
+    text = (ROOT / "patches/frontend" / name / "README.md").read_text()
+    titles = {title(n).lower(): n for n in known}
+    for sentence in re.findall(r"Requires [^\n]*?(?:\.(?=\s|$)|$)", text, re.M):
+        found = set(re.findall(r"\]\(\.\./([a-z0-9-]+)", sentence))
+        found |= {n for t, n in titles.items() if t in sentence.lower()}
+        for dep in found & set(known) - {name} - seen:
+            seen.add(dep)
+            requirements(dep, known, seen)
+    return seen
+
+
+def title(name):
+    return (ROOT / "patches/frontend" / name / "README.md").read_text().split("\n")[0].lstrip("# ").strip()
+
+
+def apply(repo, base, names, message):
+    """Commit the patches of these features on top of base. None if one does not apply."""
+    with tempfile.TemporaryDirectory() as tmp:
+        env = {"GIT_INDEX_FILE": f"{tmp}/index"}
+        git(repo, "read-tree", base, env=env)
+        for name in names:
+            for patch in patches(name):
+                if git(repo, "apply", "--cached", str(ROOT / patch), env=env, check=False) is None:
+                    return None
+        tree = git(repo, "write-tree", env=env)
+    return git(repo, "commit-tree", tree, "-p", base, "-m", message)
+
+
+def build(repo, tag, base, name, known):
+    order = known.index
+    deps = sorted(requirements(name, known), key=order)
+    for prerequisites in (deps, [n for n in known[:order(name)]], [n for n in known if n != name]):
+        start = base
+        if prerequisites:
+            start = apply(repo, base, prerequisites, f"Apply the patches {name} builds on to {tag}")
+        if start and apply(repo, start, [name], "probe"):
+            return start, prerequisites
+    return None, None
+
+
+def link(name):
+    """Add the branch link to the feature README and to both catalog tables."""
+    url = URL + name
+    readme = ROOT / "patches/frontend" / name / "README.md"
+    text = readme.read_text()
+    if f"({url})" not in text:
+        readme.write_text(text.rstrip("\n") + f"\n\n[Fork branch]({url})\n")
+    for table in (ROOT / "README.md", ROOT / "PATCHES.md"):
+        text = table.read_text()
+        cell = f"(patches/frontend/{name}) |"
+        table.write_text(text.replace(cell, f"(patches/frontend/{name}) · [branch]({url}) |"))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("repo")
+    parser.add_argument("tag")
+    parser.add_argument("names", nargs="*")
+    parser.add_argument("--remote", default="fork")
+    parser.add_argument("--push", action="store_true")
+    args = parser.parse_args()
+    email = git(args.repo, "config", "user.email")
+    if not email.endswith("@users.noreply.github.com"):
+        sys.exit("Set a GitHub noreply user.email in the clone first.")
+    base = git(args.repo, "rev-parse", "--verify", f"refs/tags/{args.tag}^{{commit}}")
+    git(args.repo, "fetch", "-q", args.remote)
+    known = features()
+    refs, failed = [], []
+    for name in args.names or known:
+        start, prerequisites = build(args.repo, args.tag, base, name, known)
+        if not start:
+            failed.append(name)
+            continue
+        content = b"".join((ROOT / p).read_bytes() for p in patches(name))
+        mark = f"Patches: {hashlib.sha256(content).hexdigest()[:16]} on {args.tag}"
+        old = git(args.repo, "rev-parse", "--verify", "-q",
+                  f"refs/remotes/{args.remote}/{name}", check=False)
+        if old and mark in git(args.repo, "log", "-1", "--format=%B", old):
+            print(f"{name}: up to date")
+        else:
+            commit = apply(args.repo, start, [name], f"Apply {name} to {args.tag}\n\n{mark}")
+            if old:
+                tree = git(args.repo, "rev-parse", f"{commit}^{{tree}}")
+                commit = git(args.repo, "commit-tree", tree, "-p", old, "-p", commit, "-m",
+                             f"Update {name} to {args.tag}\n\n{mark}")
+            refs.append(f"{commit}:refs/heads/{name}")
+            print(f"{name}: {'update' if old else 'new'}, {len(prerequisites)} prerequisites")
+    if args.push:
+        if refs:
+            git(args.repo, "push", "-q", args.remote, *refs)
+        for name in args.names or known:
+            if name not in failed:
+                link(name)
+    print(f"{len(refs)} {'pushed' if args.push else 'to push'}, {len(failed)} failed: {' '.join(failed)}")
+    sys.exit(1 if failed else 0)
+
+
+if __name__ == "__main__":
+    main()

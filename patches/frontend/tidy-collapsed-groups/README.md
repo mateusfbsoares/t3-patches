@@ -9,3 +9,5 @@ Leaving a group also collapses it: open a thread outside the group and its headi
 Run `./install.sh tidy-collapsed-groups` from the repository root, then [activate the frontend](../../../README.md#activate-once).
 
 **Retire when** an official nightly hides the open thread's row in a collapsed group. Every rebuild for a new version compares the official code listed in [upstream.json](upstream.json), and notifies when it changes.
+
+[Fork branch](https://github.com/mateusfbsoares/t3code/tree/tidy-collapsed-groups)

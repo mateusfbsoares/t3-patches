@@ -14,3 +14,5 @@ Related upstream idea: [Highlight quoted passages and cite faster](https://githu
 Run `./install.sh citation-hover-preview` from the repository root, then [activate the frontend](../../../README.md#activate-once).
 
 **Retire when** an official nightly highlights a hovered citation's source and shows where an off-screen one is.
+
+[Fork branch](https://github.com/mateusfbsoares/t3code/tree/citation-hover-preview)

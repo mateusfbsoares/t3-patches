@@ -11,3 +11,5 @@ Requires [Sidebar Tabs](../sidebar-tabs), [Working Side Chats](../working-side-c
 Run `./install.sh sidebar-tabs tidy-collapsed-groups working-side-chats workspace-thread-subgroups workspace-waiting-group-in-inbox` from the repository root, then [activate the frontend](../../../README.md#activate-once).
 
 **Retire when** official T3 Code can show a group's waiting threads in the inbox.
+
+[Fork branch](https://github.com/mateusfbsoares/t3code/tree/workspace-waiting-group-in-inbox)

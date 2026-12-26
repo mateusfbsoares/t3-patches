@@ -10,3 +10,5 @@ While a side chat is open next to the main thread, a thin accent line marks the 
 Run `./install.sh side-chat-focus` from the repository root, then [activate the frontend](../../../README.md#activate-once).
 
 **Retire when** an official nightly shows which chat has focus. Every rebuild for a new version compares the official rule for which chat owns a key with the one listed in [upstream.json](upstream.json), and notifies when it changes.
+
+[Fork branch](https://github.com/mateusfbsoares/t3code/tree/side-chat-focus)

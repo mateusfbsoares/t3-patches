@@ -14,3 +14,5 @@ Requires Response Usage and Sidebar Tabs, and applies after every patch that cha
 Run `./install.sh response-usage sidebar-tabs workspace-z-usage-row-threads` from the repository root, then [activate the frontend](../../../README.md#activate-once).
 
 **Retire when** upstream shows each provider's threads next to its limits.
+
+[Fork branch](https://github.com/mateusfbsoares/t3code/tree/workspace-z-usage-row-threads)

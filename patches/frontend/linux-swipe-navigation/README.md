@@ -11,3 +11,5 @@ The desktop app reports when your fingers lift. If that report never comes, the 
 Run `./install.sh linux-swipe-navigation` from the repository root, then [activate the frontend](../../../README.md#activate-once).
 
 **Retire when** an official nightly turns the gesture on for Linux. Every rebuild compares the official swipe component with the one listed in [upstream.json](upstream.json), and notifies when it changes.
+
+[Fork branch](https://github.com/mateusfbsoares/t3code/tree/linux-swipe-navigation)

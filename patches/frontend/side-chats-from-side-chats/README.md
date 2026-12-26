@@ -10,3 +10,5 @@
 Requires [Side Chats in Pop-outs](../side-chat-popouts). Run `./install.sh side-chat-popouts side-chats-from-side-chats` from the repository root, then [activate the frontend](../../../README.md#activate-once).
 
 **Retire when** an official nightly starts side chats from side chats. Every rebuild for a new version compares the official refusal with the one listed in [upstream.json](upstream.json), and notifies when it changes.
+
+[Fork branch](https://github.com/mateusfbsoares/t3code/tree/side-chats-from-side-chats)

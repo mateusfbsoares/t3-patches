@@ -19,3 +19,5 @@ Run `./install.sh working-time-without-idle` from the repository root, then [act
 No upstream idea yet.
 
 **Retire when** an official nightly leaves sleep out of these durations. Every rebuild checks the duration label in `SidebarThreadRow.tsx` against [upstream.json](upstream.json).
+
+[Fork branch](https://github.com/mateusfbsoares/t3code/tree/working-time-without-idle)

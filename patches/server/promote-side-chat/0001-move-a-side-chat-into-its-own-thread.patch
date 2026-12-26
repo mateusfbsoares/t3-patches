@@ -1,0 +1,794 @@
+From 5ef5d6de3d6725b1e61246f4824501af8f50612b Mon Sep 17 00:00:00 2001
+From: mateusfbsoares <43099047+mateusfbsoares@users.noreply.github.com>
+Date: Sat, 26 Dec 2026 15:25:25 -0300
+Subject: [PATCH] feat: move a side chat into its own thread
+
+A side chat lives inside its parent: it is hidden from thread lists and is
+deleted or archived with it. The new thread.side-chat.promote command clears
+that lineage, also while turns are running, through the existing
+thread.metadata-updated event. The thread keeps showing only its own messages.
+---
+ .../src/environment/ServerEnvironment.ts      |  1 +
+ .../Orchestrator.control-reads.test.ts        | 65 +++++++++++++++
+ .../src/orchestration-v2/Orchestrator.ts      | 79 ++++++++++++++++++-
+ .../src/orchestration-v2/ProjectionStore.ts   | 10 ++-
+ .../ProviderTurnStartService.ts               |  3 +-
+ apps/server/testkit/OrchestratorScenario.ts   |  1 +
+ .../src/components/chat/SideThreadPane.tsx    | 59 +++++++++++++-
+ apps/web/src/i18n/translations/de.json        |  2 +
+ apps/web/src/i18n/translations/en.json        |  2 +
+ apps/web/src/i18n/translations/es.json        |  2 +
+ apps/web/src/i18n/translations/fr.json        |  2 +
+ apps/web/src/i18n/translations/ja.json        |  2 +
+ apps/web/src/i18n/translations/ko.json        |  2 +
+ apps/web/src/i18n/translations/pl.json        |  2 +
+ apps/web/src/i18n/translations/pt-BR.json     |  2 +
+ apps/web/src/i18n/translations/ru.json        |  2 +
+ apps/web/src/i18n/translations/sv.json        |  2 +
+ apps/web/src/i18n/translations/zh.json        |  2 +
+ apps/web/src/state/entities.ts                | 13 +++
+ .../client-runtime/src/operations/commands.ts | 11 +++
+ .../src/state/threadCommands.ts               |  2 +
+ packages/client-runtime/src/threadOrigin.ts   |  4 +-
+ packages/contracts/src/environment.ts         |  2 +
+ packages/contracts/src/orchestrationV2.ts     | 15 ++++
+ 24 files changed, 281 insertions(+), 6 deletions(-)
+
+diff --git a/apps/server/src/environment/ServerEnvironment.ts b/apps/server/src/environment/ServerEnvironment.ts
+index 52654bd720..c4e100ed0b 100644
+--- a/apps/server/src/environment/ServerEnvironment.ts
++++ b/apps/server/src/environment/ServerEnvironment.ts
+@@ -242,6 +242,7 @@ export const make = Effect.gen(function* () {
+       reviewFileGroups: true,
+       issueTrackerAccounts: true,
+       sideChats: true,
++      sideChatPromotion: true,
+       vcsBranchStatus: true,
+       inlineMessageContext: true,
+       requiredWorktreeBootstrap: true,
+diff --git a/apps/server/src/orchestration-v2/Orchestrator.control-reads.test.ts b/apps/server/src/orchestration-v2/Orchestrator.control-reads.test.ts
+index d313cee723..83d84818a5 100644
+--- a/apps/server/src/orchestration-v2/Orchestrator.control-reads.test.ts
++++ b/apps/server/src/orchestration-v2/Orchestrator.control-reads.test.ts
+@@ -21,6 +21,7 @@ import {
+   ThreadId,
+   TurnItemId,
+ } from "@t3tools/contracts/baseSchemas";
++import { isListedThreadLineage } from "@t3tools/contracts/orchestrationV2";
+ import type {
+   OrchestrationV2DomainEvent,
+   OrchestrationV2Run,
+@@ -5234,3 +5235,67 @@ it.effect("a wake reads a delegated child's history only to join an open follow-
+     assert.lengthOf(yield* tasks, 4);
+   }).pipe(Effect.provide(layerTest)),
+ );
++
++it.effect("promotes a side chat into its own thread that its source no longer takes", () =>
++  Effect.gen(function* () {
++    const orchestrator = yield* Orchestrator.OrchestratorV2;
++    const projections = yield* ProjectionStore.ProjectionStoreV2;
++    const { threadId } = yield* forkSourceThread();
++    const sideChatId = ThreadId.make("thread:promoted-side-chat");
++    yield* orchestrator.dispatch({
++      type: "thread.fork",
++      commandId: CommandId.make("open-side-chat"),
++      sourceThreadId: threadId,
++      targetThreadId: sideChatId,
++      sourcePoint: { type: "latest_stable" },
++      sideChat: true,
++      createdBy: "user",
++      creationSource: "web",
++    });
++    const promote = (id: string) =>
++      orchestrator.dispatch({
++        type: "thread.side-chat.promote",
++        commandId: CommandId.make(id),
++        threadId: sideChatId,
++      });
++    // Before the first message, the parent's context has not reached the side chat.
++    assert.isTrue(Exit.isFailure(yield* Effect.exit(promote("promote-unused"))));
++    yield* orchestrator.dispatch({
++      type: "message.dispatch",
++      commandId: CommandId.make("send-side-chat"),
++      threadId: sideChatId,
++      messageId: MessageId.make("message:side-chat"),
++      text: "What changed?",
++      attachments: [],
++      dispatchMode: { type: "start_immediately" },
++      createdBy: "user",
++      creationSource: "web",
++    });
++    const before = yield* projections.getThreadProjection(sideChatId);
++
++    // The side chat's turn is still running.
++    yield* promote("promote");
++
++    const after = yield* projections.getThreadProjection(sideChatId);
++    assert.isUndefined(after.thread.lineage.sideChat);
++    assert.deepInclude(after.thread.lineage, {
++      parentThreadId: threadId,
++      promotedSideChat: true,
++      sideChatContextThreadId: threadId,
++    });
++    assert.isTrue(isListedThreadLineage(after.thread.lineage));
++    // Its timeline does not grow the parent's history.
++    assert.deepEqual(
++      after.visibleTurnItems.map((row) => row.item.id),
++      before.visibleTurnItems.map((row) => row.item.id),
++    );
++    assert.isTrue(Exit.isFailure(yield* Effect.exit(promote("promote-again"))));
++
++    yield* orchestrator.dispatch({
++      type: "thread.delete",
++      commandId: CommandId.make("delete-source"),
++      threadId,
++    });
++    assert.isNull((yield* projections.getThreadProjection(sideChatId)).thread.deletedAt);
++  }).pipe(Effect.provide(layerTest)),
++);
+diff --git a/apps/server/src/orchestration-v2/Orchestrator.ts b/apps/server/src/orchestration-v2/Orchestrator.ts
+index 0bae8326f4..33bba9e5a0 100644
+--- a/apps/server/src/orchestration-v2/Orchestrator.ts
++++ b/apps/server/src/orchestration-v2/Orchestrator.ts
+@@ -78,6 +78,7 @@ import {
+   orchestrationV2RunWorkStartedAt,
+   RUN_STOPPED_BY_USER_REASON,
+   WORKSPACE_MISSING_ERROR_CODE,
++  startedAsSideChat,
+ } from "@t3tools/contracts/orchestrationV2";
+ import { orchestratorMcpQuestionBlocksSend } from "@t3tools/contracts/orchestratorMcp";
+ import { ProviderInstanceId, type ProviderDriverKind } from "@t3tools/contracts/providerInstance";
+@@ -883,6 +884,7 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
+     case "thread.pull-request.sync":
+     case "thread.title.regeneration.complete":
+     case "thread.workspace.move":
++    case "thread.side-chat.promote":
+     case "thread.project.adopt-folder":
+     case "thread.runtime-mode.set":
+     case "thread.interaction-mode.set":
+@@ -7537,6 +7539,73 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
+     });
+   });
+ 
++  // Emitted as a metadata update so clients and older servers read it without a new event type.
++  const dispatchSideChatPromote = Effect.fn("Orchestrator.dispatchSideChatPromote")(function* (
++    command: Extract<OrchestrationV2Command, { readonly type: "thread.side-chat.promote" }>,
++    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
++  ) {
++    const reject = (cause: string) =>
++      new OrchestratorDispatchError({
++        commandId: command.commandId,
++        commandType: command.type,
++        cause: `Thread ${command.threadId} ${cause}`,
++      });
++    const projection = yield* projectionStore
++      .getThreadRecords(command.threadId, ["runs"])
++      .pipe(
++        Effect.mapError(
++          (cause) => new OrchestratorProjectionError({ threadId: command.threadId, cause }),
++        ),
++      );
++    const thread = projection.thread;
++    const { sideChat, ...lineage } = thread.lineage;
++    if (thread.deletedAt !== null) return yield* reject("is deleted.");
++    if (sideChat !== true || lineage.parentThreadId === null) {
++      return yield* reject("is not a side chat.");
++    }
++    if (thread.archivedAt !== null) return yield* reject("is archived.");
++    // The first message delivers the parent's context, which needs the side chat lineage.
++    if (projection.runs.length === 0) return yield* reject("has no messages yet.");
++    const parent = yield* projectionStore
++      .findThread(lineage.parentThreadId)
++      .pipe(
++        Effect.mapError(
++          (cause) => new OrchestratorProjectionError({ threadId: command.threadId, cause }),
++        ),
++      );
++    const group =
++      thread.group == null &&
++      parent !== null &&
++      parent.deletedAt === null &&
++      canShareGroup(parent) &&
++      (yield* serverSettings.getSettings.pipe(Effect.orDie)).threadGroupsEnabled
++        ? (parent.group ?? undefined)
++        : undefined;
++    const now = yield* DateTime.now;
++    yield* emit(
++      events,
++      command,
++    )({
++      type: "thread.metadata-updated",
++      threadId: command.threadId,
++      providerInstanceId: thread.providerInstanceId,
++      occurredAt: now,
++      payload: {
++        ...thread,
++        ...(group === undefined ? {} : { group }),
++        ...(thread.settledOverride === "settled"
++          ? { settledOverride: "active", settledAt: null, unsettledAt: now }
++          : {}),
++        lineage: {
++          ...lineage,
++          promotedSideChat: true,
++          sideChatContextThreadId: lineage.parentThreadId,
++        },
++        updatedAt: now,
++      },
++    });
++  });
++
+   // A turn keeps the modes it started with, so a thread lowered since can hold a broader one.
+   // A turn that recorded none is taken as unrestricted.
+   const turnStartedModes = (
+@@ -11012,7 +11081,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
+             ?.providerTurnId ??
+           undefined);
+     const sideChatFork =
+-      pendingForkTransfer !== undefined && projection.thread.lineage.sideChat === true;
++      pendingForkTransfer !== undefined && startedAsSideChat(projection.thread.lineage);
+     // Opened during the parent's first turn: the digest is the whole context.
+     const sideChatWithoutSource =
+       sideChatFork && pendingForkTransfer.sourcePoint.runId === undefined;
+@@ -19804,6 +19873,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
+       case "thread.project.adopt-folder":
+         yield* dispatchThreadProjectAdoptFolder(command, events);
+         break;
++      case "thread.side-chat.promote":
++        yield* dispatchSideChatPromote(command, events);
++        break;
+       case "message.dispatch": {
+         const thread = yield* refuseNativeSubagentMessage(command);
+         yield* refuseMovedThread(command, thread.handoff);
+@@ -20725,6 +20797,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
+       // A deleted source keeps its files only for its live forks, so none may be deleted meanwhile.
+       return yield* command.sideChat === true ? locked : threadDispatch.withDeletionLock(locked);
+     }
++    // Its parent's delete or archive takes side chats, so promotion waits for either to finish.
++    if (command.type === "thread.side-chat.promote") {
++      const parentThreadId = (yield* findThread(command.threadId))?.lineage.parentThreadId;
++      if (parentThreadId != null) return yield* threadDispatch.withLock(parentThreadId, dispatch);
++    }
+     if (
+       command.type === "thread.delete" ||
+       command.type === "thread.archive" ||
+diff --git a/apps/server/src/orchestration-v2/ProjectionStore.ts b/apps/server/src/orchestration-v2/ProjectionStore.ts
+index a69298f220..327be79c4b 100644
+--- a/apps/server/src/orchestration-v2/ProjectionStore.ts
++++ b/apps/server/src/orchestration-v2/ProjectionStore.ts
+@@ -78,6 +78,7 @@ import {
+   type OrchestrationV2ThreadShell,
+   type OrchestrationV2ThreadProjection,
+   type OrchestrationV2TurnItem,
++  startedAsSideChat,
+ } from "@t3tools/contracts/orchestrationV2";
+ import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+ import { ProviderRequestKind } from "@t3tools/contracts/providerPolicy";
+@@ -2458,7 +2459,7 @@ function visibleTurnItemsThroughRun(input: {
+ 
+ // Side chats show only their own rows; the fork transfer carries the parent's context to the model.
+ function inheritedRunFork(thread: Pick<OrchestrationV2AppThread, "forkedFrom" | "lineage">) {
+-  return thread.forkedFrom?.type === "run" && thread.lineage.sideChat !== true
++  return thread.forkedFrom?.type === "run" && !startedAsSideChat(thread.lineage)
+     ? thread.forkedFrom
+     : null;
+ }
+@@ -10487,6 +10488,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
+             AND json_extract(fork.payload_json, '$.forkedFrom.type') = 'run'
+             AND json_extract(fork.payload_json, '$.forkedFrom.threadId') = ${threadId}
+             AND json_extract(fork.payload_json, '$.lineage.sideChat') IS NOT 1
++            AND json_extract(fork.payload_json, '$.lineage.promotedSideChat') IS NOT 1
+           UNION
+           SELECT child.thread_id, child.deleted_at, showing.through
+           FROM showing
+@@ -10497,6 +10499,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
+           WHERE json_extract(child.payload_json, '$.forkedFrom.type') = 'run'
+             AND json_extract(child.payload_json, '$.forkedFrom.threadId') = showing.thread_id
+             AND json_extract(child.payload_json, '$.lineage.sideChat') IS NOT 1
++            AND json_extract(child.payload_json, '$.lineage.promotedSideChat') IS NOT 1
+         )
+         SELECT
+           MAX(through) AS with_fork,
+@@ -10617,6 +10620,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
+             WHERE thread.thread_id = ${threadId}
+               AND json_extract(thread.payload_json, '$.forkedFrom.type') = 'run'
+               AND json_extract(thread.payload_json, '$.lineage.sideChat') IS NOT 1
++              AND json_extract(thread.payload_json, '$.lineage.promotedSideChat') IS NOT 1
+             UNION
+             SELECT json_extract(thread.payload_json, '$.forkedFrom.threadId')
+             FROM orchestration_v2_projection_threads AS thread
+@@ -10624,6 +10628,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
+             WHERE thread.deleted_at IS NOT NULL
+               AND json_extract(thread.payload_json, '$.forkedFrom.type') = 'run'
+               AND json_extract(thread.payload_json, '$.lineage.sideChat') IS NOT 1
++              AND json_extract(thread.payload_json, '$.lineage.promotedSideChat') IS NOT 1
+           )
+           SELECT thread.thread_id
+           FROM source
+@@ -11405,7 +11410,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
+           SELECT 1 FROM orchestration_v2_projection_threads
+           WHERE thread_id = ${threadId}
+             AND NOT (json_extract(payload_json, '$.forkedFrom.type') IS 'run'
+-              AND json_extract(payload_json, '$.lineage.sideChat') IS NOT 1)`;
++              AND json_extract(payload_json, '$.lineage.sideChat') IS NOT 1
++              AND json_extract(payload_json, '$.lineage.promotedSideChat') IS NOT 1)`;
+         if (ownRowsOnly.length === 0) return null;
+       }
+       const records = yield* getThreadRecords(threadId, []);
+diff --git a/apps/server/src/orchestration-v2/ProviderTurnStartService.ts b/apps/server/src/orchestration-v2/ProviderTurnStartService.ts
+index 765e01db6f..d0863c5212 100644
+--- a/apps/server/src/orchestration-v2/ProviderTurnStartService.ts
++++ b/apps/server/src/orchestration-v2/ProviderTurnStartService.ts
+@@ -27,6 +27,7 @@ import {
+   type OrchestrationV2RunAttempt,
+   type OrchestrationV2ThreadProjection,
+   type OrchestrationV2TurnItem,
++  startedAsSideChat,
+ } from "@t3tools/contracts/orchestrationV2";
+ import {
+   classifyCodexManagedError,
+@@ -1264,7 +1265,7 @@ export const layer: Layer.Layer<
+                     slashCommandMessageIds.has(source.userMessageId))),
+             )));
+       const isSideChatHandoff = (handoff: OrchestrationV2ContextHandoff) =>
+-        projection.thread.lineage.sideChat === true &&
++        startedAsSideChat(projection.thread.lineage) &&
+         ContextHandoffService.isSideChatContextHandoff(handoff);
+       const handoffs = projection.contextHandoffs.filter(
+         (handoff) =>
+diff --git a/apps/server/testkit/OrchestratorScenario.ts b/apps/server/testkit/OrchestratorScenario.ts
+index 8dff002431..f78f24a6db 100644
+--- a/apps/server/testkit/OrchestratorScenario.ts
++++ b/apps/server/testkit/OrchestratorScenario.ts
+@@ -150,6 +150,7 @@ function commandThreadIds(command: OrchestrationV2Command): ReadonlyArray<Thread
+     case "thread.snooze":
+     case "thread.unsnooze":
+     case "thread.auto-settle.set":
++    case "thread.side-chat.promote":
+     case "thread.pin":
+     case "thread.unpin":
+     case "thread.pin.reorder":
+diff --git a/apps/web/src/components/chat/SideThreadPane.tsx b/apps/web/src/components/chat/SideThreadPane.tsx
+index 4868c8c997..697fbfaaad 100644
+--- a/apps/web/src/components/chat/SideThreadPane.tsx
++++ b/apps/web/src/components/chat/SideThreadPane.tsx
+@@ -35,7 +35,12 @@ import {
+   type ThreadSurface,
+   useRightPanelStore,
+ } from "../../rightPanelStore";
+-import { useQuietThreadProjection, useQuietThreadShell } from "../../state/entities";
++import {
++  useQuietThreadProjection,
++  useQuietThreadShell,
++  waitForSideChatPromotion,
++} from "../../state/entities";
++import { serverEnvironment } from "../../state/server";
+ import { providersIgnoringCheckedAtAtom } from "../../state/server";
+ import { orchestrationEnvironment } from "../../state/orchestration";
+ import { useEnvironmentScope } from "../../state/session";
+@@ -219,6 +224,13 @@ export default function SideThreadPane(props: {
+   );
+   const deleteThread = useAtomCommand(threadEnvironment.delete, { reportFailure: false });
+   const interruptTurn = useAtomCommand(threadEnvironment.interruptTurn, { reportFailure: false });
++  const promoteSideChat = useAtomCommand(threadEnvironment.promoteSideChat, {
++    reportFailure: false,
++  });
++  const supportsPromotion =
++    useAtomValue(serverEnvironment.configValueAtom(parentRef.environmentId))?.environment
++      .capabilities.sideChatPromotion === true;
++  const [promoting, setPromoting] = useState(false);
+   const stopWorkflowCommand = useAtomCommand(orchestrationEnvironment.stopWorkflow, {
+     reportFailure: false,
+   });
+@@ -236,6 +248,32 @@ export default function SideThreadPane(props: {
+       });
+   };
+ 
++  const promote = async () => {
++    if (!canOperate || !canAddToChat || promoting) return;
++    setPromoting(true);
++    const result = await promoteSideChat({
++      environmentId: parentRef.environmentId,
++      input: { threadId },
++    });
++    if (result._tag === "Success") {
++      await waitForSideChatPromotion(threadRef);
++      setPromoting(false);
++      // Without a main view to move to, the tab just closes.
++      if (props.onOpenInMainView) props.onOpenInMainView();
++      else useRightPanelStore.getState().closeSurface(parentRef, surface.id);
++      return;
++    }
++    setPromoting(false);
++    if (!isAtomCommandInterrupted(result)) {
++      const error = squashAtomCommandFailure(result);
++      toastManager.add({
++        type: "error",
++        title: gt`Could not move the side chat to its own thread`,
++        description: thrownErrorMessage(error, m),
++      });
++    }
++  };
++
+   const deleteSideChat = async () => {
+     if (!canOperate || shell === null || deleting) return;
+     if (confirmThreadDelete) {
+@@ -396,6 +434,25 @@ export default function SideThreadPane(props: {
+             }
+             side="bottom"
+           />
++          {supportsPromotion ? (
++            <SharedTooltipTrigger
++              render={
++                <Button
++                  variant="ghost"
++                  size="icon-xs"
++                  aria-label={gt`Move to its own thread`}
++                  aria-disabled={!canOperate || !canAddToChat || promoting || undefined}
++                  onClick={() => void promote()}
++                >
++                  <ArrowUpRightIcon />
++                </Button>
++              }
++              label={
++                canAddToChat ? gt`Move to its own thread` : gt`Available after the first message.`
++              }
++              side="bottom"
++            />
++          ) : null}
+           <Button
+             variant="ghost"
+             size="icon-xs"
+diff --git a/apps/web/src/i18n/translations/de.json b/apps/web/src/i18n/translations/de.json
+index e66e71aa4f..1d64c08b92 100644
+--- a/apps/web/src/i18n/translations/de.json
++++ b/apps/web/src/i18n/translations/de.json
+@@ -5177,6 +5177,7 @@
+   "a64b88f40d61fcbb": "Dadurch wird sein Gesprächsverlauf dauerhaft gelöscht.",
+   "a35ead4a249eb413": "Der Nebenchat konnte nicht gelöscht werden",
+   "1c6364f171ad0ff0": "Fügt diesen Nebenchat der nächsten Nachricht des Haupt-Threads hinzu.",
++  "4d61e7e0549731b5": "In eigenen Thread verschieben",
+   "45c215da3febd92d": "Nebenchat löschen",
+   "62f78eb2a68beddf": "Nebenchat schließen",
+   "a5e57fdfde50aade": "Zum Chat hinzufügen",
+@@ -13060,6 +13061,7 @@
+   "9a471246c0b75e69": "Subagenten",
+   "87c43dba480dd8e0": "Subagenten beobachten und öffnen, die für diesen Thread laufen.",
+   "37369a29116b293b": "Zurück zu Subagenten",
++  "178f15aa8ea57b02": "Der Nebenchat konnte nicht in einen eigenen Thread verschoben werden",
+   "8d085c9ed0273724": "Gesamten Workflow stoppen",
+   "e7f34f4a3a1ad8ad": "Subagent stoppen",
+   "dff03ea9a1e7f90c": "Rechtes Panel schließen",
+diff --git a/apps/web/src/i18n/translations/en.json b/apps/web/src/i18n/translations/en.json
+index bab569724f..5d537518ee 100644
+--- a/apps/web/src/i18n/translations/en.json
++++ b/apps/web/src/i18n/translations/en.json
+@@ -4513,6 +4513,7 @@
+   "a64b88f40d61fcbb": "This permanently clears its conversation history.",
+   "a35ead4a249eb413": "Could not delete the side chat",
+   "1c6364f171ad0ff0": "Adds this side chat to the main thread's next message.",
++  "4d61e7e0549731b5": "Move to its own thread",
+   "45c215da3febd92d": "Delete side chat",
+   "62f78eb2a68beddf": "Close side chat",
+   "a5e57fdfde50aade": "Add to chat",
+@@ -12276,6 +12277,7 @@
+   "9a471246c0b75e69": "Subagents",
+   "87c43dba480dd8e0": "Watch and open subagents running for this thread.",
+   "37369a29116b293b": "Back to subagents",
++  "178f15aa8ea57b02": "Could not move the side chat to its own thread",
+   "8d085c9ed0273724": "Stop entire workflow",
+   "e7f34f4a3a1ad8ad": "Stop subagent",
+   "dff03ea9a1e7f90c": "Close right panel",
+diff --git a/apps/web/src/i18n/translations/es.json b/apps/web/src/i18n/translations/es.json
+index 79b1248c9a..a1f38b7ba4 100644
+--- a/apps/web/src/i18n/translations/es.json
++++ b/apps/web/src/i18n/translations/es.json
+@@ -5007,6 +5007,7 @@
+   "a64b88f40d61fcbb": "Esto borra de forma permanente su historial de conversación.",
+   "a35ead4a249eb413": "No se pudo eliminar el chat lateral",
+   "1c6364f171ad0ff0": "Añade este chat lateral al próximo mensaje del hilo principal.",
++  "4d61e7e0549731b5": "Mover a su propio hilo",
+   "45c215da3febd92d": "Eliminar chat lateral",
+   "62f78eb2a68beddf": "Cerrar chat lateral",
+   "a5e57fdfde50aade": "Añadir al chat",
+@@ -12806,6 +12807,7 @@
+   "9a471246c0b75e69": "Subagentes",
+   "87c43dba480dd8e0": "Sigue y abre los subagentes en ejecución de este hilo.",
+   "37369a29116b293b": "Volver a subagentes",
++  "178f15aa8ea57b02": "No se pudo mover el chat lateral a su propio hilo",
+   "8d085c9ed0273724": "Detener todo el flujo de trabajo",
+   "e7f34f4a3a1ad8ad": "Detener subagente",
+   "dff03ea9a1e7f90c": "Cerrar el panel derecho",
+diff --git a/apps/web/src/i18n/translations/fr.json b/apps/web/src/i18n/translations/fr.json
+index 08b4539ae5..6f559da0f2 100644
+--- a/apps/web/src/i18n/translations/fr.json
++++ b/apps/web/src/i18n/translations/fr.json
+@@ -5038,6 +5038,7 @@
+   "a64b88f40d61fcbb": "Cela efface définitivement son historique de conversation.",
+   "a35ead4a249eb413": "Impossible de supprimer la discussion annexe",
+   "1c6364f171ad0ff0": "Ajoute cette discussion annexe au prochain message du fil principal.",
++  "4d61e7e0549731b5": "Déplacer vers son propre fil",
+   "45c215da3febd92d": "Supprimer la discussion annexe",
+   "62f78eb2a68beddf": "Fermer la discussion annexe",
+   "a5e57fdfde50aade": "Ajouter à la discussion",
+@@ -12869,6 +12870,7 @@
+   "9a471246c0b75e69": "Sous-agents",
+   "87c43dba480dd8e0": "Suivez et ouvrez les sous-agents en cours pour ce fil.",
+   "37369a29116b293b": "Retour aux sous-agents",
++  "178f15aa8ea57b02": "Impossible de déplacer le chat parallèle vers son propre fil",
+   "8d085c9ed0273724": "Arrêter tout le flux de travail",
+   "e7f34f4a3a1ad8ad": "Arrêter le sous-agent",
+   "dff03ea9a1e7f90c": "Fermer le panneau de droite",
+diff --git a/apps/web/src/i18n/translations/ja.json b/apps/web/src/i18n/translations/ja.json
+index 7c32adb7ee..7a8bc8947e 100644
+--- a/apps/web/src/i18n/translations/ja.json
++++ b/apps/web/src/i18n/translations/ja.json
+@@ -5081,6 +5081,7 @@
+   "a64b88f40d61fcbb": "会話履歴が完全に消去されます。",
+   "a35ead4a249eb413": "サイドチャットを削除できませんでした",
+   "1c6364f171ad0ff0": "このサイドチャットをメインスレッドの次のメッセージに追加します。",
++  "4d61e7e0549731b5": "独立したスレッドに移動",
+   "45c215da3febd92d": "サイドチャットを削除",
+   "62f78eb2a68beddf": "サイドチャットを閉じる",
+   "a5e57fdfde50aade": "チャットに追加",
+@@ -12886,6 +12887,7 @@
+   "9a471246c0b75e69": "サブエージェント",
+   "87c43dba480dd8e0": "このスレッドで実行中のサブエージェントを確認して開きます。",
+   "37369a29116b293b": "サブエージェント一覧に戻る",
++  "178f15aa8ea57b02": "サイドチャットを独立したスレッドに移動できませんでした",
+   "8d085c9ed0273724": "ワークフロー全体を停止",
+   "e7f34f4a3a1ad8ad": "サブエージェントを停止",
+   "dff03ea9a1e7f90c": "右パネルを閉じる",
+diff --git a/apps/web/src/i18n/translations/ko.json b/apps/web/src/i18n/translations/ko.json
+index ae4cf985f0..94ca4afd52 100644
+--- a/apps/web/src/i18n/translations/ko.json
++++ b/apps/web/src/i18n/translations/ko.json
+@@ -4319,6 +4319,7 @@
+   "a64b88f40d61fcbb": "대화 기록이 영구적으로 삭제됩니다.",
+   "a35ead4a249eb413": "사이드 채팅을 삭제할 수 없습니다",
+   "1c6364f171ad0ff0": "이 사이드 채팅을 기본 스레드의 다음 메시지에 추가합니다.",
++  "4d61e7e0549731b5": "별도 스레드로 옮기기",
+   "45c215da3febd92d": "사이드 채팅 삭제",
+   "62f78eb2a68beddf": "사이드 채팅 닫기",
+   "a5e57fdfde50aade": "채팅에 추가",
+@@ -12050,6 +12051,7 @@
+   "9a471246c0b75e69": "서브에이전트",
+   "87c43dba480dd8e0": "이 스레드에서 실행 중인 서브에이전트를 확인하고 엽니다.",
+   "37369a29116b293b": "서브에이전트 목록으로 돌아가기",
++  "178f15aa8ea57b02": "사이드 채팅을 별도 스레드로 옮길 수 없습니다",
+   "8d085c9ed0273724": "전체 워크플로 중지",
+   "e7f34f4a3a1ad8ad": "서브에이전트 중지",
+   "dff03ea9a1e7f90c": "오른쪽 패널 닫기",
+diff --git a/apps/web/src/i18n/translations/pl.json b/apps/web/src/i18n/translations/pl.json
+index 027f42beb6..39d343d1b2 100644
+--- a/apps/web/src/i18n/translations/pl.json
++++ b/apps/web/src/i18n/translations/pl.json
+@@ -5527,6 +5527,7 @@
+   "a64b88f40d61fcbb": "To trwale wyczyści jego historię rozmowy.",
+   "a35ead4a249eb413": "Nie udało się usunąć czatu bocznego",
+   "1c6364f171ad0ff0": "Dodaje ten czat boczny do następnej wiadomości głównego wątku.",
++  "4d61e7e0549731b5": "Przenieś do osobnego wątku",
+   "45c215da3febd92d": "Usuń czat boczny",
+   "62f78eb2a68beddf": "Zamknij czat boczny",
+   "a5e57fdfde50aade": "Dodaj do czatu",
+@@ -13585,6 +13586,7 @@
+   "9a471246c0b75e69": "Subagenci",
+   "87c43dba480dd8e0": "Obserwuj i otwieraj subagentów działających dla tego wątku.",
+   "37369a29116b293b": "Wróć do subagentów",
++  "178f15aa8ea57b02": "Nie udało się przenieść czatu bocznego do osobnego wątku",
+   "8d085c9ed0273724": "Zatrzymaj cały przepływ pracy",
+   "e7f34f4a3a1ad8ad": "Zatrzymaj subagenta",
+   "dff03ea9a1e7f90c": "Zamknij prawy panel",
+diff --git a/apps/web/src/i18n/translations/pt-BR.json b/apps/web/src/i18n/translations/pt-BR.json
+index d72153405c..8e62033d9f 100644
+--- a/apps/web/src/i18n/translations/pt-BR.json
++++ b/apps/web/src/i18n/translations/pt-BR.json
+@@ -4971,6 +4971,7 @@
+   "a64b88f40d61fcbb": "Isso apaga permanentemente o histórico dele.",
+   "a35ead4a249eb413": "Não foi possível excluir o chat paralelo",
+   "1c6364f171ad0ff0": "Adiciona este chat paralelo à próxima mensagem da thread principal.",
++  "4d61e7e0549731b5": "Mover para uma thread própria",
+   "45c215da3febd92d": "Excluir chat paralelo",
+   "62f78eb2a68beddf": "Fechar chat paralelo",
+   "a5e57fdfde50aade": "Adicionar ao chat",
+@@ -12768,6 +12769,7 @@
+   "9a471246c0b75e69": "Subagentes",
+   "87c43dba480dd8e0": "Acompanhe e abra os subagentes em execução nesta conversa.",
+   "37369a29116b293b": "Voltar para subagentes",
++  "178f15aa8ea57b02": "Não foi possível mover o chat paralelo para uma thread própria",
+   "8d085c9ed0273724": "Parar todo o fluxo de trabalho",
+   "e7f34f4a3a1ad8ad": "Parar subagente",
+   "dff03ea9a1e7f90c": "Fechar painel direito",
+diff --git a/apps/web/src/i18n/translations/ru.json b/apps/web/src/i18n/translations/ru.json
+index a1f756504a..9a8b57fdf6 100644
+--- a/apps/web/src/i18n/translations/ru.json
++++ b/apps/web/src/i18n/translations/ru.json
+@@ -5415,6 +5415,7 @@
+   "a64b88f40d61fcbb": "Его история беседы будет удалена безвозвратно.",
+   "a35ead4a249eb413": "Не удалось удалить боковой чат",
+   "1c6364f171ad0ff0": "Добавляет этот боковой чат к следующему сообщению основного треда.",
++  "4d61e7e0549731b5": "Вынести в отдельный тред",
+   "45c215da3febd92d": "Удалить боковой чат",
+   "62f78eb2a68beddf": "Закрыть боковой чат",
+   "a5e57fdfde50aade": "Добавить в чат",
+@@ -13546,6 +13547,7 @@
+   "9a471246c0b75e69": "Субагенты",
+   "87c43dba480dd8e0": "Отслеживайте и открывайте субагентов, запущенных для этой ветки.",
+   "37369a29116b293b": "Назад к субагентам",
++  "178f15aa8ea57b02": "Не удалось вынести боковой чат в отдельный тред",
+   "8d085c9ed0273724": "Остановить весь рабочий процесс",
+   "e7f34f4a3a1ad8ad": "Остановить субагента",
+   "dff03ea9a1e7f90c": "Закрыть правую панель",
+diff --git a/apps/web/src/i18n/translations/sv.json b/apps/web/src/i18n/translations/sv.json
+index ab7dc49fc8..d87bd18c50 100644
+--- a/apps/web/src/i18n/translations/sv.json
++++ b/apps/web/src/i18n/translations/sv.json
+@@ -4765,6 +4765,7 @@
+   "a64b88f40d61fcbb": "Det här rensar dess konversationshistorik permanent.",
+   "a35ead4a249eb413": "Kunde inte ta bort sidochatten",
+   "1c6364f171ad0ff0": "Lägger till den här sidochatten i huvudtrådens nästa meddelande.",
++  "4d61e7e0549731b5": "Flytta till en egen tråd",
+   "45c215da3febd92d": "Ta bort sidochatt",
+   "62f78eb2a68beddf": "Stäng sidochatt",
+   "a5e57fdfde50aade": "Lägg till i chatten",
+@@ -12550,6 +12551,7 @@
+   "9a471246c0b75e69": "Subagenter",
+   "87c43dba480dd8e0": "Följ och öppna subagenter som körs för den här tråden.",
+   "37369a29116b293b": "Tillbaka till subagenter",
++  "178f15aa8ea57b02": "Det gick inte att flytta sidochatten till en egen tråd",
+   "8d085c9ed0273724": "Stoppa hela arbetsflödet",
+   "e7f34f4a3a1ad8ad": "Stoppa subagent",
+   "dff03ea9a1e7f90c": "Stäng högerpanelen",
+diff --git a/apps/web/src/i18n/translations/zh.json b/apps/web/src/i18n/translations/zh.json
+index ec7fb9dc2a..253a615170 100644
+--- a/apps/web/src/i18n/translations/zh.json
++++ b/apps/web/src/i18n/translations/zh.json
+@@ -4116,6 +4116,7 @@
+   "a64b88f40d61fcbb": "这会永久清除它的对话记录。",
+   "a35ead4a249eb413": "无法删除侧聊",
+   "1c6364f171ad0ff0": "把这段侧聊附加到主会话的下一条消息中。",
++  "4d61e7e0549731b5": "移至独立会话",
+   "45c215da3febd92d": "删除侧聊",
+   "62f78eb2a68beddf": "关闭侧聊",
+   "a5e57fdfde50aade": "添加到聊天",
+@@ -11837,6 +11838,7 @@
+   "9a471246c0b75e69": "子智能体",
+   "87c43dba480dd8e0": "查看并打开此会话正在运行的子智能体。",
+   "37369a29116b293b": "返回子智能体列表",
++  "178f15aa8ea57b02": "无法将侧边聊天移至独立会话",
+   "8d085c9ed0273724": "停止整个工作流",
+   "e7f34f4a3a1ad8ad": "停止子智能体",
+   "dff03ea9a1e7f90c": "关闭右侧面板",
+diff --git a/apps/web/src/state/entities.ts b/apps/web/src/state/entities.ts
+index 0aeb18da4a..b2230db39a 100644
+--- a/apps/web/src/state/entities.ts
++++ b/apps/web/src/state/entities.ts
+@@ -550,6 +550,19 @@ export function readThreadShell(ref: ScopedThreadRef): EnvironmentThreadShell |
+   return appAtomRegistry.get(environmentThreadShells.threadShellAtom(ref));
+ }
+ 
++/** Waits for a promoted side chat to list as its own thread; the reply beats the shell stream. */
++export function waitForSideChatPromotion(
++  ref: ScopedThreadRef,
++  timeoutMs = 5_000,
++): Promise<boolean> {
++  return waitForAtomValue({
++    registry: appAtomRegistry,
++    atom: environmentThreadShells.threadShellAtom(ref),
++    predicate: (thread) => thread !== null && thread.lineage.sideChat !== true,
++    timeoutMs,
++  });
++}
++
+ export function waitForThreadShell(ref: ScopedThreadRef, timeoutMs = 5_000): Promise<boolean> {
+   return waitForAtomValue({
+     registry: appAtomRegistry,
+diff --git a/packages/client-runtime/src/operations/commands.ts b/packages/client-runtime/src/operations/commands.ts
+index 7d9d8f17d9..fa7761586d 100644
+--- a/packages/client-runtime/src/operations/commands.ts
++++ b/packages/client-runtime/src/operations/commands.ts
+@@ -1278,6 +1278,17 @@ export const forkSideChat = Effect.fn("EnvironmentCommands.forkSideChat")(functi
+   );
+ });
+ 
++/** Turns a side chat into its own thread. Running turns carry on. */
++export const promoteSideChat = Effect.fn("EnvironmentCommands.promoteSideChat")(function* (
++  input: ThreadCommandInput,
++) {
++  return yield* dispatch({
++    type: "thread.side-chat.promote",
++    commandId: yield* allocateCommandId(input),
++    threadId: input.threadId,
++  });
++});
++
+ export const mergeThreadBack = Effect.fn("EnvironmentCommands.mergeThreadBack")(function* (
+   input: MergeThreadBackInput,
+ ) {
+diff --git a/packages/client-runtime/src/state/threadCommands.ts b/packages/client-runtime/src/state/threadCommands.ts
+index eb93eeac3f..2347e9433d 100644
+--- a/packages/client-runtime/src/state/threadCommands.ts
++++ b/packages/client-runtime/src/state/threadCommands.ts
+@@ -58,6 +58,7 @@ import {
+   setThreadGroup,
+   setThreadToolOverrides,
+   pinThread,
++  promoteSideChat,
+   reorderPinnedThread,
+   reorderActiveThread,
+   setThreadAutoSettle,
+@@ -275,6 +276,7 @@ export function createThreadEnvironmentAtoms<R, E>(
+     snooze: threadCommand("snooze", snoozeThread),
+     unsnooze: threadCommand("unsnooze", unsnoozeThread),
+     pin: threadCommand("pin", pinThread),
++    promoteSideChat: threadCommand("promote-side-chat", promoteSideChat),
+     unpin: threadCommand("unpin", unpinThread),
+     reorderPin: threadCommand("reorder-pin", reorderPinnedThread),
+     setAutoSettle: threadCommand("set-auto-settle", setThreadAutoSettle),
+diff --git a/packages/client-runtime/src/threadOrigin.ts b/packages/client-runtime/src/threadOrigin.ts
+index f099d38958..11ebfafbc4 100644
+--- a/packages/client-runtime/src/threadOrigin.ts
++++ b/packages/client-runtime/src/threadOrigin.ts
+@@ -56,7 +56,9 @@ export function resolveThreadOrigin(
+     threadId: ScopedThreadRef["threadId"],
+   ): ThreadOrigin => ({ kind, ref: { environmentId, threadId }, title: null });
+   const { lineage } = thread;
+-  const contextThreadId = sideChatContextThreadId(lineage);
++  // A promoted side chat is a fork in its own right, not something shown beside its source.
++  const contextThreadId =
++    lineage.promotedSideChat === true ? null : sideChatContextThreadId(lineage);
+   if (contextThreadId !== null) return here("side-chat", contextThreadId);
+   if (lineage.relationshipToParent === "subagent" && lineage.parentThreadId !== null) {
+     return here("subagent", lineage.parentThreadId);
+diff --git a/packages/contracts/src/environment.ts b/packages/contracts/src/environment.ts
+index 182fbd0218..14c9dfade3 100644
+--- a/packages/contracts/src/environment.ts
++++ b/packages/contracts/src/environment.ts
+@@ -112,6 +112,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
+   issues: Schema.optionalKey(Schema.Boolean),
+   /** Side chats: hidden `lineage.sideChat` forks. Older servers ignore the fork flag. */
+   sideChats: Schema.optionalKey(Schema.Boolean),
++  /** `thread.side-chat.promote` turns a side chat into its own thread. */
++  sideChatPromotion: Schema.optionalKey(Schema.Boolean),
+   vcsBranchStatus: Schema.optionalKey(Schema.Boolean),
+   /** Every protocol-2 server sends this; older mobile builds still read it. */
+   inlineMessageContext: Schema.optionalKey(Schema.Boolean),
+diff --git a/packages/contracts/src/orchestrationV2.ts b/packages/contracts/src/orchestrationV2.ts
+index 5b1c2cb69a..42d5c864ee 100644
+--- a/packages/contracts/src/orchestrationV2.ts
++++ b/packages/contracts/src/orchestrationV2.ts
+@@ -261,6 +261,8 @@ export const OrchestrationV2AppThreadLineage = Schema.Struct({
+   sideChat: Schema.optional(Schema.Boolean),
+   /** On a regular fork of a side chat, the thread that supplied the side chat's context. */
+   sideChatContextThreadId: Schema.optional(ThreadId),
++  /** A side chat the user moved out into its own thread. */
++  promotedSideChat: Schema.optional(Schema.Boolean),
+   /** An agent step of a workflow run, which the thread's `workflowRun` names. */
+   workflowStep: Schema.optional(Schema.Boolean),
+ });
+@@ -269,6 +271,14 @@ export type OrchestrationV2AppThreadLineage = typeof OrchestrationV2AppThreadLin
+ export const sideChatContextThreadId = (lineage: OrchestrationV2AppThreadLineage) =>
+   lineage.sideChat === true ? lineage.parentThreadId : (lineage.sideChatContextThreadId ?? null);
+ 
++/**
++ * Whether the thread began as a side chat: its timeline holds only its own rows, and the fork
++ * handoff, not inherited history, carries the parent's context. Stays true after promotion.
++ */
++export const startedAsSideChat = (
++  lineage: Pick<OrchestrationV2AppThreadLineage, "sideChat" | "promotedSideChat">,
++): boolean => lineage.sideChat === true || lineage.promotedSideChat === true;
++
+ /**
+  * Subagents and side chats live inside their parent's view, and a workflow run's agent steps
+  * inside the run's, never in thread lists.
+@@ -4181,6 +4191,11 @@ export const OrchestrationV2Command = Schema.Union([
+     sideChat: Schema.optional(Schema.Boolean),
+     createdAt: Schema.optional(Schema.DateTimeUtc),
+   }),
++  Schema.Struct({
++    type: Schema.Literal("thread.side-chat.promote"),
++    commandId: CommandId,
++    threadId: ThreadId,
++  }),
+   Schema.Struct({
+     type: Schema.Literal("thread.merge_back"),
+     ...OrchestrationV2CreationFields,

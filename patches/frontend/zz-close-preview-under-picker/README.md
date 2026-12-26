@@ -7,3 +7,5 @@ The preview comes back when you hover another row.
 Requires [Sidebar Tabs](../sidebar-tabs), [Thread Snooze Hover](../thread-snooze-hover) and [Sidebar Thread Hover Preview](../z-sidebar-thread-hover-preview). Run `./install.sh` from the repository root to apply all patches, then [activate the frontend](../../../README.md#activate-once).
 
 **Retire when** those patches are gone.
+
+[Fork branch](https://github.com/mateusfbsoares/t3code/tree/zz-close-preview-under-picker)

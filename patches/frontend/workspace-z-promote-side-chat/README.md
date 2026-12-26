@@ -16,3 +16,5 @@ Requires [Locate Thread in Sidebar](../workspace-z-locate-thread).
 Run `./install.sh workspace-z-locate-thread workspace-z-promote-side-chat` from the repository root, then [activate the frontend](../../../README.md#activate-once).
 
 **Retire when** an official nightly can move a side chat into its own thread.
+
+[Fork branch](https://github.com/mateusfbsoares/t3code/tree/workspace-z-promote-side-chat)

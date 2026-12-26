@@ -14,3 +14,5 @@ Whether files open in a dialog or in the side panel is T3 Code's own setting: **
 Run `./install.sh rendered-file-links` from the repository root, then [activate the frontend](../../../README.md#activate-once).
 
 **Retire when** upstream opens line links and file quotes in the rendered view with the referenced part marked.
+
+[Fork branch](https://github.com/mateusfbsoares/t3code/tree/rendered-file-links)

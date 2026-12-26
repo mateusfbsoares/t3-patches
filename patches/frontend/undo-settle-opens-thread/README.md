@@ -11,3 +11,5 @@ A text field you edited since your last action keeps Ctrl+Z as its own text undo
 Run `./install.sh undo-settle-opens-thread` from the repository root, then [activate the frontend](../../../README.md#activate-once).
 
 **Retire when** the official Undo lasts and reopens threads this way.
+
+[Fork branch](https://github.com/mateusfbsoares/t3code/tree/undo-settle-opens-thread)

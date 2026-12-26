@@ -13,3 +13,5 @@
 - Sounds and system notifications are unchanged.
 
 Run `./install.sh thread-notices-in-header thread-snippet` from the repository root, then [activate the frontend](../../../README.md#activate-once).
+
+[Fork branch](https://github.com/mateusfbsoares/t3code/tree/thread-notices-in-header)

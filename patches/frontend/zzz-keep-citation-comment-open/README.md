@@ -9,3 +9,5 @@ A reload no longer loses what you were writing in a citation's comment. If the c
 Run `./install.sh zzz-keep-citation-comment-open` from the repository root, then [activate the frontend](../../../README.md#activate-once).
 
 **Retire when** an official nightly keeps an open citation comment through a reload.
+
+[Fork branch](https://github.com/mateusfbsoares/t3code/tree/zzz-keep-citation-comment-open)

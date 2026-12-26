@@ -14,3 +14,5 @@ The folder name sorts last on purpose: the patch builds on Sidebar Tabs, Thread 
 Run `./install.sh` from the repository root to apply all patches, then [activate the frontend](../../../README.md#activate-once).
 
 **Retire when** an official nightly shows the thread's group in the header.
+
+[Fork branch](https://github.com/mateusfbsoares/t3code/tree/workspace-z-thread-path)

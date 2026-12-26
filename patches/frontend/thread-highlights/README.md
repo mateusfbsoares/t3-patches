@@ -20,3 +20,5 @@ Highlights and notes are stored locally in `localStorage` (`t3code:thread-highli
 Run `./install.sh thread-highlights` from the repository root, then [activate the frontend](../../../README.md#activate-once).
 
 **Retire when** an official nightly supports persistent pastel highlights and inline thread comments/notes.
+
+[Fork branch](https://github.com/mateusfbsoares/t3code/tree/thread-highlights)

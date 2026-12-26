@@ -11,3 +11,5 @@ Officially, the send button always checks `Ctrl` (`⌘` on macOS), even when `co
 Run `./install.sh alternate-send-modifiers` from the repository root, then [activate the frontend](../../../README.md#activate-once).
 
 **Retire when** upstream matches the send button's modifier preview and click handling against the configured `composer.sendAlternate` shortcut.
+
+[Fork branch](https://github.com/mateusfbsoares/t3code/tree/alternate-send-modifiers)

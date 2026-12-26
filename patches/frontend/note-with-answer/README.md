@@ -9,3 +9,5 @@ Questions from an agent let you send text together with the option you choose, i
 - Questions that only accept their listed options are unchanged.
 
 The "your typed text was set aside" handling upstream has no use anymore; its unused code is left in place to keep the patch small.
+
+[Fork branch](https://github.com/mateusfbsoares/t3code/tree/note-with-answer)

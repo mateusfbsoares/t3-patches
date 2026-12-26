@@ -11,3 +11,5 @@ A clock button at the right of the chat header lists your 10 latest notification
 Requires [Thread Notices in Header](../thread-notices-in-header) and [Response Usage](../response-usage).
 
 Run `./install.sh thread-notices-in-header response-usage z-notification-history` from the repository root, then [activate the frontend](../../../README.md#activate-once).
+
+[Fork branch](https://github.com/mateusfbsoares/t3code/tree/z-notification-history)

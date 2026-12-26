@@ -10,3 +10,5 @@ Read aloud picks the Kokoro voice by the language of each reply: **pf_dora** for
 Run `./install.sh read-aloud-language-voices` from the repository root, then [activate the frontend](../../../README.md#activate-once).
 
 **Retire when** an official nightly picks the read-aloud voice by the reply's language.
+
+[Fork branch](https://github.com/mateusfbsoares/t3code/tree/read-aloud-language-voices)

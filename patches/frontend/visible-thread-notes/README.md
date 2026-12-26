@@ -7,3 +7,5 @@ Requires [Thread Highlights](../thread-highlights) and [Visible Thread Model](..
 Run `./install.sh thread-highlights visible-thread-model visible-thread-notes` from the repository root, then [activate the frontend](../../../README.md#activate-once). The installer replaces the previous selection, so name every patch you want, or install all.
 
 **Retire when** an official nightly marks threads that have comments in the sidebar.
+
+[Fork branch](https://github.com/mateusfbsoares/t3code/tree/visible-thread-notes)

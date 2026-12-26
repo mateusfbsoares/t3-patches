@@ -14,3 +14,5 @@ Hide working threads from inbox stopped at the Codex usage limit.
 - To choose the model it continues on, set **Default Model** in Settings, or click a provider in the usage rows.
 
 Requires [Response Usage](../response-usage). Run `./install.sh response-usage usage-limit-failover` from the repository root, then [activate the frontend](../../../README.md#activate-once).
+
+[Fork branch](https://github.com/mateusfbsoares/t3code/tree/usage-limit-failover)

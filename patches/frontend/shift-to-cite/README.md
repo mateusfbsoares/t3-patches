@@ -11,3 +11,5 @@ Releasing `Shift` after selecting assistant reply text immediately starts citing
 Requires [Shift Hover Select](../shift-hover-select) and/or [Shift Tap Select](../shift-tap-select).
 
 Run `./install.sh shift-hover-select shift-tap-select shift-to-cite` (or `./install.sh` for all patches) from the repository root, then [activate the frontend](../../../README.md#activate-once).
+
+[Fork branch](https://github.com/mateusfbsoares/t3code/tree/shift-to-cite)

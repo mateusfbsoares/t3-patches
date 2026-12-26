@@ -7,3 +7,5 @@ An open stash takes priority over thread scrolling on `Ctrl+Shift+J`/`K` and thr
 Each entry in the stash shows up to three lines of its prompt before it is truncated.
 
 While closed, the stash tab counts the two stashes apart: the thread’s number alone, the global one after a small globe (`Stash 1 🌐3`). An empty stash shows no number, and the tab hides when both are empty.
+
+[Fork branch](https://github.com/mateusfbsoares/t3code/tree/thread-stash)

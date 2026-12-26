@@ -9,3 +9,5 @@ Hover a thread group or subgroup heading in the sidebar to see its threads in a 
 Requires [Sidebar Tabs](../sidebar-tabs), [Thread Subgroups](../workspace-thread-subgroups), [Finished Threads Hover](../workspace-unread-done-ack), [Sidebar Thread Hover Preview](../z-sidebar-thread-hover-preview) and [No Preview Under Pickers](../zz-close-preview-under-picker). Run `./install.sh` from the repository root to apply all patches, then [activate the frontend](../../../README.md#activate-once).
 
 **Retire when** an official nightly previews a group's threads on hover.
+
+[Fork branch](https://github.com/mateusfbsoares/t3code/tree/zz-group-hover-preview)

@@ -14,3 +14,5 @@ It takes the Esc binding of **Thread: Stop** and its conditions, such as an empt
 Run `./install.sh escape-leaves-thread` from the repository root, then [activate the frontend](../../../README.md#activate-once).
 
 **Retire when** an official nightly gives Esc this job. Every rebuild for a new version compares the official Escape handling and default binding with the ones listed in [upstream.json](upstream.json), and notifies when they change.
+
+[Fork branch](https://github.com/mateusfbsoares/t3code/tree/escape-leaves-thread)

@@ -11,3 +11,5 @@ Lists the threads that are open in their own windows beside **T3 Code ← →**,
 Run `./install.sh popout-window-list` from the repository root, then [activate the frontend](../../../README.md#activate-once).
 
 **Retire when** an official nightly lists the open thread windows in the main window. Every rebuild for a new version compares the official header with the section listed in [upstream.json](upstream.json), and notifies when it changes.
+
+[Fork branch](https://github.com/mateusfbsoares/t3code/tree/popout-window-list)

@@ -14,3 +14,5 @@ They replace the official defaults on these keys, **Preview: Toggle** (Ctrl+Shif
 Run `./install.sh scroll-keys` from the repository root, then [activate the frontend](../../../README.md#activate-once).
 
 **Retire when** an official nightly adds commands that scroll the focused chat.
+
+[Fork branch](https://github.com/mateusfbsoares/t3code/tree/scroll-keys)

@@ -5,3 +5,5 @@ A thread titled exactly `pin` (case-insensitive) or `📌` is hidden from the de
 The placeholder stays in the group and can still be opened by a direct thread link. The Settled tab can receive a total for older threads without their titles. That total can include an older placeholder until its page is loaded.
 
 This patch is applied with [Sidebar Tabs](../sidebar-tabs) in the full frontend patch set.
+
+[Fork branch](https://github.com/mateusfbsoares/t3code/tree/thread-placeholders)

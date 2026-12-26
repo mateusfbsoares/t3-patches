@@ -13,3 +13,5 @@ The list is the history of the current window. With [Persistent Navigation Histo
 Requires [Thread Snippet](../thread-snippet) and [Visible Thread Model](../visible-thread-model). Run `./install.sh` with all patches, then [activate the frontend once](../../../README.md#activate-once). The patcher rebuilds the frontend after app updates.
 
 **Retire when** T3 Code shows the navigation history while a Back or Forward shortcut's modifier is held.
+
+[Fork branch](https://github.com/mateusfbsoares/t3code/tree/workspace-z-navigation-history-list)

@@ -7,3 +7,5 @@ It switches to the tab that holds the thread (Inbox, Working, Snoozed, Settled o
 The list scrolls only when the thread is out of view: smoothly for short distances, in one jump for long ones, so long lists do not fly past. With reduced motion turned on it always jumps and the ring does not fade gradually. The button is not shown on a new thread, which has no sidebar row yet, or in popped-out thread windows, which have no sidebar.
 
 The folder name sorts last on purpose: the patch builds on Sidebar Tabs, Thread Subgroups and Thread Title Actions.
+
+[Fork branch](https://github.com/mateusfbsoares/t3code/tree/workspace-z-locate-thread)

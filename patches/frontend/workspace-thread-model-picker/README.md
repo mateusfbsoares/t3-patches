@@ -9,3 +9,5 @@ Requires [Visible Thread Model](../visible-thread-model), [Response Usage](../re
 Run `./install.sh` from the repository root, then [activate the frontend](../../../README.md#activate-once).
 
 **Retire when** upstream lets you change and lock a thread's model directly from sidebar thread rows and tab previews.
+
+[Fork branch](https://github.com/mateusfbsoares/t3code/tree/workspace-thread-model-picker)

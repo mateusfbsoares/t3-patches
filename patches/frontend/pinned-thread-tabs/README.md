@@ -15,3 +15,5 @@ Pins threads as quick-access tabs at the top of the sidebar in the main window, 
 Run `./install.sh pinned-thread-tabs` from the repository root, then [activate the frontend](../../../README.md#activate-once).
 
 **Retire when** an official nightly supports pinning threads as tabs in the main window header. Every rebuild for a new version compares the official header with the section listed in [upstream.json](upstream.json), and notifies when it changes.
+
+[Fork branch](https://github.com/mateusfbsoares/t3code/tree/pinned-thread-tabs)

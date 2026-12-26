@@ -9,3 +9,5 @@ The keys are fixed in [0001](0001-ctrl-shift-j-k-move-through-models.patch) and 
 Run `./install.sh model-picker-motions` from the repository root, then [activate the frontend](../../../README.md#activate-once).
 
 **Retire when** an official nightly lets keys move through the model list and effort column and close the picker on Enter in the effort column.
+
+[Fork branch](https://github.com/mateusfbsoares/t3code/tree/model-picker-motions)

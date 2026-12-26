@@ -24,3 +24,5 @@ New text appears in English in every language. The second patch only updates off
 Run `./install.sh sidebar-tabs` from the repository root, then [activate the frontend](../../../README.md#activate-once).
 
 **Retire when** an official nightly shows these sections as tabs. Every rebuild for a new version compares the official section headers with the ones listed in [upstream.json](upstream.json), and notifies when they change.
+
+[Fork branch](https://github.com/mateusfbsoares/t3code/tree/sidebar-tabs)

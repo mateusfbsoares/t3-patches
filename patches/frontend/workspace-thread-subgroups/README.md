@@ -32,3 +32,5 @@ The Settled tab lists groups without subgroups.
 Run `./install.sh` from the repository root to apply all patches, then [activate the frontend](../../../README.md#activate-once). It builds on Tidy Collapsed Groups and Working Side Chats, so the folder name sorts after them.
 
 **Retire when** an official nightly nests thread groups.
+
+[Fork branch](https://github.com/mateusfbsoares/t3code/tree/workspace-thread-subgroups)
