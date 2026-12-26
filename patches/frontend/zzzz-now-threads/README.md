@@ -6,7 +6,7 @@ Threads whose window of opportunity is closing stay in sight as tinted tabs with
 - Desk tasks with a deadline within 2 days, and urgent Inbox items, appear in the same space as red tabs with an inbox icon. Click to follow the item's link. See the [Desk integration](../../../services/now-threads#optional-desk-integration) for removal when migrating away from Desk.
 - A **Now** tab is grey while its window is more than an hour away, amber within the hour, and red within 15 minutes, with no time set, or once it is late. The window that closes first comes first.
 - Right-click any thread in the sidebar (or open its header menu) and choose **Mark as Now** or **Remove from Now**. Right-click a **Now** tab to remove it.
-- A thread leaves by itself an hour after its time, after 24 hours if it has none, or when it is settled or deleted.
+- A thread stays in **Now** until you or an agent remove it, or until it is settled or deleted (no automatic time expiry).
 - Agents can add and remove their own threads with the `t3-now` command of the [Now Threads service](../../../services/now-threads), which also keeps the list. A thread you removed is not added again by an agent.
 - New text appears in English in every language.
 

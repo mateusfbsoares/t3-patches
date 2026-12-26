@@ -2,7 +2,7 @@
 
 The list behind the [Now Threads](../../patches/frontend/zzzz-now-threads) tabs lives in `~/.t3/now-threads.json`. A small local service shows it to the patched frontend.
 
-**No AI in here.** Who is added is the judgment of whoever calls `t3-now`: you, or the agent working in that thread. Countdowns and expiry are plain clock rules.
+**No AI in here.** Who is added is the judgment of whoever calls `t3-now`: you, or the agent working in that thread. Countdowns are plain clock rules; entries do not expire by themselves.
 
 ## Use
 
@@ -25,10 +25,9 @@ Right-clicking in T3 Code does the same as the `--user` commands.
 
 To make it automatic, tell your agents in their global instructions, for example: "When a thread's window of opportunity closes within hours, run `t3-now add --until <time> --reason <why>`. Run `t3-now remove` once it is done or over. Use `--user` only when I ask."
 
-## When an entry leaves by itself
+## When an entry leaves
 
-- An hour after its time.
-- After 24 hours, if it has no time.
+- Entries do not expire by themselves; they stay until removed (`t3-now remove` or right-click in T3 Code).
 - When its thread is settled or deleted (the frontend reports it).
 
 ## How it works

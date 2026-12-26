@@ -9,8 +9,8 @@
   t3-now serve                 # what the patched sidebar reads (127.0.0.1:47618)
 
 The thread is $T3CODE_THREAD_ID unless --thread says otherwise. --until takes HH:MM (today, or
-tomorrow if that passed), +15m, +2h or an ISO time. No AI: adding is the caller's judgment,
-expiring is this file's clock.
+tomorrow if that passed), +15m, +2h or an ISO time. No AI: adding and removing are the caller's
+judgment; entries do not expire by themselves.
 """
 import argparse
 import fcntl
@@ -27,8 +27,7 @@ from urllib.parse import urljoin, urlsplit
 
 PORT = 47618
 FILE = Path(os.environ.get("T3_NOW_FILE", Path.home() / ".t3" / "now-threads.json"))
-LATE = timedelta(hours=1)  # how long an entry stays after its window closed
-UNDATED = timedelta(hours=24)  # how long an entry without a time stays
+RECENT_CLOCK = timedelta(hours=1)  # an HH:MM within this much of now means today, not tomorrow
 DUE_SOON = timedelta(days=2)  # a Desk deadline this close is urgent
 BLOCK = timedelta(days=30)  # how long a removal by the user keeps agents away
 MAX_BODY = 4096
@@ -60,20 +59,14 @@ def parse_until(text):
         local = datetime.now().astimezone()
         moment = local.replace(hour=int(clock[1]), minute=int(clock[2]), second=0, microsecond=0)
         # A time that just passed is today's closing window; long past means tomorrow's.
-        return moment if local - moment < LATE else moment + timedelta(days=1)
+        return moment if local - moment < RECENT_CLOCK else moment + timedelta(days=1)
     moment = parsed(text)
     return moment if moment.tzinfo else moment.astimezone()
 
 
-def expired(entry):
-    if entry.get("until"):
-        return now() > parsed(entry["until"]) + LATE
-    return now() > parsed(entry["addedAt"]) + UNDATED
-
-
 @contextmanager
 def state():
-    """The list, pruned, under a lock. Changes are written when the block ends."""
+    """The list, under a lock. Changes are written when the block ends."""
     FILE.parent.mkdir(parents=True, exist_ok=True)
     with open(FILE.with_suffix(".lock"), "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
@@ -85,7 +78,7 @@ def state():
             print(f"{FILE} is not valid JSON; starting a new list", file=sys.stderr)
             data = {}
         before = json.dumps(data, sort_keys=True)
-        data["entries"] = [e for e in data.get("entries", []) if not expired(e)]
+        data["entries"] = list(data.get("entries", []))
         data["blocked"] = {
             k: v for k, v in data.get("blocked", {}).items() if now() < parsed(v) + BLOCK
         }
