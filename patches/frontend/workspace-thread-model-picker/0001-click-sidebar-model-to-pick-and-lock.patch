@@ -1,0 +1,1102 @@
+diff --git a/apps/web/src/components/chat/ProviderModelPicker.tsx b/apps/web/src/components/chat/ProviderModelPicker.tsx
+index 87242abc19e..60a506ca85e 100644
+--- a/apps/web/src/components/chat/ProviderModelPicker.tsx
++++ b/apps/web/src/components/chat/ProviderModelPicker.tsx
+@@ -7,6 +7,7 @@ import { T, useGT, plural, part } from "gt-react";
+ import {
+   createContext,
+   memo,
++  type ReactElement,
+   type ReactNode,
+   useContext,
+   useEffect,
+@@ -115,7 +116,9 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
+   disabled?: boolean;
+   terminalOpen?: boolean;
+   open?: boolean;
++  popupSide?: "top" | "bottom" | "left" | "right";
+   popupAlign?: "start" | "end";
++  customTrigger?: ReactElement;
+   triggerClassName?: string;
+   triggerLabel?: string;
+   triggerAriaLabel?: string;
+@@ -378,108 +381,112 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
+         if (open && docked && target) openTarget(target);
+       }}
+     >
+-      <PopoverTrigger
+-        render={
+-          <ComposerControl
+-            ref={triggerRef}
+-            aria-label={[
+-              props.triggerAriaLabel ?? props.triggerLabel ?? allModelNames ?? triggerLabel,
+-              props.triggerDetail,
+-            ]
+-              .filter(Boolean)
+-              .join(", ")}
+-            size={size}
+-            data-chat-provider-model-picker="true"
+-            data-composer-shortcut={props.triggerShortcuts}
+-            onClick={(event) => {
+-              if (!isMenuOpen || !docked) return;
+-              const target = takeOpenTarget(triggerRef.current);
+-              if (!target) return;
+-              // A shortcut aimed at the open picker moves within it instead of closing it.
+-              (
+-                event as typeof event & { preventBaseUIHandler?: () => void }
+-              ).preventBaseUIHandler?.();
+-              openTarget(target);
+-            }}
+-            className={cn(
+-              "min-w-0 shrink justify-between whitespace-nowrap",
+-              props.compact
+-                ? "max-w-42 shrink-0"
+-                : !props.isComposerOwned && "max-w-48 sm:max-w-56",
+-              props.triggerClassName,
+-            )}
+-            disabled={props.disabled}
+-          />
+-        }
+-      >
+-        <span
+-          className={cn("flex min-w-0 flex-1 items-center", size === "xs" ? "gap-1" : "gap-1.5")}
++      {props.customTrigger ? (
++        <PopoverTrigger render={props.customTrigger} />
++      ) : (
++        <PopoverTrigger
++          render={
++            <ComposerControl
++              ref={triggerRef}
++              aria-label={[
++                props.triggerAriaLabel ?? props.triggerLabel ?? allModelNames ?? triggerLabel,
++                props.triggerDetail,
++              ]
++                .filter(Boolean)
++                .join(", ")}
++              size={size}
++              data-chat-provider-model-picker="true"
++              data-composer-shortcut={props.triggerShortcuts}
++              onClick={(event) => {
++                if (!isMenuOpen || !docked) return;
++                const target = takeOpenTarget(triggerRef.current);
++                if (!target) return;
++                // A shortcut aimed at the open picker moves within it instead of closing it.
++                (
++                  event as typeof event & { preventBaseUIHandler?: () => void }
++                ).preventBaseUIHandler?.();
++                openTarget(target);
++              }}
++              className={cn(
++                "min-w-0 shrink justify-between whitespace-nowrap",
++                props.compact
++                  ? "max-w-42 shrink-0"
++                  : !props.isComposerOwned && "max-w-48 sm:max-w-56",
++                props.triggerClassName,
++              )}
++              disabled={props.disabled}
++            />
++          }
+         >
+-          {selectedEntries && props.triggerLabel === undefined ? (
+-            <span
+-              data-chat-provider-model-picker-icon
+-              className="flex shrink-0 items-center -space-x-1"
+-              aria-hidden="true"
+-            >
+-              {selectedEntries
+-                .slice(0, 3)
+-                .map((selection) =>
+-                  selection.entry ? (
+-                    <ProviderInstanceIcon
+-                      key={`${selection.instanceId}:${selection.model}`}
+-                      driverKind={selection.entry.driverKind}
+-                      displayName={selection.entry.displayName}
+-                      accentColor={selection.entry.accentColor}
+-                      acpRegistryAgentId={selection.entry.acpRegistryAgentId}
+-                      acpRegistryIconUrl={selection.entry.acpRegistryIconUrl}
+-                      className="size-4 rounded-full bg-(--chat-composer-glass-surface,var(--background)) ring-2 ring-(--chat-composer-glass-surface,var(--background))"
+-                      iconClassName="size-4"
+-                    />
+-                  ) : null,
+-                )}
+-              {selectedEntries.length > 3 ? (
+-                <span className="relative z-30 flex size-4 items-center justify-center rounded-full bg-(--chat-composer-glass-surface,var(--background)) text-3xs ring-2 ring-(--chat-composer-glass-surface,var(--background))">
+-                  +{selectedEntries.length - 3}
+-                </span>
+-              ) : null}
+-            </span>
+-          ) : activeEntry && props.triggerLabel === undefined ? (
+-            // Narrow compacted composers hide the provider icon before truncating the name.
+-            <span data-chat-provider-model-picker-icon className="contents">
+-              <ProviderInstanceIcon
+-                driverKind={activeEntry.driverKind}
+-                displayName={activeEntry.displayName}
+-                accentColor={activeEntry.accentColor}
+-                acpRegistryAgentId={activeEntry.acpRegistryAgentId}
+-                acpRegistryIconUrl={activeEntry.acpRegistryIconUrl}
+-                showBadge={showInstanceBadge}
+-                badgeText={instanceBadgeText}
+-                className="h-4"
+-                size="compact"
+-                // The control's -mx-0.5 on SVGs would let the tab cover more of the logo.
+-                iconClassName={cn("size-4 mx-0!", props.activeProviderIconClassName)}
+-                indicatorBackground={props.instanceIndicatorBackground ?? "var(--contrast-input)"}
+-              />
+-            </span>
+-          ) : null}
+-          {props.isComposerOwned ? (
+-            <span {...triggerTextProps}>{triggerText}</span>
+-          ) : (
+-            <SharedTooltipTrigger
+-              render={<span {...triggerTextProps} />}
+-              label={triggerTooltipContent}
+-            >
+-              {triggerText}
+-            </SharedTooltipTrigger>
+-          )}
+-          {props.triggerSuffix}
+-          {selectedModel?.isUnavailable && !selectedEntries && props.triggerLabel === undefined ? (
+-            <Badge variant="outline" size="sm">
+-              <T context="badge on a model that cannot be selected">Unavailable</T>
+-            </Badge>
+-          ) : null}
+-        </span>
+-      </PopoverTrigger>
++          <span
++            className={cn("flex min-w-0 flex-1 items-center", size === "xs" ? "gap-1" : "gap-1.5")}
++          >
++            {selectedEntries && props.triggerLabel === undefined ? (
++              <span
++                data-chat-provider-model-picker-icon
++                className="flex shrink-0 items-center -space-x-1"
++                aria-hidden="true"
++              >
++                {selectedEntries
++                  .slice(0, 3)
++                  .map((selection) =>
++                    selection.entry ? (
++                      <ProviderInstanceIcon
++                        key={`${selection.instanceId}:${selection.model}`}
++                        driverKind={selection.entry.driverKind}
++                        displayName={selection.entry.displayName}
++                        accentColor={selection.entry.accentColor}
++                        acpRegistryAgentId={selection.entry.acpRegistryAgentId}
++                        acpRegistryIconUrl={selection.entry.acpRegistryIconUrl}
++                        className="size-4 rounded-full bg-(--chat-composer-glass-surface,var(--background)) ring-2 ring-(--chat-composer-glass-surface,var(--background))"
++                        iconClassName="size-4"
++                      />
++                    ) : null,
++                  )}
++                {selectedEntries.length > 3 ? (
++                  <span className="relative z-30 flex size-4 items-center justify-center rounded-full bg-(--chat-composer-glass-surface,var(--background)) text-3xs ring-2 ring-(--chat-composer-glass-surface,var(--background))">
++                    +{selectedEntries.length - 3}
++                  </span>
++                ) : null}
++              </span>
++            ) : activeEntry && props.triggerLabel === undefined ? (
++              // Narrow compacted composers hide the provider icon before truncating the name.
++              <span data-chat-provider-model-picker-icon className="contents">
++                <ProviderInstanceIcon
++                  driverKind={activeEntry.driverKind}
++                  displayName={activeEntry.displayName}
++                  accentColor={activeEntry.accentColor}
++                  acpRegistryAgentId={activeEntry.acpRegistryAgentId}
++                  acpRegistryIconUrl={activeEntry.acpRegistryIconUrl}
++                  showBadge={showInstanceBadge}
++                  badgeText={instanceBadgeText}
++                  className="h-4"
++                  size="compact"
++                  // The control's -mx-0.5 on SVGs would let the tab cover more of the logo.
++                  iconClassName={cn("size-4 mx-0!", props.activeProviderIconClassName)}
++                  indicatorBackground={props.instanceIndicatorBackground ?? "var(--contrast-input)"}
++                />
++              </span>
++            ) : null}
++            {props.isComposerOwned ? (
++              <span {...triggerTextProps}>{triggerText}</span>
++            ) : (
++              <SharedTooltipTrigger
++                render={<span {...triggerTextProps} />}
++                label={triggerTooltipContent}
++              >
++                {triggerText}
++              </SharedTooltipTrigger>
++            )}
++            {props.triggerSuffix}
++            {selectedModel?.isUnavailable && !selectedEntries && props.triggerLabel === undefined ? (
++              <Badge variant="outline" size="sm">
++                <T context="badge on a model that cannot be selected">Unavailable</T>
++              </Badge>
++            ) : null}
++          </span>
++        </PopoverTrigger>
++      )}
+       <PopoverPopup
+         {...(props.isComposerOwned ? composerFloatingLayerProps : {})}
+         aria-label={gt`Choose model`}
+@@ -496,8 +503,13 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
+         // Docked, the popup opens above the composer and slides over it when that space is short,
+         // so a short window gets its full height (Floating UI sizes to the viewport) instead of a sliver.
+         {...(docked
+-          ? { side: "top" as const, collisionAvoidance: { side: "shift", align: "shift" } as const }
+-          : {})}
++          ? {
++              side: props.popupSide ?? ("top" as const),
++              collisionAvoidance: { side: "shift", align: "shift" } as const,
++            }
++          : props.popupSide
++            ? { side: props.popupSide }
++            : {})}
+         className="before:hidden"
+         padding="none"
+         touchBackdrop
+diff --git a/apps/web/src/components/sidebar/SidebarThreadModelPicker.browser.test.tsx b/apps/web/src/components/sidebar/SidebarThreadModelPicker.browser.test.tsx
+new file mode 100644
+index 00000000000..9c1d442fece
+--- /dev/null
++++ b/apps/web/src/components/sidebar/SidebarThreadModelPicker.browser.test.tsx
+@@ -0,0 +1,265 @@
++import { scopeThreadRef } from "@t3tools/client-runtime/environment";
++import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
++import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
++import type { ServerProvider, ServerProviderModel } from "@t3tools/contracts/server";
++import { createModelCapabilities } from "@t3tools/shared/model";
++import * as Atom from "effect/reactivity/Atom";
++import { afterEach, expect, it, vi } from "vite-plus/test";
++import { page, userEvent } from "vite-plus/test/browser";
++
++import "~/index.css";
++import { render } from "../../../test/render";
++import { useComposerDraftStore } from "../../composerDraftStore";
++import { serverEnvironment } from "../../state/server";
++import { makeThreadFixture } from "../../test-fixtures";
++import { readProviderLocks, setProviderLock } from "../chat/providerLocks";
++import { SidebarThreadModelControls } from "./SidebarThreadModelPicker";
++import { type SidebarProviderEntry, useSidebarThreadModel } from "./SidebarThreadRow";
++import { SidebarThreadTabs } from "./SidebarThreadTabs";
++
++const environmentId = EnvironmentId.make("local");
++const projectId = ProjectId.make("web");
++const codexInstanceId = ProviderInstanceId.make("codex");
++const claudeInstanceId = ProviderInstanceId.make("claudeAgent");
++
++const effortCaps = createModelCapabilities({
++  optionDescriptors: [
++    {
++      id: "reasoning_effort",
++      label: "Effort",
++      type: "select",
++      role: "reasoning",
++      currentValue: "medium",
++      options: [
++        { id: "low", label: "Low" },
++        { id: "medium", label: "Medium" },
++        { id: "high", label: "High" },
++      ],
++    },
++  ],
++});
++
++const codexModels: ReadonlyArray<ServerProviderModel> = [
++  { slug: "gpt-5.4", name: "GPT-5.4", isCustom: false, capabilities: effortCaps },
++  { slug: "gpt-5.4-mini", name: "GPT-5.4 Mini", isCustom: false, capabilities: effortCaps },
++];
++
++const claudeModels: ReadonlyArray<ServerProviderModel> = [
++  { slug: "claude-sonnet-4-6", name: "Claude Sonnet 4.6", isCustom: false, capabilities: effortCaps },
++];
++
++const providers: ReadonlyArray<ServerProvider> = [
++  {
++    instanceId: codexInstanceId,
++    driver: ProviderDriverKind.make("codex"),
++    enabled: true,
++    installed: true,
++    version: null,
++    status: "ready",
++    auth: { status: "authenticated" },
++    checkedAt: "2026-01-01T00:00:00.000Z",
++    models: codexModels,
++    slashCommands: [],
++    skills: [],
++  },
++  {
++    instanceId: claudeInstanceId,
++    driver: ProviderDriverKind.make("claudeAgent"),
++    enabled: true,
++    installed: true,
++    version: null,
++    status: "ready",
++    auth: { status: "authenticated" },
++    checkedAt: "2026-01-01T00:00:00.000Z",
++    models: claudeModels,
++    slashCommands: [],
++    skills: [],
++  },
++];
++
++const providerEntries = new Map<string, SidebarProviderEntry>([
++  [
++    codexInstanceId,
++    {
++      instanceId: codexInstanceId,
++      driverKind: ProviderDriverKind.make("codex"),
++      displayName: "Codex",
++      enabled: true,
++      models: codexModels,
++    },
++  ],
++  [
++    claudeInstanceId,
++    {
++      instanceId: claudeInstanceId,
++      driverKind: ProviderDriverKind.make("claudeAgent"),
++      displayName: "Claude",
++      enabled: true,
++      models: claudeModels,
++    },
++  ],
++]);
++
++const initialDraftState = useComposerDraftStore.getState();
++
++afterEach(() => {
++  vi.restoreAllMocks();
++  window.localStorage.removeItem("t3code:provider-locks:v1");
++  useComposerDraftStore.setState(initialDraftState, true);
++});
++
++function RowHarness({
++  thread,
++  onOpenRow,
++}: {
++  thread: ReturnType<typeof makeThreadFixture>;
++  onOpenRow: () => void;
++}) {
++  const resolvedModel = useSidebarThreadModel(thread, providerEntries);
++  return (
++    <div role="button" aria-label="Thread row" tabIndex={0} onClick={onOpenRow} className="p-4">
++      <SidebarThreadModelControls
++        thread={thread}
++        resolvedModel={resolvedModel}
++        providerEntryByInstanceId={providerEntries}
++        testId="sidebar-thread-model"
++      >
++        <span>{resolvedModel.label}</span>
++      </SidebarThreadModelControls>
++    </div>
++  );
++}
++
++it("opens the model picker on left-click, supports Ctrl+Shift+H/J/K/L + Enter, and never opens the thread", async () => {
++  vi.spyOn(serverEnvironment, "providersValueAtom").mockReturnValue(Atom.make(providers));
++  const thread = makeThreadFixture({
++    environmentId,
++    projectId,
++    id: ThreadId.make("sidebar-pick-thread"),
++    title: "Sidebar pick thread",
++    modelSelection: { instanceId: codexInstanceId, model: "gpt-5.4" },
++  });
++  const onOpenRow = vi.fn();
++
++  await using screen = await render(<RowHarness thread={thread} onOpenRow={onOpenRow} />);
++
++  await screen.getByTestId("sidebar-thread-model").click();
++  const search = page.getByPlaceholder("Search models...");
++  await expect.element(search).toBeVisible();
++  expect(onOpenRow).not.toHaveBeenCalled();
++
++  // Navigate to GPT-5.4 Mini with Ctrl+Shift+J, pick it with Enter, move to High effort and close with Enter.
++  await userEvent.keyboard("{Control>}{Shift>}J{/Shift}{/Control}{Enter}");
++  await expect.element(page.getByRole("radio", { name: "Medium" })).toHaveFocus();
++  await userEvent.keyboard("{Control>}{Shift>}H{/Shift}{/Control}");
++  await expect.element(search).toHaveFocus();
++  await userEvent.keyboard("{Control>}{Shift>}L{/Shift}{/Control}");
++  await expect.element(page.getByRole("radio", { name: "Medium" })).toHaveFocus();
++  await userEvent.keyboard("{Control>}{Shift>}J{/Shift}{/Control}{Enter}");
++
++  await expect.element(search).not.toBeInTheDocument();
++  expect(onOpenRow).not.toHaveBeenCalled();
++  await expect.element(screen.getByTestId("sidebar-thread-model")).toHaveTextContent("5.4 Mini High");
++
++  const draft = useComposerDraftStore
++    .getState()
++    .getComposerDraft(scopeThreadRef(environmentId, thread.id));
++  expect(draft?.modelSelectionByProvider[codexInstanceId]?.model).toBe("gpt-5.4-mini");
++  expect(draft?.modelSelectionByProvider[codexInstanceId]?.options).toEqual([
++    { id: "reasoning_effort", value: "high" },
++  ]);
++});
++
++it("toggles the provider lock button beside the model without opening the thread", async () => {
++  const threadId = ThreadId.make("sidebar-lock-thread");
++  const thread = makeThreadFixture({
++    environmentId,
++    projectId,
++    id: threadId,
++    title: "Sidebar lock thread",
++    modelSelection: { instanceId: codexInstanceId, model: "gpt-5.4" },
++  });
++  const onOpenRow = vi.fn();
++
++  await using screen = await render(<RowHarness thread={thread} onOpenRow={onOpenRow} />);
++
++  const lockButton = screen.getByRole("button", { name: "Lock this thread to Codex" });
++  await expect.element(lockButton).toHaveAttribute("data-locked", "false");
++
++  await lockButton.click();
++  expect(onOpenRow).not.toHaveBeenCalled();
++  expect(readProviderLocks()[threadId]).toBe("codex");
++
++  const unlockButton = screen.getByRole("button", { name: "Locked to Codex. Unlock" });
++  await expect.element(unlockButton).toHaveAttribute("data-locked", "true");
++
++  await unlockButton.click();
++  expect(onOpenRow).not.toHaveBeenCalled();
++  expect(readProviderLocks()[threadId]).toBeUndefined();
++});
++
++it("keeps tab hover previews open while using the lock button and model picker across tabs", async () => {
++  vi.spyOn(serverEnvironment, "providersValueAtom").mockReturnValue(Atom.make(providers));
++  const workingThread = makeThreadFixture({
++    environmentId,
++    projectId,
++    id: ThreadId.make("tab-preview-working"),
++    title: "Working tab thread",
++    modelSelection: { instanceId: codexInstanceId, model: "gpt-5.4" },
++  });
++  const settledThread = makeThreadFixture({
++    environmentId,
++    projectId,
++    id: ThreadId.make("tab-preview-settled"),
++    title: "Settled tab thread",
++    settledOverride: "settled",
++    settledAt: "2026-01-01T00:00:00.000Z",
++    modelSelection: { instanceId: codexInstanceId, model: "gpt-5.4" },
++  });
++  const onOpenThread = vi.fn();
++
++  await using screen = await render(
++    <div className="w-80 p-2">
++      <SidebarThreadTabs
++        tab="inbox"
++        tabs={{
++          inbox: { count: 0, threads: [] },
++          working: { count: 1, threads: [workingThread] },
++          snoozed: { count: 0, threads: [] },
++          archived: { count: 0, threads: [] },
++          settled: { count: 1, threads: [settledThread] },
++        }}
++        projectNameOf={() => "Web"}
++        environmentLabelOf={() => null}
++        providerEntriesOf={() => providerEntries}
++        onSelect={vi.fn()}
++        onOpenThread={onOpenThread}
++        onUnarchiveThread={vi.fn()}
++      />
++    </div>,
++  );
++
++  // Hover Settled tab, toggle its lock, and open its model picker without opening the thread.
++  await screen.getByRole("tab", { name: "Settled 1" }).hover();
++  const preview = page.getByTestId("sidebar-tab-preview");
++  await expect.element(preview).toBeVisible();
++
++  await preview.getByRole("button", { name: "Lock this thread to Codex" }).click();
++  expect(readProviderLocks()[settledThread.id]).toBe("codex");
++  expect(onOpenThread).not.toHaveBeenCalled();
++  setProviderLock(settledThread.id, null);
++
++  await preview.getByTestId("sidebar-tab-preview-model").click();
++  const search = page.getByPlaceholder("Search models...");
++  await expect.element(search).toBeVisible();
++  await expect.element(preview).toBeVisible();
++
++  await userEvent.keyboard("{Control>}{Shift>}J{/Shift}{/Control}{Enter}");
++  await userEvent.keyboard("{Control>}{Shift>}J{/Shift}{/Control}{Enter}");
++
++  await expect.element(search).not.toBeInTheDocument();
++  expect(onOpenThread).not.toHaveBeenCalled();
++  await expect
++    .element(preview.getByTestId("sidebar-tab-preview-model"))
++    .toHaveTextContent("5.4 MiniHigh");
++});
+diff --git a/apps/web/src/components/sidebar/SidebarThreadModelPicker.tsx b/apps/web/src/components/sidebar/SidebarThreadModelPicker.tsx
+new file mode 100644
+index 00000000000..b42a8283811
+--- /dev/null
++++ b/apps/web/src/components/sidebar/SidebarThreadModelPicker.tsx
+@@ -0,0 +1,349 @@
++import { useAtomValue } from "@effect/atom-react";
++import { scopeThreadRef } from "@t3tools/client-runtime/environment";
++import { PROVIDER_DISPLAY_NAMES } from "@t3tools/contracts/model";
++import type { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
++import type { ServerProvider } from "@t3tools/contracts/server";
++import {
++  createModelSelection,
++  normalizeModelSlug,
++  normalizeSelectionOptions,
++} from "@t3tools/shared/model";
++import { useGT } from "gt-react";
++import { LockIcon, LockOpenIcon } from "lucide-react";
++import { type ReactElement, type ReactNode, useState } from "react";
++
++import { cn } from "~/lib/utils";
++import {
++  isSameModel,
++  useComposerDraftModelState,
++  useComposerDraftStore,
++} from "../../composerDraftStore";
++import { useEnvironmentSettings } from "../../hooks/useSettings";
++import {
++  type AppModelOption,
++  getAppModelOptionsForInstance,
++  resolveAppModelSelectionForInstance,
++} from "../../modelSelection";
++import { providerInstanceEntriesFor } from "../../providerInstances";
++import { primaryServerKeybindingsAtom, serverEnvironment } from "../../state/server";
++import type { SidebarThreadSummary } from "../../types";
++import { ComposerEffortColumn } from "../chat/ComposerModelEffort";
++import { resolveComposerTraitsInput } from "../chat/composerProviderState";
++import { setProviderLock, useProviderLock } from "../chat/providerLocks";
++import { ProviderModelPicker } from "../chat/ProviderModelPicker";
++import { useApplyThreadModelPick } from "../chat/useApplyThreadModelPick";
++import { rememberedModelOptions } from "../chat/useComposerSelection";
++import { SharedTooltipTrigger } from "../ui/shared-tooltip";
++import type { SidebarProviderEntry, SidebarThreadModelDisplay } from "./SidebarThreadRow";
++
++const NO_PROVIDERS: ReadonlyArray<ServerProvider> = [];
++
++type SidebarModelThread = Pick<
++  SidebarThreadSummary,
++  "id" | "environmentId" | "projectId" | "worktreePath" | "modelSelection" | "runtime"
++>;
++
++function SidebarThreadLockButton({
++  threadId,
++  selectedDriver,
++  disabled,
++}: {
++  readonly threadId: SidebarThreadSummary["id"];
++  readonly selectedDriver: ProviderDriverKind | null;
++  readonly disabled?: boolean | undefined;
++}) {
++  const gt = useGT();
++  const locked = useProviderLock(threadId);
++  const driver = locked ?? selectedDriver;
++  if (driver === null) return null;
++  const name = PROVIDER_DISPLAY_NAMES[driver] ?? driver;
++  const label =
++    locked === null ? gt`Lock this thread to ${{ name }}` : gt`Locked to ${{ name }}. Unlock`;
++  const Icon = locked === null ? LockOpenIcon : LockIcon;
++
++  if (disabled) {
++    return (
++      <span
++        data-provider-lock=""
++        data-locked={locked !== null ? "true" : "false"}
++        className={cn(
++          "inline-flex size-4 shrink-0 items-center justify-center",
++          locked === null ? "opacity-45" : "text-foreground",
++        )}
++      >
++        <Icon aria-hidden className="size-2.5" />
++      </span>
++    );
++  }
++
++  return (
++    <SharedTooltipTrigger
++      render={
++        <button
++          type="button"
++          data-provider-lock=""
++          data-locked={locked !== null ? "true" : "false"}
++          aria-label={label}
++          aria-pressed={locked !== null}
++          onClick={(event) => {
++            event.stopPropagation();
++            setProviderLock(threadId, locked === null ? driver : null);
++          }}
++          className={cn(
++            "inline-flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-sm outline-hidden ring-ring transition-colors hover:bg-foreground/[0.08] focus-visible:ring-2",
++            locked === null
++              ? "text-secondary-label/60 opacity-60 hover:text-foreground hover:opacity-100"
++              : "text-foreground",
++          )}
++        />
++      }
++      label={label}
++    >
++      <Icon aria-hidden className="size-2.5" />
++    </SharedTooltipTrigger>
++  );
++}
++
++/** Mounted only while a sidebar thread's model picker is open, keeping closed rows lightweight. */
++function SidebarThreadModelPickerPopup({
++  thread,
++  trigger,
++  onClose,
++}: {
++  readonly thread: SidebarModelThread;
++  readonly trigger: ReactElement;
++  readonly onClose: () => void;
++}) {
++  const gt = useGT();
++  const threadRef = scopeThreadRef(thread.environmentId, thread.id);
++  const providerStatuses =
++    useAtomValue(serverEnvironment.providersValueAtom(thread.environmentId)) ?? NO_PROVIDERS;
++  const settings = useEnvironmentSettings(thread.environmentId);
++  const keybindings = useAtomValue(primaryServerKeybindingsAtom);
++  const draftModelState = useComposerDraftModelState(threadRef);
++  const providerLock = useProviderLock(thread.id);
++  const applyThreadModelPick = useApplyThreadModelPick();
++
++  const providerInstanceEntries = providerInstanceEntriesFor(
++    providerStatuses,
++    settings,
++    thread.projectId,
++  );
++  const queuedSelection =
++    draftModelState.modelSelectionExplicit && draftModelState.activeProvider !== null
++      ? (draftModelState.modelSelectionByProvider[draftModelState.activeProvider] ?? null)
++      : null;
++  const activeInstanceId =
++    queuedSelection?.instanceId ??
++    thread.runtime?.providerInstanceId ??
++    thread.modelSelection.instanceId;
++  const activeModel = queuedSelection?.model ?? thread.modelSelection.model;
++  const activeOptions = queuedSelection?.options ?? thread.modelSelection.options;
++  const activeEntry =
++    providerInstanceEntries.find((entry) => entry.instanceId === activeInstanceId) ?? null;
++  const selectedProvider = activeEntry?.driverKind ?? providerInstanceEntries[0]?.driverKind ?? null;
++  const selectedProviderModels = activeEntry?.models ?? [];
++
++  const modelOptionsByInstance = new Map<ProviderInstanceId, ReadonlyArray<AppModelOption>>();
++  for (const entry of providerInstanceEntries) {
++    modelOptionsByInstance.set(
++      entry.instanceId,
++      getAppModelOptionsForInstance(
++        settings,
++        entry,
++        entry.instanceId === activeInstanceId ? activeModel : null,
++        { keepHiddenSelection: true },
++      ),
++    );
++  }
++  const currentOptions = modelOptionsByInstance.get(activeInstanceId) ?? [];
++  const modelForPicker = currentOptions.some((option) => option.slug === activeModel)
++    ? activeModel
++    : selectedProvider
++      ? (normalizeModelSlug(activeModel, selectedProvider) ?? activeModel)
++      : activeModel;
++
++  const traitsInput = selectedProvider
++    ? resolveComposerTraitsInput({
++        provider: selectedProvider,
++        instanceId: activeInstanceId,
++        threadRef,
++        onDraftModelOptionsChange: () => {
++          void applyThreadModelPick(threadRef);
++        },
++        model: modelForPicker,
++        models: selectedProviderModels,
++        modelOptions: activeOptions,
++        reportedModelSelection: thread.modelSelection,
++        promptUltrathink: "none",
++        onPromptEdit: () => {},
++      })
++    : null;
++
++  const handleInstanceModelChange = (instanceId: ProviderInstanceId, model: string) => {
++    const entry = providerStatuses.find((snapshot) => snapshot.instanceId === instanceId);
++    if (providerLock !== null && entry && entry.driver !== providerLock) {
++      return;
++    }
++    const resolvedModel = resolveAppModelSelectionForInstance(
++      instanceId,
++      settings,
++      providerStatuses,
++      model,
++      {
++        preserveUnavailableSelection: true,
++        preserveHiddenSelection:
++          thread.modelSelection.instanceId === instanceId && thread.modelSelection.model === model,
++      },
++    );
++    if (!resolvedModel) return;
++    if (instanceId === activeInstanceId && resolvedModel === activeModel) {
++      void applyThreadModelPick(threadRef);
++      return;
++    }
++    const rememberedOptions = rememberedModelOptions(instanceId, resolvedModel);
++    const pickOptions =
++      rememberedOptions !== undefined && rememberedOptions.length > 0
++        ? rememberedOptions
++        : thread.modelSelection.instanceId === instanceId &&
++            entry !== undefined &&
++            isSameModel(
++              { providers: providerStatuses, selectedProvider: entry.driver, settings },
++              thread.modelSelection,
++              { instanceId, model: resolvedModel },
++            )
++          ? thread.modelSelection.options
++          : undefined;
++    const nextModelSelection = normalizeSelectionOptions(
++      createModelSelection(instanceId, resolvedModel, pickOptions),
++      entry?.driver,
++      entry?.models.find((candidate) => candidate.slug === resolvedModel)?.capabilities,
++    );
++    const store = useComposerDraftStore.getState();
++    store.setModelSelection(threadRef, nextModelSelection, {
++      explicit: true,
++      replaceOptions: true,
++    });
++    store.setStickyModelSelection(nextModelSelection);
++    void applyThreadModelPick(threadRef);
++  };
++
++  return (
++    <ProviderModelPicker
++      environmentId={thread.environmentId}
++      workspaceCwd={thread.worktreePath}
++      activeInstanceId={activeInstanceId}
++      model={modelForPicker}
++      lockedProvider={providerLock}
++      instanceEntries={providerInstanceEntries}
++      keybindings={keybindings}
++      modelOptionsByInstance={modelOptionsByInstance}
++      triggerAriaLabel={gt`Choose model`}
++      open
++      popupSide="right"
++      popupAlign="start"
++      customTrigger={trigger}
++      onOpenChange={(open) => {
++        if (!open) onClose();
++      }}
++      onInstanceModelChange={handleInstanceModelChange}
++      effortColumn={<ComposerEffortColumn traits={traitsInput} />}
++    />
++  );
++}
++
++/**
++ * Renders the provider lock toggle and clickable model trigger for a sidebar thread row or
++ * tab hover preview, opening the full composer model + effort picker without opening the thread.
++ */
++export function SidebarThreadModelControls({
++  thread,
++  resolvedModel,
++  providerEntryByInstanceId,
++  children,
++  testId,
++  className,
++  disabled,
++  onOpenChange,
++}: {
++  readonly thread: SidebarModelThread;
++  readonly resolvedModel: SidebarThreadModelDisplay;
++  readonly providerEntryByInstanceId: ReadonlyMap<string, SidebarProviderEntry>;
++  readonly children: ReactNode;
++  readonly testId: string;
++  readonly className?: string | undefined;
++  readonly disabled?: boolean | undefined;
++  readonly onOpenChange?: ((open: boolean) => void) | undefined;
++}) {
++  const gt = useGT();
++  const [pickerOpen, setPickerOpen] = useState(false);
++  const effectiveInstanceId = resolvedModel.nextInstanceId ?? resolvedModel.displayInstanceId;
++  const selectedDriver = providerEntryByInstanceId.get(effectiveInstanceId)?.driverKind ?? null;
++  const triggerAriaLabel = resolvedModel.label
++    ? gt`Change model (${{ model: resolvedModel.label }})`
++    : gt`Change model`;
++  const triggerClassName = cn(
++    "inline-flex h-4 min-w-0 max-w-full shrink items-center gap-1 rounded-sm px-0.5 text-left outline-hidden ring-ring transition-colors focus-visible:ring-2",
++    !disabled && "cursor-pointer hover:bg-foreground/[0.08] hover:text-foreground",
++    pickerOpen && "bg-foreground/[0.08] text-foreground",
++  );
++  const closePicker = () => {
++    setPickerOpen(false);
++    onOpenChange?.(false);
++  };
++
++  return (
++    <span
++      className={cn(
++        "pointer-events-auto inline-flex min-w-0 max-w-full shrink items-center gap-0.5",
++        className,
++      )}
++      // Stop both direct clicks/keys and portaled popup events from activating the parent row.
++      onClick={(event) => event.stopPropagation()}
++      onDoubleClick={(event) => event.stopPropagation()}
++      onPointerDown={(event) => event.stopPropagation()}
++      onKeyDown={(event) => event.stopPropagation()}
++    >
++      <SidebarThreadLockButton
++        threadId={thread.id}
++        selectedDriver={selectedDriver}
++        disabled={disabled}
++      />
++      {disabled ? (
++        <span data-testid={testId} className={triggerClassName}>
++          {children}
++        </span>
++      ) : pickerOpen ? (
++        <SidebarThreadModelPickerPopup
++          thread={thread}
++          onClose={closePicker}
++          trigger={
++            <button
++              type="button"
++              data-testid={testId}
++              aria-label={triggerAriaLabel}
++              className={triggerClassName}
++            >
++              {children}
++            </button>
++          }
++        />
++      ) : (
++        <button
++          type="button"
++          data-testid={testId}
++          aria-label={triggerAriaLabel}
++          aria-haspopup="dialog"
++          aria-expanded={false}
++          onClick={() => {
++            setPickerOpen(true);
++            onOpenChange?.(true);
++          }}
++          className={triggerClassName}
++        >
++          {children}
++        </button>
++      )}
++    </span>
++  );
++}
+diff --git a/apps/web/src/components/sidebar/SidebarThreadRow.tsx b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
+index cea16040982..6b4c0bbf591 100644
+--- a/apps/web/src/components/sidebar/SidebarThreadRow.tsx
++++ b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
+@@ -182,6 +182,7 @@ import { useThreadHasUnsentDraft } from "../../composerDraftStore";
+ import { useThreadIntentPrefetch } from "./useThreadIntentPrefetch";
+ import { useThreadLines } from "./threadSummaryStore";
+ import { ThreadNotesCount } from "./ThreadNotesCount";
++import { SidebarThreadModelControls } from "./SidebarThreadModelPicker";
+ 
+ // The fields thread rows show. Provider status pushes refresh `checkedAt`,
+ // status and auth on every provider; leaving those out keeps each
+@@ -1642,6 +1643,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+   const [snoozeMenuOpenRaw, setSnoozeMenuOpen] = useState(false);
+   const [snoozeHoverOpenRaw, setSnoozeHoverOpen] = useState(false);
+   const [notesHoverOpen, setNotesHoverOpen] = useState(false);
++  const [modelPickerOpen, setModelPickerOpen] = useState(false);
+   // If the turn isn't queued even at zero message age, no clock reading
+   // could make it queued. Skip the clock reset and its extra render as the
+   // thread streams. Otherwise keep the clock in state so the compiler can't freeze it.
+@@ -2132,46 +2134,51 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+         return issueBadge;
+       case "agents":
+         return (
+-          <span
+-            aria-hidden
+-            data-testid="sidebar-thread-model"
+-            className="pointer-events-none inline-flex min-w-0 max-w-full shrink items-center gap-1"
+-          >
++          <span className="pointer-events-auto inline-flex min-w-0 max-w-full shrink items-center gap-1">
+             <ThreadNotesCount
+               threadKey={`${thread.environmentId}:${thread.id}`}
+               onOpenChange={setNotesHoverOpen}
+             />
+-            {providerIcon}
+-            {resolvedModel.currentLabel ? (
+-              <span className="max-w-32 min-w-0 truncate text-2xs leading-none font-normal text-secondary-label/80">
+-                {resolvedModel.currentLabel}
+-              </span>
+-            ) : null}
+-            {resolvedModel.currentEffort ? (
+-              <span className="shrink-0 text-2xs leading-none font-normal text-secondary-label/60">
+-                {resolvedModel.currentEffort}
+-              </span>
+-            ) : null}
+-            {resolvedModel.nextLabel ? (
+-              <>
+-                <span className="shrink-0 text-2xs leading-none text-secondary-label/60">→</span>
+-                {resolvedModel.nextInstanceId &&
+-                resolvedModel.nextInstanceId !== resolvedModel.displayInstanceId ? (
+-                  <SidebarProviderSingleIcon
+-                    instanceId={resolvedModel.nextInstanceId}
+-                    providerEntryByInstanceId={props.providerEntryByInstanceId}
+-                  />
+-                ) : null}
+-                <span className="max-w-24 min-w-0 truncate text-2xs leading-none font-normal text-secondary-label/80">
+-                  {resolvedModel.nextLabel}
++            <SidebarThreadModelControls
++              thread={thread}
++              resolvedModel={resolvedModel}
++              providerEntryByInstanceId={props.providerEntryByInstanceId}
++              disabled={props.preview}
++              testId="sidebar-thread-model"
++              onOpenChange={setModelPickerOpen}
++            >
++              {providerIcon}
++              {resolvedModel.currentLabel ? (
++                <span className="max-w-32 min-w-0 truncate text-2xs leading-none font-normal text-secondary-label/80">
++                  {resolvedModel.currentLabel}
+                 </span>
+-                {resolvedModel.nextEffort ? (
+-                  <span className="shrink-0 text-2xs leading-none font-normal text-secondary-label/60">
+-                    {resolvedModel.nextEffort}
++              ) : null}
++              {resolvedModel.currentEffort ? (
++                <span className="shrink-0 text-2xs leading-none font-normal text-secondary-label/60">
++                  {resolvedModel.currentEffort}
++                </span>
++              ) : null}
++              {resolvedModel.nextLabel ? (
++                <>
++                  <span className="shrink-0 text-2xs leading-none text-secondary-label/60">→</span>
++                  {resolvedModel.nextInstanceId &&
++                  resolvedModel.nextInstanceId !== resolvedModel.displayInstanceId ? (
++                    <SidebarProviderSingleIcon
++                      instanceId={resolvedModel.nextInstanceId}
++                      providerEntryByInstanceId={props.providerEntryByInstanceId}
++                    />
++                  ) : null}
++                  <span className="max-w-24 min-w-0 truncate text-2xs leading-none font-normal text-secondary-label/80">
++                    {resolvedModel.nextLabel}
+                   </span>
+-                ) : null}
+-              </>
+-            ) : null}
++                  {resolvedModel.nextEffort ? (
++                    <span className="shrink-0 text-2xs leading-none font-normal text-secondary-label/60">
++                      {resolvedModel.nextEffort}
++                    </span>
++                  ) : null}
++                </>
++              ) : null}
++            </SidebarThreadModelControls>
+           </span>
+         );
+       case "spacer":
+@@ -2454,6 +2461,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+             snoozeMenuOpen ||
+             snoozeHoverOpen ||
+             notesHoverOpen ||
++            modelPickerOpen ||
+             sortable?.isDragging ||
+             props.preview
+           }
+@@ -2755,7 +2763,12 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+       <ThreadHoverCardTrigger
+         card={detailsTooltip}
+         disabled={
+-          isRenaming || snoozeMenuOpen || notesHoverOpen || sortable?.isDragging || props.preview
++          isRenaming ||
++          snoozeMenuOpen ||
++          notesHoverOpen ||
++          modelPickerOpen ||
++          sortable?.isDragging ||
++          props.preview
+         }
+         render={
+           <div
+diff --git a/apps/web/src/components/sidebar/SidebarThreadTabs.tsx b/apps/web/src/components/sidebar/SidebarThreadTabs.tsx
+index b9e707b6c12..8bb217fb626 100644
+--- a/apps/web/src/components/sidebar/SidebarThreadTabs.tsx
++++ b/apps/web/src/components/sidebar/SidebarThreadTabs.tsx
+@@ -31,6 +31,7 @@ import {
+   type SidebarProviderEntry,
+ } from "./SidebarThreadRow";
+ import { SnoozeHoverPicker } from "./SnoozeHoverPicker";
++import { SidebarThreadModelControls } from "./SidebarThreadModelPicker";
+ import { useThreadLines } from "./threadSummaryStore";
+ 
+ export const SidebarTabSchema = Schema.Literals([
+@@ -86,6 +87,7 @@ export function SidebarThreadTabs({
+   const gt = useGT();
+   const [previewed, setPreviewed] = useState<SidebarTab | null>(null);
+   const [snoozePickerOpen, setSnoozePickerOpen] = useState(false);
++  const [modelPickerTab, setModelPickerTab] = useState<SidebarTab | null>(null);
+   // As the sidebar narrows, labels give way to icons one by one. Counts and Working always show.
+   const entries = [
+     {
+@@ -138,7 +140,8 @@ export function SidebarThreadTabs({
+           const showIcon = value !== "working" || isWorkingActive;
+           // The open tab's threads are already listed right below.
+           const canPreview = value !== tab && threads.length > 0;
+-          const keepOpenForPicker = value === "snoozed" && snoozePickerOpen;
++          const keepOpenForPicker =
++            (value === "snoozed" && snoozePickerOpen) || modelPickerTab === value;
+           return (
+             <PreviewCard
+               key={value}
+@@ -154,6 +157,7 @@ export function SidebarThreadTabs({
+                     value={value}
+                     aria-label={`${label} ${count}`}
+                     onClick={() => {
++                      setModelPickerTab(null);
+                       setPreviewed(null);
+                       onSelect(value);
+                     }}
+@@ -214,8 +218,14 @@ export function SidebarThreadTabs({
+                           onSnoozePickerOpenChange={
+                             value === "snoozed" ? setSnoozePickerOpen : undefined
+                           }
++                          onModelPickerOpenChange={(open) =>
++                            setModelPickerTab((current) =>
++                              open ? value : current === value ? null : current,
++                            )
++                          }
+                           onOpen={() => {
+                             setSnoozePickerOpen(false);
++                            setModelPickerTab(null);
+                             setPreviewed(null);
+                             onOpenThread(thread);
+                           }}
+@@ -266,6 +276,7 @@ function PreviewThread({
+   onSnooze,
+   onUnsnooze,
+   onSnoozePickerOpenChange,
++  onModelPickerOpenChange,
+   onOpen,
+   onOpenSideChat,
+ }: {
+@@ -277,6 +288,7 @@ function PreviewThread({
+   onSnooze?: ((preset: Pick<SnoozePreset, "snoozedUntil">) => void) | undefined;
+   onUnsnooze?: (() => void) | undefined;
+   onSnoozePickerOpenChange?: ((open: boolean) => void) | undefined;
++  onModelPickerOpenChange?: ((open: boolean) => void) | undefined;
+   onOpen: () => void;
+   onOpenSideChat?: ((sideChatId: ThreadId) => void) | undefined;
+ }) {
+@@ -350,10 +362,13 @@ function PreviewThread({
+           <span className="max-w-48 shrink-0 truncate text-muted-foreground">{projectName}</span>
+         ) : null}
+         {hasProvider || resolvedModel.label ? (
+-          <span
+-            aria-hidden
+-            data-testid="sidebar-tab-preview-model"
+-            className="ml-auto inline-flex h-4 min-w-0 shrink-0 items-center gap-1 text-2xs text-muted-foreground/80"
++          <SidebarThreadModelControls
++            thread={thread}
++            resolvedModel={resolvedModel}
++            providerEntryByInstanceId={providerEntryByInstanceId}
++            testId="sidebar-tab-preview-model"
++            className="ml-auto text-2xs text-muted-foreground/80"
++            onOpenChange={onModelPickerOpenChange}
+           >
+             <SidebarProviderStack
+               thread={thread}
+@@ -390,7 +405,7 @@ function PreviewThread({
+                 ) : null}
+               </>
+             ) : null}
+-          </span>
++          </SidebarThreadModelControls>
+         ) : null}
+       </span>
+       {lines.description ? (
