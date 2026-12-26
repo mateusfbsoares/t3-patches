@@ -79,7 +79,7 @@ Each entry links its folder and its branch in the [fork](https://github.com/mate
 | [Tidy Collapsed Groups](patches/frontend/tidy-collapsed-groups) · [branch](https://github.com/mateusfbsoares/t3code/tree/tidy-collapsed-groups) | Collapsing a sidebar group hides the open thread too and tints the heading. |
 | [Usage Row Threads](patches/frontend/workspace-z-usage-row-threads) · [branch](https://github.com/mateusfbsoares/t3code/tree/workspace-z-usage-row-threads) | Each usage row counts its working and inbox threads. Requires Response Usage and Sidebar Tabs. |
 | [Sidebar Thread Hover Preview](patches/frontend/z-sidebar-thread-hover-preview) · [branch](https://github.com/mateusfbsoares/t3code/tree/z-sidebar-thread-hover-preview) | Hover a thread in the sidebar or a tab popup to see its details and conversation beside it. |
-| [Thread Preview Layout](patches/frontend/zzz-thread-preview-layout) · [branch](https://github.com/mateusfbsoares/t3code/tree/zzz-thread-preview-layout) | The hover preview uses the open thread's timeline and composer, with details above. |
+| [Thread Preview Layout](patches/frontend/zzz-thread-preview-layout) · [branch](https://github.com/mateusfbsoares/t3code/tree/zzz-thread-preview-layout) | The hover preview uses the open thread's timeline and composer with smaller type. Previous titles sit beside the current title. |
 
 | Server (the installer does not apply these) | What changes |
 | --- | --- |

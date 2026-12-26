@@ -1,0 +1,175 @@
+diff --git a/apps/web/src/components/ThreadHoverCard.tsx b/apps/web/src/components/ThreadHoverCard.tsx
+--- a/apps/web/src/components/ThreadHoverCard.tsx
++++ b/apps/web/src/components/ThreadHoverCard.tsx
+@@ -1,5 +1,5 @@
+ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+-import type { ComponentProps, ReactNode } from "react";
++import { createContext, use, type ComponentProps, type ReactNode } from "react";
+ import { ThreadTitleHistory } from "./ThreadTitleHistory";
+ import { SharedTooltipTrigger } from "./ui/shared-tooltip";
+ import { TooltipPopup } from "./ui/tooltip";
+@@ -40,6 +40,8 @@
+   );
+ }
+ 
++export const InlineThreadTitleHistoryContext = createContext(false);
++
+ export function ThreadHoverCard({
+   path,
+   title,
+@@ -54,15 +56,22 @@
+   threadRef?: ScopedThreadRef;
+   footer?: ReactNode;
+ }) {
++  const inlineHistory = use(InlineThreadTitleHistoryContext);
++  const history = threadRef ? (
++    <ThreadTitleHistory threadRef={threadRef} currentTitle={title} inline={inlineHistory} />
++  ) : null;
+   return (
+     <div data-thread-hover-card className="flex min-w-0 max-w-80 flex-col gap-2 px-1 py-2">
+       <div className="min-w-0">
+         {path}
+-        <div
+-          className="min-w-0 text-xs leading-tight font-medium wrap-anywhere whitespace-normal text-foreground"
+-          dir={textDirection(title)}
+-        >
+-          {title}
++        <div className="flex min-w-0 items-baseline gap-x-3">
++          <div
++            className="min-w-0 text-xs leading-tight font-medium wrap-anywhere whitespace-normal text-foreground"
++            dir={textDirection(title)}
++          >
++            {title}
++          </div>
++          {inlineHistory ? history : null}
+         </div>
+       </div>
+       {children ? (
+@@ -70,7 +79,7 @@
+           {children}
+         </div>
+       ) : null}
+-      {threadRef ? <ThreadTitleHistory threadRef={threadRef} currentTitle={title} /> : null}
++      {inlineHistory ? null : history}
+       {footer}
+     </div>
+   );
+diff --git a/apps/web/src/components/ThreadTitleHistory.tsx b/apps/web/src/components/ThreadTitleHistory.tsx
+--- a/apps/web/src/components/ThreadTitleHistory.tsx
++++ b/apps/web/src/components/ThreadTitleHistory.tsx
+@@ -1,5 +1,5 @@
+ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+-import { T } from "gt-react";
++import { T, useGT } from "gt-react";
+ import { textDirection } from "~/textDirection";
+ 
+ import { useThreadTitleHistory } from "./sidebar/threadSummaryStore";
+@@ -7,13 +7,32 @@
+ export function ThreadTitleHistory({
+   threadRef,
+   currentTitle,
++  inline = false,
+ }: {
+   threadRef: ScopedThreadRef;
+   currentTitle: string;
++  inline?: boolean;
+ }) {
++  const gt = useGT();
+   const history = useThreadTitleHistory(threadRef.environmentId, threadRef.threadId);
+   const previous = history[0] === currentTitle ? history.slice(1) : history;
+   if (previous.length === 0) return null;
++
++  if (inline) {
++    return (
++      <ul
++        aria-label={gt`Previous titles`}
++        className="flex min-w-0 flex-1 basis-1/2 flex-wrap gap-x-2 gap-y-0.5 text-2xs text-muted-foreground/75"
++      >
++        {previous.map((title, index) => (
++          <li className="min-w-0 wrap-anywhere" key={history.length - index}>
++            {index > 0 ? <span aria-hidden className="me-2">·</span> : null}
++            <bdi dir={textDirection(title)}>{title}</bdi>
++          </li>
++        ))}
++      </ul>
++    );
++  }
+ 
+   return (
+     <section className="border-t border-border/60 pt-2 text-xs text-muted-foreground">
+diff --git a/apps/web/src/components/sidebar/SidebarThreadHoverPreview.tsx b/apps/web/src/components/sidebar/SidebarThreadHoverPreview.tsx
+--- a/apps/web/src/components/sidebar/SidebarThreadHoverPreview.tsx
++++ b/apps/web/src/components/sidebar/SidebarThreadHoverPreview.tsx
+@@ -9,6 +9,7 @@
+ import { trackSafePolygon } from "~/lib/safePolygon";
+ import { useQuietThreadShell } from "~/state/entities";
+ import { BackgroundThreadContext } from "../chat/backgroundThread";
++import { InlineThreadTitleHistoryContext } from "../ThreadHoverCard";
+ 
+ const ChatView = lazy(() => import("../ChatView"));
+ 
+@@ -115,7 +116,10 @@
+     entry.onOpenThread();
+   };
+   return (
+-    <div data-side-chat-pane className="flex min-h-0 min-w-0 flex-1 flex-col">
++    <div
++      data-side-chat-pane
++      className="flex min-h-0 min-w-0 flex-1 flex-col [--text-sm:0.8rem] [--text-base:0.9rem] [&_.composer-tiptap]:text-[calc(var(--font-size-prompt,0.875rem)*0.9)]"
++    >
+       <Suspense fallback={loadingThread}>
+         <BackgroundThreadContext value>
+           <ComposerHandleContext value={null}>
+@@ -176,9 +180,11 @@
+       {active.metadataCard ? (
+         <div
+           data-testid="sidebar-thread-preview-details"
+-          className="@container max-h-[30%] shrink-0 overflow-y-auto overscroll-contain border-b border-border/70 px-3 sm:px-5 [&>[data-thread-hover-card]]:max-w-none [&_[data-thread-hover-metadata]]:@sm:grid-cols-2 [&_[data-thread-hover-metadata]]:@xl:grid-cols-3 [&_[data-thread-preview-description]]:col-span-full"
++          className="@container max-h-[30%] shrink-0 overflow-y-auto overscroll-contain border-b border-border bg-muted/45 px-3 sm:px-5 [&>[data-thread-hover-card]]:max-w-none [&_[data-thread-hover-metadata]]:@sm:grid-cols-2 [&_[data-thread-hover-metadata]]:@xl:grid-cols-3 [&_[data-thread-preview-description]]:col-span-full"
+         >
+-          {active.metadataCard}
++          <InlineThreadTitleHistoryContext value>
++            {active.metadataCard}
++          </InlineThreadTitleHistoryContext>
+         </div>
+       ) : null}
+       <InteractiveThreadPreviewContent key={scopedThreadKey(active.threadRef)} entry={active} />
+diff --git a/apps/web/src/components/sidebar/SidebarThreadHoverPreview.browser.test.tsx b/apps/web/src/components/sidebar/SidebarThreadHoverPreview.browser.test.tsx
+--- a/apps/web/src/components/sidebar/SidebarThreadHoverPreview.browser.test.tsx
++++ b/apps/web/src/components/sidebar/SidebarThreadHoverPreview.browser.test.tsx
+@@ -22,6 +22,12 @@
+   ]);
+   return { ...actual, layer: Layer.succeed(actual.ConnectionDriver, fakeDriver) };
+ });
++
++vi.mock(import("./threadSummaryStore"), async (importOriginal) => ({
++  ...(await importOriginal()),
++  useThreadTitleHistory: (_environmentId, threadId) =>
++    threadId === "hover-preview" ? ["Earlier hover title", "Original hover title"] : [],
++}));
+ 
+ it("shows the real conversation and composer below details in a sidebar hover", async () => {
+   await page.viewport(1400, 900);
+@@ -49,6 +55,22 @@
+   await expect.element(preview.getByText(`${hovered.id}: question 2`)).toBeVisible();
+   await expect.element(preview.getByText(`Answer 2 for ${hovered.id}.`)).toBeVisible();
+   await expect.element(editor).toBeVisible();
++
++  const title = details.getByText(hovered.title, { exact: true }).element();
++  const history = details.getByRole("list", { name: "Previous titles" });
++  await expect.element(history).toHaveTextContent("Earlier hover title");
++  await expect.element(history).toHaveTextContent("Original hover title");
++  await expect.element(details.getByText("Previous titles", { exact: true })).not.toBeInTheDocument();
++  expect(history.element().getBoundingClientRect().left).toBeGreaterThanOrEqual(
++    title.getBoundingClientRect().right,
++  );
++
++  const mainAnswer = page.getByText(`Answer 0 for ${open.id}.`);
++  const previewAnswer = preview.getByText(`Answer 2 for ${hovered.id}.`);
++  expect(parseFloat(getComputedStyle(previewAnswer.element()).fontSize)).toBeLessThan(
++    parseFloat(getComputedStyle(mainAnswer.element()).fontSize),
++  );
++
+   expect(details.element().getBoundingClientRect().bottom).toBeLessThanOrEqual(
+     chat.getBoundingClientRect().top,
+   );
