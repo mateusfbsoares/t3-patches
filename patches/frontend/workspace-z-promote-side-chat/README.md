@@ -9,7 +9,7 @@ The arrow in a side chat's header, **Move to its own thread**, turns it into a n
 - It cannot move to another project, start side chats of its own, or show up in message search.
 - There is no way back to a side chat.
 
-A real promotion needs a server change, which this frontend patch cannot make. It is built on the [promote-side-chat branch](https://github.com/mateusfbsoares/t3code/tree/feat/promote-side-chat) of the fork.
+A real promotion needs a server change, which this frontend patch cannot make. That is the [server version](../../server/promote-side-chat).
 
 Requires [Locate Thread in Sidebar](../workspace-z-locate-thread).
 
