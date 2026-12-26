@@ -8,10 +8,12 @@ Threads whose window of opportunity is closing stay in sight as tinted tabs with
 
   | Tab | When | Looks like |
   | --- | --- | --- |
-  | Late | past its time (a missed Desk deadline) | solid red, warning icon |
-  | Now | 30 minutes or less, or no time set | red, thick left bar, pulsing dot |
-  | Soon | over 30 minutes, under 3 days (a Desk item with a date not yet passed) | fainter red, thin border, bolt icon |
+  | Late | past its time | solid red, warning icon |
+  | Now | less than 1 hour, or no time set | red, thick left bar, pulsing dot |
+  | Soon | 1 hour or more, under 3 days | fainter red, thin border, bolt icon |
   | Later | 3 days or more | not shown until it gets closer |
+
+  The time reads "2d" from two days, "1d 5h" between one and two, "5h" under a day and "now" under an hour. A late tab says how late, down to minutes. A Desk date counts down to the end of that day.
 - Right-click any thread in the sidebar (or open its header menu) and choose **Mark as Now** or **Remove from Now**. Right-click a **Now** tab to remove it.
 - A thread stays in **Now** until you or an agent remove it, or until it is settled or deleted (no automatic time expiry).
 - Agents can add and remove their own threads with the `t3-now` command of the [Now Threads service](../../../services/now-threads), which also keeps the list. A thread you removed is not added again by an agent.

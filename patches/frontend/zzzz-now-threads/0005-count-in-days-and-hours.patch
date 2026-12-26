@@ -1,0 +1,164 @@
+diff --git a/apps/web/src/components/sidebar/PinnedThreadTabs.tsx b/apps/web/src/components/sidebar/PinnedThreadTabs.tsx
+index 7061dac347..be503200dc 100644
+--- a/apps/web/src/components/sidebar/PinnedThreadTabs.tsx
++++ b/apps/web/src/components/sidebar/PinnedThreadTabs.tsx
+@@ -16,7 +16,7 @@ import { readLocalApi } from "~/localApi";
+ import { observeResize } from "~/lib/observeResize";
+ import { cn } from "~/lib/utils";
+ import {
+-  dueLabel,
++  deskBadge,
+   nowBadge,
+   type NowEntry,
+   type NowLevel,
+@@ -267,8 +267,9 @@ function DeskNowTab({
+ }) {
+   const gt = useGT();
+   const title = item.title;
+-  const level = item.level ?? "now";
+-  const due = dueLabel(item.due, time);
++  const badge = deskBadge(item.due, time);
++  const level = badge.level === "later" ? "soon" : badge.level;
++  const due = badge.label;
+   const label = gt`Open urgent Desk item: ${{ title }}`;
+   const open = () => {
+     void readLocalApi()?.shell.openExternal(item.url).catch(console.error);
+@@ -471,7 +472,7 @@ export function PinnedThreadTabs({ onBackdrop }: { readonly onBackdrop: boolean
+   const { cols, rows, visible } = layoutTabs(allTabs.length, size.width, size.height);
+   const rest = allTabs.slice(visible);
+   const hiddenDeskLevels = rest.flatMap((tab) =>
+-    "deskItem" in tab ? [tab.deskItem.level ?? "now"] : [],
++    "deskItem" in tab ? [deskBadge(tab.deskItem.due, time).level] : [],
+   );
+   const hasDeskOverflow = hiddenDeskLevels.length > 0;
+   const deskOverflowLevel =
+diff --git a/apps/web/src/nowThreads.logic.test.ts b/apps/web/src/nowThreads.logic.test.ts
+index f549e67ffd..b585995239 100644
+--- a/apps/web/src/nowThreads.logic.test.ts
++++ b/apps/web/src/nowThreads.logic.test.ts
+@@ -1,31 +1,38 @@
+ import { describe, expect, it } from "vite-plus/test";
+ 
+-import { dueLabel, nowBadge, sortNowEntries } from "./nowThreads.logic";
++import { deskBadge, nowBadge, sortNowEntries } from "./nowThreads.logic";
+ 
+ const now = Date.parse("2026-12-26T20:00:00Z");
+ const at = (minutes: number) => new Date(now + minutes * 60_000).toISOString();
+ 
+ describe("nowBadge", () => {
+   it("escalates as the window closes", () => {
+-    expect(nowBadge(at(3 * 1440), now)).toEqual({ level: "later", label: "3d" });
+-    expect(nowBadge(at(3 * 1440 - 1), now)).toEqual({ level: "soon", label: "2d" });
+-    expect(nowBadge(at(180), now)).toEqual({ level: "soon", label: "3h" });
+-    expect(nowBadge(at(31), now)).toEqual({ level: "soon", label: "31m" });
+-    expect(nowBadge(at(30), now)).toEqual({ level: "now", label: "30m" });
+-    expect(nowBadge(at(0), now)).toEqual({ level: "now", label: "now" });
+-    expect(nowBadge(at(-12), now)).toEqual({ level: "late", label: "12m late" });
+-    expect(nowBadge(at(-200), now)).toEqual({ level: "late", label: "3h late" });
++    const badge = (minutes: number) => {
++      const { level, label } = nowBadge(at(minutes), now);
++      return `${level} ${label}`;
++    };
++    expect(badge(3 * 1440)).toBe("later 3d");
++    expect(badge(2 * 1440)).toBe("soon 2d");
++    expect(badge(2 * 1440 - 1)).toBe("soon 1d 23h");
++    expect(badge(1440)).toBe("soon 1d");
++    expect(badge(1439)).toBe("soon 23h");
++    expect(badge(60)).toBe("soon 1h");
++    expect(badge(59)).toBe("now now");
++    expect(badge(0)).toBe("now now");
++    expect(badge(-12)).toBe("late 12m late");
++    expect(badge(-1500)).toBe("late 1d 1h late");
+     expect(nowBadge(null, now)).toEqual({ level: "now", label: "now" });
+   });
+ });
+ 
+-describe("dueLabel", () => {
+-  it("counts calendar days to the date", () => {
+-    const noon = new Date(2026, 11, 26, 12).getTime();
+-    expect(dueLabel("2026-12-28", noon)).toBe("2d");
+-    expect(dueLabel("2026-12-26", noon)).toBe("today");
+-    expect(dueLabel("2026-12-25", noon)).toBe("1d late");
+-    expect(dueLabel(undefined, noon)).toBe("now");
++describe("deskBadge", () => {
++  it("counts down to the end of the date", () => {
++    const evening = new Date(2026, 11, 26, 20).getTime();
++    expect(deskBadge("2026-12-28", evening)).toEqual({ level: "soon", label: "2d" });
++    expect(deskBadge("2026-12-27", evening)).toEqual({ level: "soon", label: "1d 4h" });
++    expect(deskBadge("2026-12-26", evening)).toEqual({ level: "soon", label: "4h" });
++    expect(deskBadge("2026-12-25", evening)).toEqual({ level: "late", label: "20h late" });
++    expect(deskBadge(undefined, evening)).toEqual({ level: "now", label: "now" });
+   });
+ });
+ 
+diff --git a/apps/web/src/nowThreads.logic.ts b/apps/web/src/nowThreads.logic.ts
+index 9d58805905..8cffed7c21 100644
+--- a/apps/web/src/nowThreads.logic.ts
++++ b/apps/web/src/nowThreads.logic.ts
+@@ -4,13 +4,16 @@
+  */
+ export type NowLevel = "late" | "now" | "soon" | "later";
+ 
+-const NOW_MINUTES = 30;
+-const LATER_MINUTES = 3 * 24 * 60;
++const HOUR = 60;
++const DAY = 24 * HOUR;
++const LATER_MINUTES = 3 * DAY;
+ 
+ function span(minutes: number): string {
+-  if (minutes <= 60) return `${minutes}m`;
+-  if (minutes < 48 * 60) return `${Math.floor(minutes / 60)}h`;
+-  return `${Math.floor(minutes / (24 * 60))}d`;
++  if (minutes < HOUR) return `${minutes}m`;
++  if (minutes < DAY) return `${Math.floor(minutes / HOUR)}h`;
++  if (minutes >= 2 * DAY) return `${Math.floor(minutes / DAY)}d`;
++  const hours = Math.floor((minutes - DAY) / HOUR);
++  return hours === 0 ? "1d" : `1d ${hours}h`;
+ }
+ 
+ export function nowBadge(
+@@ -20,21 +23,18 @@ export function nowBadge(
+   if (until === null) return { level: "now", label: "now" };
+   const minutes = Math.ceil((Date.parse(until) - nowMs) / 60_000);
+   if (minutes < 0) return { level: "late", label: `${span(-minutes)} late` };
+-  if (minutes === 0) return { level: "now", label: "now" };
+-  const level = minutes <= NOW_MINUTES ? "now" : minutes < LATER_MINUTES ? "soon" : "later";
+-  return { level, label: span(minutes) };
++  if (minutes < HOUR) return { level: "now", label: "now" };
++  return { level: minutes < LATER_MINUTES ? "soon" : "later", label: span(minutes) };
+ }
+ 
+-/** A Desk item's right-hand text: calendar days to its "YYYY-MM-DD" date, or "now" without one. */
+-export function dueLabel(due: string | undefined, nowMs: number): string {
+-  if (due === undefined) return "now";
+-  const today = new Date(nowMs);
+-  const days = Math.round(
+-    (Date.parse(due) - Date.UTC(today.getFullYear(), today.getMonth(), today.getDate())) /
+-      86_400_000,
+-  );
+-  if (days === 0) return "today";
+-  return days < 0 ? `${-days}d late` : `${days}d`;
++/** A Desk date ("YYYY-MM-DD") closes when that day ends here. Without one the item is "now". */
++export function deskBadge(
++  due: string | undefined,
++  nowMs: number,
++): { readonly level: NowLevel; readonly label: string } {
++  if (due === undefined) return nowBadge(null, nowMs);
++  const [year, month, day] = due.split("-").map(Number);
++  return nowBadge(new Date(year!, month! - 1, day! + 1).toISOString(), nowMs);
+ }
+ 
+ export interface NowEntry {
+diff --git a/apps/web/src/nowThreadsStore.ts b/apps/web/src/nowThreadsStore.ts
+index 47805148cb..0cf4a9f4dd 100644
+--- a/apps/web/src/nowThreadsStore.ts
++++ b/apps/web/src/nowThreadsStore.ts
+@@ -14,8 +14,6 @@ export interface DeskNowItem {
+   readonly url: string;
+   /** "YYYY-MM-DD". */
+   readonly due?: string;
+-  /** Missing means "now": urgent with no date. */
+-  readonly level?: "late" | "now" | "soon";
+ }
+ 
+ export const useDeskNowItems = create<{ readonly items: ReadonlyArray<DeskNowItem> }>(() => ({

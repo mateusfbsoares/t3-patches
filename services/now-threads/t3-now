@@ -170,7 +170,6 @@ def task_items(body, today):
                 "title": title,
                 "due": day.isoformat(),
                 "url": f"{DESK_URL}/tasks#{prefix}-{row.get('id')}",
-                "level": "late" if day < today else "soon",
             }
             found.append((day, item))
     return [item for _, item in sorted(found, key=lambda pair: pair[0])]
@@ -200,11 +199,12 @@ def inbox_items(body, today):
                 url = f"{DESK_URL}/inbox"
         except ValueError:
             url = f"{DESK_URL}/inbox"
-        # Urgent with no date is "now"; a date makes it "soon", or "late" once it has passed.
-        level = "soon" if near else "late" if days and max(days) < today else "now"
-        item = {"id": row["id"], "title": row["title"], "url": url, "level": level}
-        if level != "now":
-            item["due"] = (min(near) if near else max(days)).isoformat()
+        # A deadline that is near or has passed is counted down; urgent without one is "now".
+        item = {"id": row["id"], "title": row["title"], "url": url}
+        if near:
+            item["due"] = min(near).isoformat()
+        elif days and max(days) < today:
+            item["due"] = max(days).isoformat()
         items.append(item)
     return items
 
