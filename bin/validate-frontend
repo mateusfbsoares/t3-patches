@@ -23,7 +23,11 @@ if [[ $3 == semantic ]]; then
   fi
   if (( semantic_rc != 0 )); then
     ts_errors=$(grep -E 'error TS[0-9]+:' "$state/semantic.log" || true)
-    if [[ -z $ts_errors ]] || grep -qv '^../../packages/' <<<"$ts_errors" || [[ -n $(git status --porcelain -- ../../packages) ]]; then
+    if [[ -z $ts_errors ]] || grep -qv '^../../packages/' <<<"$ts_errors"; then
+      exit "$semantic_rc"
+    fi
+    mapfile -t error_files < <(sed -n 's/^\(\.\.\/\.\.\/packages\/[^(:]*\).*/\1/p' <<<"$ts_errors" | sort -u)
+    if (( ${#error_files[@]} == 0 )) || [[ -n $(git status --porcelain -- "${error_files[@]}") ]]; then
       exit "$semantic_rc"
     fi
   fi
