@@ -1,0 +1,17 @@
+diff --git a/apps/web/src/components/chat/ThreadHighlightsLayer.tsx b/apps/web/src/components/chat/ThreadHighlightsLayer.tsx
+index ec853f7e96..e2d032d446 100644
+--- a/apps/web/src/components/chat/ThreadHighlightsLayer.tsx
++++ b/apps/web/src/components/chat/ThreadHighlightsLayer.tsx
+@@ -966,11 +966,10 @@ export function ThreadHighlightsLayer({
+           type="button"
+           ref={noteTabRef}
+           data-thread-note-tab="true"
+-          title="Thread notes"
+           aria-label="Thread notes"
+           aria-expanded={showNotes}
+           className={cn(
+-            "flex shrink-0 items-center gap-1 border border-border/60 bg-popover px-2.5 pt-1.5 pb-2 text-2xs font-medium text-primary/60 hover:text-primary/80",
++            "flex shrink-0 items-center gap-1 border border-border/25 bg-popover/30 px-2.5 pt-1.5 pb-2 text-2xs font-medium text-primary/35 hover:text-primary/60",
+             // It hangs from the header, and is a whole chip once it moves below the card.
+             noteTab?.top ? "rounded-xl" : "rounded-b-xl border-t-0",
+           )}
