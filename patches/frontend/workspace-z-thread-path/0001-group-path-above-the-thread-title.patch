@@ -1,0 +1,101 @@
+diff --git a/apps/web/src/components/chat/ChatHeader.browser.test.tsx b/apps/web/src/components/chat/ChatHeader.browser.test.tsx
+index 60f7996758d..5e50a1063bf 100644
+--- a/apps/web/src/components/chat/ChatHeader.browser.test.tsx
++++ b/apps/web/src/components/chat/ChatHeader.browser.test.tsx
+@@ -41,6 +41,7 @@ vi.mock(import("~/hooks/useThreadActionMenu"), () => ({
+ }));
+ 
+ import { render } from "../../../test/render";
++import { assignSubgroupIn } from "../../lib/threadSubgroups";
+ import { ChatHeader } from "./ChatHeader";
+ 
+ function header(title: string) {
+@@ -173,3 +174,24 @@ it("uses the open thread's actions and offers the existing snooze choices", asyn
+     .element(screen.getByRole("button", { name: "Snooze thread" }))
+     .not.toBeInTheDocument();
+ });
++
++it("shows the group and subgroup above the thread name, only for grouped threads", async () => {
++  const member = {
++    environmentId: EnvironmentId.make("environment"),
++    id: ThreadId.make("thread"),
++    group: { id: "group", name: "To settle" },
++    archivedAt: null,
++    settledOverride: null,
++  };
++  threadShell.mockReturnValue(member);
++  assignSubgroupIn([member as never], "group", "T3 patches");
++  await using screen = await render(header("Grouped thread"));
++  await expect.element(screen.getByText("To settle › T3 patches")).toBeVisible();
++
++  assignSubgroupIn([member as never], "group", null);
++  await expect.element(screen.getByText("To settle", { exact: true })).toBeVisible();
++
++  threadShell.mockReturnValue({ ...member, group: undefined });
++  await screen.rerender(header("Orphan thread"));
++  await expect.element(screen.getByText("To settle")).not.toBeInTheDocument();
++});
+diff --git a/apps/web/src/components/chat/ChatHeader.tsx b/apps/web/src/components/chat/ChatHeader.tsx
+index e2be00182da..6002b9fc2bb 100644
+--- a/apps/web/src/components/chat/ChatHeader.tsx
++++ b/apps/web/src/components/chat/ChatHeader.tsx
+@@ -42,6 +42,7 @@ import { toastManager } from "../ui/toast";
+ import { useThreadActionMenu } from "~/hooks/useThreadActionMenu";
+ import { readLocalApi } from "~/localApi";
+ import { useProjects, useServerConfigEnvironmentIds, useThreadShell } from "../../state/entities";
++import { subgroupOf, useSubgroupStore } from "../../lib/threadSubgroups";
+ import { useProjectIconFallbacks } from "../../state/projects";
+ import { threadEnvironment } from "../../state/threads";
+ import { canShareWithGuestAtom } from "./guestShareAvailability";
+@@ -126,6 +127,8 @@ export const ChatHeader = memo(function ChatHeader({
+   const projects = useProjects();
+   const projectGroupingSettings = useClientSettings(selectProjectGroupingSettings);
+   const iconFallbacks = useProjectIconFallbacks(activeProject, projectGroupingSettings);
++  // Threads without a project show no project crumb at all.
++  const isNoProject = !!activeProject && scratchProjectDefaultLabel(activeProject, m) != null;
+   const activeProjectName = activeProject
+     ? (scratchProjectDefaultLabel(activeProject, m) ??
+       resolveProjectDisplayTitle(activeProject, projects, projectGroupingSettings))
+@@ -146,6 +149,10 @@ export const ChatHeader = memo(function ChatHeader({
+     AuthOrchestrationOperateScope,
+   );
+   const thread = useThreadShell(isServerThread ? activeThreadRef : null);
++  const subgroup = useSubgroupStore((state) =>
++    thread ? subgroupOf(thread, state.byThread) : null,
++  );
++  const groupPath = thread?.group ? [thread.group.name, subgroup].filter(Boolean).join(" \u203a ") : "";
+   const hasServerConfig = useServerConfigEnvironmentIds().has(activeThreadEnvironmentId);
+   const now = new Date(
+     useNowAfterDeadlines([
+@@ -399,11 +406,21 @@ export const ChatHeader = memo(function ChatHeader({
+       )}
+       onContextMenu={handleHeaderContextMenu}
+     >
++      <div className="flex min-w-0 flex-1 flex-col">
++      {groupPath ? (
++        <div
++          data-thread-group-path
++          dir={textDirection(groupPath)}
++          className="truncate text-[11.5px] leading-4 text-[color-mix(in_srgb,var(--foreground)_30%,var(--muted-foreground))]"
++        >
++          {groupPath}
++        </div>
++      ) : null}
+       <WorkspaceBreadcrumb
+         ariaLabel={gt`Thread breadcrumb`}
+-        className="flex-1 overflow-clip [overflow-clip-margin:2px]"
++        className="w-full overflow-clip [overflow-clip-margin:2px]"
+       >
+-        {activeProject ? (
++        {activeProject && !isNoProject ? (
+           <>
+             <WorkspaceBreadcrumbItem className="shrink">
+               {onNewThreadInProject === undefined ? (
+@@ -597,6 +614,7 @@ export const ChatHeader = memo(function ChatHeader({
+           <div data-selection-actions-slot className="ml-2 shrink-0 empty:hidden" />
+         </WorkspaceBreadcrumbItem>
+       </WorkspaceBreadcrumb>
++      </div>
+       {canLocateInSidebar ? (
+         <SharedTooltipTrigger
+           delay={0}
