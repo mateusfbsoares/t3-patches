@@ -1,5 +1,5 @@
 diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
-index 024ed762fb7..03864b3429b 100644
+index d9ae97baa73..af5dcda539d 100644
 --- a/apps/web/src/components/Sidebar.tsx
 +++ b/apps/web/src/components/Sidebar.tsx
 @@ -312,6 +312,7 @@ import {
@@ -10,7 +10,7 @@ index 024ed762fb7..03864b3429b 100644
  import { SidebarArchivedThreads } from "./sidebar/SidebarArchivedThreads";
  import { useArchivedThreadSnapshots } from "../lib/archivedThreadsState";
  import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
-@@ -4717,6 +4718,37 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -4716,6 +4717,37 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                  </SharedTooltipTrigger>
                </div>
              ) : null}
@@ -252,7 +252,7 @@ index 5c4def96fb5..0fde3f5b789 100644
  function Limit({ change, left, resetsIn, stale }: LimitCell) {
    const gt = useGT();
 diff --git a/apps/web/src/components/chat/RunUsageLine.tsx b/apps/web/src/components/chat/RunUsageLine.tsx
-index 458494e51d8..93d9c06995b 100644
+index 458494e51d8..ada4a537f2b 100644
 --- a/apps/web/src/components/chat/RunUsageLine.tsx
 +++ b/apps/web/src/components/chat/RunUsageLine.tsx
 @@ -35,6 +35,7 @@ import {
@@ -285,13 +285,13 @@ index 458494e51d8..93d9c06995b 100644
 +            }
 +          : row;
 +      })}
++      // The menu belongs to the sidebar's rows; the chat's rows only switch.
 +      wrapRow={
-+        value
++        value && compact
 +          ? (row, button) => (
 +              <ProviderThreadsPreview
 +                name={row.name}
 +                target={target(row)}
-+                side={compact ? "right" : "top"}
 +                value={value}
 +                threadsOf={threadsOf}
 +                trigger={button}
@@ -304,10 +304,10 @@ index 458494e51d8..93d9c06995b 100644
        actions={{ locked, onSwitch, onUnlock }}
 diff --git a/apps/web/src/components/sidebar/ProviderThreadsPreview.browser.test.tsx b/apps/web/src/components/sidebar/ProviderThreadsPreview.browser.test.tsx
 new file mode 100644
-index 00000000000..d442b95eaf7
+index 00000000000..f3914d59833
 --- /dev/null
 +++ b/apps/web/src/components/sidebar/ProviderThreadsPreview.browser.test.tsx
-@@ -0,0 +1,130 @@
+@@ -0,0 +1,154 @@
 +import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 +import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 +import type { ServerProvider } from "@t3tools/contracts/server";
@@ -321,6 +321,7 @@ index 00000000000..d442b95eaf7
 +import { serverEnvironment } from "../../state/server";
 +import { makeThreadFixture } from "../../test-fixtures";
 +import { NewChatUsage } from "../chat/RunUsageLine";
++import { ProviderThreadsPreview, useProviderThreads } from "./ProviderThreadsPreview";
 +import { clearProviderThreads, publishProviderThreads } from "./providerThreadsStore";
 +import type { SidebarProviderEntry } from "./SidebarThreadRow";
 +
@@ -385,15 +386,7 @@ index 00000000000..d442b95eaf7
 +    },
 +  });
 +
-+afterEach(() => {
-+  vi.restoreAllMocks();
-+  clearProviderThreads();
-+});
-+
-+it("counts a provider's threads on its row and lists them on hover, highest reasoning first", async () => {
-+  vi.spyOn(serverEnvironment, "providersValueAtom").mockReturnValue(Atom.make([provider]));
-+  const onOpenThread = vi.fn();
-+  publishProviderThreads({
++const published = (onOpenThread: () => void): Parameters<typeof publishProviderThreads>[0] => ({
 +    groups: {
 +      working: [thread("w", "Working one", "low")],
 +      inbox: [thread("a", "Low effort", "low"), thread("b", "High effort", "high")],
@@ -413,21 +406,31 @@ index 00000000000..d442b95eaf7
 +    },
 +  });
 +
-+  await using screen = await render(
-+    <div className="p-4">
-+      <NewChatUsage
-+        threadId={ThreadId.make("new")}
-+        environmentId={environmentId}
-+        instanceId={instanceId}
-+        driver={driver}
-+        model="gpt-5.4"
-+        effort="Low"
-+      />
-+    </div>,
-+  );
++function MenuHarness() {
++  const { value, threadsOf } = useProviderThreads();
++  return value ? (
++    <ProviderThreadsPreview
++      name="Codex"
++      target={{ driver: "codex" }}
++      value={value}
++      threadsOf={threadsOf}
++      trigger={<button type="button">Codex row</button>}
++    />
++  ) : null;
++}
 +
-+  const row = screen.getByRole("button", { name: /Switch every unlocked thread to Codex/ });
-+  await expect.poll(() => row.element().textContent).toContain("Working threads1Inbox threads2");
++afterEach(() => {
++  vi.restoreAllMocks();
++  clearProviderThreads();
++});
++
++it("lists a provider's threads on hover, highest reasoning first", async () => {
++  vi.spyOn(serverEnvironment, "providersValueAtom").mockReturnValue(Atom.make([provider]));
++  const onOpenThread = vi.fn();
++  publishProviderThreads(published(onOpenThread));
++
++  await using screen = await render(<MenuHarness />);
++  const row = screen.getByRole("button", { name: "Codex row" });
 +  await row.hover();
 +  const preview = page.getByTestId("provider-threads-preview");
 +  await expect.element(preview).toBeVisible();
@@ -438,12 +441,33 @@ index 00000000000..d442b95eaf7
 +  await preview.getByText("High effort").click();
 +  expect(onOpenThread).toHaveBeenCalledOnce();
 +});
++
++it("opens no menu from the chat's usage rows", async () => {
++  vi.spyOn(serverEnvironment, "providersValueAtom").mockReturnValue(Atom.make([provider]));
++  publishProviderThreads(published(vi.fn()));
++
++  await using screen = await render(
++    <NewChatUsage
++      threadId={ThreadId.make("new")}
++      environmentId={environmentId}
++      instanceId={instanceId}
++      driver={driver}
++      model="gpt-5.4"
++      effort="Low"
++    />,
++  );
++
++  const row = screen.getByRole("button", { name: /Switch every unlocked thread to Codex/ });
++  await expect.poll(() => row.element().textContent).toContain("Working threads1Inbox threads2");
++  await row.hover();
++  await expect.element(page.getByTestId("provider-threads-preview")).not.toBeInTheDocument();
++});
 diff --git a/apps/web/src/components/sidebar/ProviderThreadsPreview.tsx b/apps/web/src/components/sidebar/ProviderThreadsPreview.tsx
 new file mode 100644
-index 00000000000..da880d20225
+index 00000000000..f18a1254c2b
 --- /dev/null
 +++ b/apps/web/src/components/sidebar/ProviderThreadsPreview.tsx
-@@ -0,0 +1,186 @@
+@@ -0,0 +1,184 @@
 +import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 +import { isThreadRunWorking } from "@t3tools/client-runtime/state/thread-inbox";
 +import { scopeThreadRef } from "@t3tools/client-runtime/environment";
@@ -534,14 +558,12 @@ index 00000000000..da880d20225
 +export function ProviderThreadsPreview({
 +  name,
 +  target,
-+  side,
 +  value,
 +  threadsOf,
 +  trigger,
 +}: {
 +  readonly name: string;
 +  readonly target: ProviderTarget;
-+  readonly side: "right" | "top";
 +  readonly value: ProviderThreads;
 +  readonly threadsOf: ProviderThreadsOf;
 +  readonly trigger: ReactElement<Record<string, unknown>>;
@@ -568,10 +590,10 @@ index 00000000000..da880d20225
 +    <PreviewCard open={open} onOpenChange={setHovered}>
 +      <PreviewCardTrigger delay={0} render={trigger} />
 +      <PreviewCardPopup
-+        side={side}
++        side="right"
 +        align="start"
 +        onPointerEnter={() => setHovered(true)}
-+        className="max-h-(--available-height) w-max max-w-[min(42rem,calc(100vw-2rem))] min-w-72 overflow-y-auto"
++        className="max-h-(--available-height) w-max max-w-[min(42rem,calc(100vw-2rem))] min-w-72 overflow-y-auto transition-none"
 +      >
 +        <div className="p-1 font-normal" data-testid="provider-threads-preview">
 +          {shown.length === 0 ? (
@@ -631,10 +653,27 @@ index 00000000000..da880d20225
 +  );
 +}
 diff --git a/apps/web/src/components/sidebar/SidebarThreadTabs.tsx b/apps/web/src/components/sidebar/SidebarThreadTabs.tsx
-index 6a7d537c916..c3df7e2d90d 100644
+index 6a7d537c916..59a598f0eea 100644
 --- a/apps/web/src/components/sidebar/SidebarThreadTabs.tsx
 +++ b/apps/web/src/components/sidebar/SidebarThreadTabs.tsx
-@@ -316,7 +316,7 @@ export function SidebarThreadTabs({
+@@ -45,7 +45,6 @@ export const SidebarTabSchema = Schema.Literals([
+ ]);
+ export type SidebarTab = typeof SidebarTabSchema.Type;
+ 
+-const PREVIEW_DELAY_MS = 250;
+ const PREVIEW_THREAD_COUNT = 10;
+ const EMPTY_PROVIDER_ENTRIES: ReadonlyMap<string, SidebarProviderEntry> = new Map();
+ 
+@@ -156,7 +155,7 @@ export function SidebarThreadTabs({
+               }
+             >
+               <PreviewCardTrigger
+-                delay={PREVIEW_DELAY_MS}
++                delay={0}
+                 render={
+                   <Tabs.Tab
+                     value={value}
+@@ -316,7 +315,7 @@ export function SidebarThreadTabs({
    );
  }
  
