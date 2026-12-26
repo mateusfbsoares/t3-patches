@@ -13,7 +13,7 @@
        event.preventDefault();
 --- a/apps/web/src/components/chat/ComposerStashMenu.browser.test.tsx
 +++ b/apps/web/src/components/chat/ComposerStashMenu.browser.test.tsx
-@@ -119,21 +119,27 @@ it("restores the highlighted prompt on Enter from the stash badge while keeping
+@@ -119,22 +119,27 @@ it("restores the highlighted prompt on Enter from the stash badge while keeping
    await expect.element(editor()).toHaveValue("second prompt");
  });
  
