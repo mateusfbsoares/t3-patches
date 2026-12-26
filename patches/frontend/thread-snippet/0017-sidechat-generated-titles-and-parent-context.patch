@@ -197,7 +197,7 @@ index 0933370c417..64cc416d307 100644
    const subagentsTabState =
      surface.kind !== "subagents" ||
 diff --git a/apps/web/src/components/chat/SideThreadPane.tsx b/apps/web/src/components/chat/SideThreadPane.tsx
-index e817e2f0335..5f8d43d47bc 100644
+index e817e2f0335..e8f51ddf2d3 100644
 --- a/apps/web/src/components/chat/SideThreadPane.tsx
 +++ b/apps/web/src/components/chat/SideThreadPane.tsx
 @@ -19,7 +19,14 @@ import { isOrchestrationV2WorkActive } from "@t3tools/contracts/orchestrationV2"
@@ -289,7 +289,7 @@ index e817e2f0335..5f8d43d47bc 100644
  
    return (
      <div
-@@ -367,9 +417,60 @@ export default function SideThreadPane(props: {
+@@ -367,9 +417,68 @@ export default function SideThreadPane(props: {
      >
        {isSideChat ? (
          <div className="flex h-9 shrink-0 items-center gap-1 border-b border-border pr-1 pl-3">
@@ -330,18 +330,26 @@ index e817e2f0335..5f8d43d47bc 100644
 +              className="min-w-0 flex-1 rounded-sm border border-ring bg-background px-1.5 py-0.5 text-xs font-medium text-foreground outline-none"
 +            />
 +          ) : (
-+            <button
-+              type="button"
-+              onClick={startRename}
-+              title={canOperate ? gt`Click to rename side chat` : title}
-+              className="group/title flex min-w-0 flex-1 cursor-pointer items-center gap-1 truncate text-left text-xs font-medium text-foreground hover:text-foreground/85"
-+              dir={textDirection(title)}
-+            >
-+              <span className="min-w-0 truncate">{title}</span>
++            <div className="group/title flex min-w-0 flex-1 items-center gap-1">
++              <h2
++                onDoubleClick={startRename}
++                title={canOperate ? gt`Double-click to rename side chat` : title}
++                className="min-w-0 truncate text-xs font-medium text-foreground"
++                dir={textDirection(title)}
++              >
++                {title}
++              </h2>
 +              {canOperate && shell !== null ? (
-+                <PencilIcon className="size-2.5 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover/title:opacity-100" />
++                <button
++                  type="button"
++                  aria-label={gt`Rename title`}
++                  onClick={startRename}
++                  className="inline-flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-sm text-muted-foreground opacity-0 transition-opacity hover:text-foreground group-hover/title:opacity-100"
++                >
++                  <PencilIcon className="size-2.5" />
++                </button>
 +              ) : null}
-+            </button>
++            </div>
 +          )}
 +          <SidebarThreadTitleLockButton
 +            environmentId={parentRef.environmentId}
