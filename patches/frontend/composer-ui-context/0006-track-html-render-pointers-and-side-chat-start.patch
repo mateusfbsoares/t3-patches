@@ -1,0 +1,1219 @@
+diff --git a/apps/web/src/components/ChatView.browser.test.tsx b/apps/web/src/components/ChatView.browser.test.tsx
+index 329829fb89..99ecdef589 100644
+--- a/apps/web/src/components/ChatView.browser.test.tsx
++++ b/apps/web/src/components/ChatView.browser.test.tsx
+@@ -291,6 +291,25 @@ it("patch gate records pointer gestures with the layout regions", async () => {
+   expect(context).toMatch(/rested until send \d+\.\ds at .* timeline/);
+ });
+ 
++it("patch gate sends UI context for /side under the new side chat id", async () => {
++  const thread = threadWithHistory("patch-side-ui", 1);
++  using _environment = installFakeEnvironment([thread], { acceptCommands: true });
++  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
++  await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
++  const editor = page.getByTestId("composer-editor");
++  await userEvent.click(editor);
++  await userEvent.keyboard("/side check here{Enter}");
++  await vi.waitFor(() => expect(uiContextWrites).toHaveLength(1));
++  const written = JSON.parse(uiContextWrites[0] ?? "") as {
++    threadId: string;
++    prompt: string;
++    context: string;
++  };
++  expect(written.threadId).not.toBe(thread.id);
++  expect(written.prompt).toBe("check here");
++  expect(written.context).toContain("<t3_ui_context>");
++});
++
+ it("a new draft does not load its reserved thread before the server lists it", async () => {
+   using _environment = installFakeEnvironment([]);
+   using fetchSpy = vi.spyOn(globalThis, "fetch");
+diff --git a/apps/web/src/components/chat/useComposerSend.ts b/apps/web/src/components/chat/useComposerSend.ts
+index 3fd420f6a7..69c25c5822 100644
+--- a/apps/web/src/components/chat/useComposerSend.ts
++++ b/apps/web/src/components/chat/useComposerSend.ts
+@@ -760,6 +760,9 @@ export function useComposerSend(input: ComposerSendInput) {
+         return;
+       }
+       const sendsDraft = hasSendableContent && !sendCtx.answeringPendingUserInput;
++      const uiContextForSideChat = hasSendableContent
++        ? (optionalRecording("formatting", () => uiContextTracker.peekFormattedContext()) ?? null)
++        : null;
+       sendInFlightRef.current = true;
+       if (capabilities.supportsAttachmentUploads) startDraftAttachmentUploads(snapshot.attachments);
+       const wasFollowUpDraft = sendsDraft && isFollowUpDraft(composerDraftTarget);
+@@ -796,6 +799,7 @@ export function useComposerSend(input: ComposerSendInput) {
+             }),
+           }),
+           titleSeed: deriveComposerSendTitle(snapshot, m),
++          uiContext: uiContextForSideChat,
+         });
+       }).finally(() => {
+         sendInFlightRef.current = false;
+diff --git a/apps/web/src/components/chat/useSideChat.ts b/apps/web/src/components/chat/useSideChat.ts
+index 93c7d39504..38b0798a91 100644
+--- a/apps/web/src/components/chat/useSideChat.ts
++++ b/apps/web/src/components/chat/useSideChat.ts
+@@ -24,6 +24,8 @@ import {
+ import { useRef } from "react";
+ 
+ import { newMessageId, newThreadId, randomUUID } from "~/lib/utils";
++import { optionalRecording } from "../../lib/uiContextBoundary";
++import { publishUiContext, uiContextTracker } from "../../lib/uiContextTracker";
+ import { requestConfirmDialog } from "../../confirmDialog";
+ import { useComposerDraftStore } from "../../composerDraftStore";
+ import { useStableCallback } from "../../hooks/useStableCallback";
+@@ -41,6 +43,7 @@ export type SideChatMessage = Pick<
+ > & {
+   readonly titleSeed: string;
+   readonly draftAttachments: ReadonlyArray<{ readonly id: string }>;
++  readonly uiContext?: string | null;
+ };
+ 
+ /** What a new side chat starts with: a message it sends, or a prompt left unsent in its composer. */
+@@ -181,9 +184,20 @@ export function useSideChat(input: {
+     }
+     // Send before showing the tab: closing a tab whose side chat has no run deletes it.
+     if (message) {
+-      const { titleSeed, draftAttachments: _draftAttachments, ...turnMessage } = message;
++      const { titleSeed, draftAttachments: _draftAttachments, uiContext, ...turnMessage } = message;
+       const turnId = CommandId.make(randomUUID());
+       const messageId = newMessageId();
++      const contextForSideChat =
++        uiContext ??
++        optionalRecording("formatting", () => uiContextTracker.peekFormattedContext()) ??
++        null;
++      optionalRecording("formatting", () =>
++        publishUiContext({
++          threadId: targetThreadId,
++          prompt: turnMessage.text,
++          context: contextForSideChat,
++        }),
++      );
+ 
+       unconfirmedForks.write(threadRef, { targetThreadId, commandId: turnId, messageId }, turnKey);
+       const turn = await startThreadTurn({
+@@ -209,6 +223,7 @@ export function useSideChat(input: {
+         return false;
+       }
+       unconfirmedForks.clear(threadRef, turnId, turnKey);
++      optionalRecording("reset", () => uiContextTracker.reset());
+     } else {
+       const drafts = useComposerDraftStore.getState();
+       if (modelSelection !== undefined) drafts.setModelSelection(targetRef, modelSelection);
+diff --git a/apps/web/src/components/files/BrowserDocumentFrame.browser.test.tsx b/apps/web/src/components/files/BrowserDocumentFrame.browser.test.tsx
+index f603c92b14..0d73d1953d 100644
+--- a/apps/web/src/components/files/BrowserDocumentFrame.browser.test.tsx
++++ b/apps/web/src/components/files/BrowserDocumentFrame.browser.test.tsx
+@@ -13,6 +13,7 @@ import { cdp, page, userEvent } from "vite-plus/test/browser";
+ 
+ import "~/index.css";
+ import { OwnerWindowContext } from "~/lib/ownerWindow";
++import { uiContextTracker } from "~/lib/uiContextTracker";
+ import { render } from "../../../test/render";
+ 
+ import { HtmlRenderDialog } from "../chat/HtmlRenderDialog";
+@@ -534,6 +535,51 @@ it.each([{ name: "a fitted inline frame", containScroll: true, fitted: true }])(
+   },
+ );
+ 
++it("forwards pointer hover, dwell, and clicks inside HtmlRenderDocument to uiContextTracker", async () => {
++  // 200x200 inline SVG data URL for an <img> with known natural dimensions.
++  const imgDataUrl =
++    "data:image/svg+xml," +
++    encodeURIComponent(
++      '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200"><rect width="200" height="200" fill="#eee"/></svg>',
++    );
++  const html = injectHtmlRenderBootstrap(`<!doctype html><html><body style="margin:0;display:flex;gap:16px">
++    <figure style="margin:0">
++      <img alt="Front mockup" src="${imgDataUrl}" style="display:block;width:100px;height:100px" />
++      <figcaption>Option B</figcaption>
++    </figure>
++    <svg id="shirt" viewBox="0 0 200 200" style="display:block;width:100px;height:100px">
++      <g id="collar"><rect data-testid="collar-rect" x="40" y="20" width="120" height="60" fill="#444" /></g>
++    </svg>
++  </body></html>`);
++  const src = URL.createObjectURL(new Blob([html], { type: "text/html" }));
++  using _url = { [Symbol.dispose]: () => URL.revokeObjectURL(src) };
++  uiContextTracker.reset();
++  uiContextTracker.start("typing");
++  using _reset = { [Symbol.dispose]: () => uiContextTracker.reset() };
++
++  await using screen = await render(
++    <HtmlRenderDocument src={src} title="T-shirt Mockups" className="block h-72 w-60" />,
++  );
++  const frameLocator = page.frameLocator(screen.getByTitle("T-shirt Mockups"));
++  const img = frameLocator.getByAltText("Front mockup");
++
++  await img.hover({ position: { x: 50, y: 25 } });
++  await vi.waitFor(() => {
++    const ctx = uiContextTracker.peekFormattedContext();
++    expect(ctx).toContain('[html-render "T-shirt Mockups"] img "Front mockup" (in "Option B")');
++    expect(ctx).toMatch(/el 50%,25%/);
++    expect(ctx).toMatch(/img 100,50 of 200x200px/);
++  });
++
++  const collar = frameLocator.getByTestId("collar-rect");
++  await collar.click({ position: { x: 30, y: 15 } });
++  await vi.waitFor(() => {
++    const ctx = uiContextTracker.peekFormattedContext();
++    expect(ctx).toContain('click [html-render "T-shirt Mockups"] svg#shirt > rect "collar-rect"');
++    expect(ctx).toContain("svg 100,50 of 200x200");
++  });
++});
++
+ describe("BrowserDocumentFrame", () => {
+   it("opens the next revision where the reader left the page", async () => {
+     // The first page scrolls itself, as a reader would; the second is served without scrolling.
+diff --git a/apps/web/src/components/files/BrowserDocumentFrame.tsx b/apps/web/src/components/files/BrowserDocumentFrame.tsx
+index 6de26f5b2a..40ca822008 100644
+--- a/apps/web/src/components/files/BrowserDocumentFrame.tsx
++++ b/apps/web/src/components/files/BrowserDocumentFrame.tsx
+@@ -64,6 +64,12 @@ import { normalizeModifierKey } from "~/shortcutModifierState";
+ import { useOpenIssueLink } from "~/lib/openIssueLink";
+ import { useOpenChangeRequestLink } from "~/lib/openPullRequestLink";
+ import { useOwnerWindow } from "~/lib/ownerWindow";
++import { optionalRecording } from "~/lib/uiContextBoundary";
++import {
++  readHtmlRenderPointerEvent,
++  useHtmlRenderPointerBridgeSrc,
++} from "~/lib/uiContextHtmlRender";
++import { recordHtmlRenderPointerEvent } from "~/lib/uiContextTracker";
+ import { readLocalApi } from "~/localApi";
+ import { cn } from "~/lib/utils";
+ import { primaryServerKeybindingsAtom, serverEnvironment } from "~/state/server";
+@@ -415,10 +421,11 @@ export function HtmlRenderDocument(props: {
+     });
+   const internalFrameRef = useRef<HTMLIFrameElement>(null);
+   const frameRef = props.frameRef ?? internalFrameRef;
+-  const [src] = useState(
++  const [rawSrc] = useState(
+     () =>
+       `${props.src.split("#", 1)[0]}${htmlRenderThemeFragment(theme)}${HTML_RENDER_INERT_LINKS_FRAGMENT}${props.containScroll ? HTML_RENDER_CONTAIN_SCROLL_FRAGMENT : ""}`,
+   );
++  const src = useHtmlRenderPointerBridgeSrc(rawSrc);
+   const [loaded, setLoaded] = useState(false);
+   const reveal = useHtmlRenderReveal(frameRef, props.awaitingHeight !== true || loaded);
+   const progress = useRef({ hasHeight: false, hasLoaded: false });
+@@ -531,6 +538,13 @@ export function HtmlRenderDocument(props: {
+       props.onContentHeight?.(followHeight(size.height, event.timeStamp), size);
+       return;
+     }
++    const pointer = readHtmlRenderPointerEvent(event.data);
++    if (pointer !== undefined) {
++      optionalRecording("hover", () =>
++        recordHtmlRenderPointerEvent(frame, props.title, pointer),
++      );
++      return;
++    }
+     const active = frame.ownerDocument.activeElement;
+     if (props.onCite || props.onAskInSideChat) {
+       const selected = readHtmlRenderSelection(event.data);
+@@ -592,7 +606,7 @@ export function HtmlRenderDocument(props: {
+     <>
+       <iframe
+         ref={frameRef}
+-        src={src}
++        src={src ?? undefined}
+         title={props.title}
+         // Never allow-same-origin: the opaque origin keeps the page out of the app's session.
+         sandbox="allow-scripts allow-forms"
+@@ -600,6 +614,7 @@ export function HtmlRenderDocument(props: {
+         allow="fullscreen"
+         loading={props.onUnhandledEscape === undefined ? "lazy" : "eager"}
+         onLoad={(event) => {
++          if (src === null) return;
+           setLoaded(true);
+           setSelection(null);
+           report("hasLoaded");
+diff --git a/apps/web/src/lib/uiContextGestures.ts b/apps/web/src/lib/uiContextGestures.ts
+index 1dae47def7..ba730591c3 100644
+--- a/apps/web/src/lib/uiContextGestures.ts
++++ b/apps/web/src/lib/uiContextGestures.ts
+@@ -5,6 +5,11 @@
+  * ("here", a corner, a gap) is still described by its position and layout region.
+  */
+ 
++import {
++  formatHtmlRenderSpot,
++  type HtmlRenderPointerSpot,
++} from "./uiContextHtmlRender";
++
+ export interface PointerSample {
+   readonly x: number;
+   readonly y: number;
+@@ -14,6 +19,8 @@ export interface PointerSample {
+   readonly region: string;
+   /** Summary of the labeled element under the pointer, or null for empty space. */
+   readonly target: string | null;
++  /** Preview-local coordinates and element metadata when pointing inside an `html_render` iframe. */
++  readonly preview?: HtmlRenderPointerSpot;
+ }
+ 
+ export interface LayoutRect {
+@@ -365,9 +372,109 @@ function describeSpot(
+   target: string | null,
+   layout: LayoutRegions,
+   viewport: Viewport,
++  preview?: HtmlRenderPointerSpot,
+ ): string {
+   const where = placeIn(layout, viewport, regionAt(layout, p.x, p.y), p);
+-  return `${formatPoint(p, viewport)} ${where}, ${target ? `on ${target}` : "empty space"}`;
++  const previewDetail = preview ? formatHtmlRenderSpot(preview) : "";
++  const suffix = previewDetail ? ` (${previewDetail})` : "";
++  return `${formatPoint(p, viewport)} ${where}, ${target ? `on ${target}${suffix}` : "empty space"}`;
++}
++
++function formatPreviewBox(samples: readonly PointerSample[]): string | null {
++  const withPreview = samples.filter(
++    (s): s is PointerSample & { readonly preview: HtmlRenderPointerSpot } =>
++      s.preview !== undefined,
++  );
++  if (withPreview.length === 0) return null;
++  const counts = new Map<string, number>();
++  for (const s of withPreview) {
++    counts.set(s.preview.title, (counts.get(s.preview.title) ?? 0) + 1);
++  }
++  const topTitle = [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
++  if (!topTitle) return null;
++  const samePreview = withPreview.filter((s) => s.preview.title === topTitle);
++  const last = samePreview.at(-1)!.preview;
++  let fx0 = Infinity;
++  let fy0 = Infinity;
++  let fx1 = -Infinity;
++  let fy1 = -Infinity;
++  for (const s of samePreview) {
++    fx0 = Math.min(fx0, s.preview.x);
++    fy0 = Math.min(fy0, s.preview.y);
++    fx1 = Math.max(fx1, s.preview.x);
++    fy1 = Math.max(fy1, s.preview.y);
++  }
++  const parts: string[] = [];
++  if (last.width > 0 && last.height > 0) {
++    parts.push(
++      `frame ${Math.round(fx0)}-${Math.round(fx1)},${Math.round(fy0)}-${Math.round(fy1)} ` +
++        `(${percent(fx0, last.width)}-${percent(fx1, last.width)}%,${percent(fy0, last.height)}-${percent(fy1, last.height)}%)`,
++    );
++  }
++  const elCounts = new Map<string, number>();
++  for (const s of samePreview) {
++    const label = s.preview.element?.label;
++    if (label) elCounts.set(label, (elCounts.get(label) ?? 0) + 1);
++  }
++  const topElLabel = [...elCounts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
++  if (topElLabel) {
++    const sameEl = samePreview.filter((s) => s.preview.element?.label === topElLabel);
++    const elRef = sameEl.at(-1)!.preview.element!;
++    let ex0 = Infinity;
++    let ey0 = Infinity;
++    let ex1 = -Infinity;
++    let ey1 = -Infinity;
++    let nx0 = Infinity;
++    let ny0 = Infinity;
++    let nx1 = -Infinity;
++    let ny1 = -Infinity;
++    let sx0 = Infinity;
++    let sy0 = Infinity;
++    let sx1 = -Infinity;
++    let sy1 = -Infinity;
++    for (const s of sameEl) {
++      const el = s.preview.element!;
++      ex0 = Math.min(ex0, el.x);
++      ey0 = Math.min(ey0, el.y);
++      ex1 = Math.max(ex1, el.x);
++      ey1 = Math.max(ey1, el.y);
++      if (el.naturalX !== undefined && el.naturalY !== undefined) {
++        nx0 = Math.min(nx0, el.naturalX);
++        ny0 = Math.min(ny0, el.naturalY);
++        nx1 = Math.max(nx1, el.naturalX);
++        ny1 = Math.max(ny1, el.naturalY);
++      }
++      if (el.svgX !== undefined && el.svgY !== undefined) {
++        sx0 = Math.min(sx0, el.svgX);
++        sy0 = Math.min(sy0, el.svgY);
++        sx1 = Math.max(sx1, el.svgX);
++        sy1 = Math.max(sy1, el.svgY);
++      }
++    }
++    if (elRef.width > 0 && elRef.height > 0) {
++      parts.push(
++        `el ${percent(ex0, elRef.width)}-${percent(ex1, elRef.width)}%,${percent(ey0, elRef.height)}-${percent(ey1, elRef.height)}%`,
++      );
++    }
++    if (
++      elRef.naturalWidth !== undefined &&
++      elRef.naturalHeight !== undefined &&
++      Number.isFinite(nx0)
++    ) {
++      parts.push(
++        `img ${Math.round(nx0)}-${Math.round(nx1)},${Math.round(ny0)}-${Math.round(ny1)} of ${elRef.naturalWidth}x${elRef.naturalHeight}px`,
++      );
++    } else if (
++      elRef.svgWidth !== undefined &&
++      elRef.svgHeight !== undefined &&
++      Number.isFinite(sx0)
++    ) {
++      parts.push(
++        `svg ${Math.round(sx0)}-${Math.round(sx1)},${Math.round(sy0)}-${Math.round(sy1)} of ${elRef.svgWidth}x${elRef.svgHeight}`,
++      );
++    }
++  }
++  return parts.length > 0 ? parts.join("; ") : null;
+ }
+ 
+ function nearestSample(samples: readonly PointerSample[], p: Point): PointerSample {
+@@ -401,6 +508,7 @@ function classifyStroke(
+   const area = () => {
+     const under = topTargets(core, 3);
+     const inside = probeBox(box, probe, 5).filter((label) => !under.includes(label));
++    const previewBox = formatPreviewBox(core);
+     const parts = [
+       `over ${formatBox(box, viewport)}, centered in ${placeIn(layout, viewport, regionAt(layout, center.x, center.y), center)}`,
+     ];
+@@ -408,6 +516,7 @@ function classifyStroke(
+     parts.push(
+       under.length > 0 ? `under pointer: ${under.join("; ")}` : "under pointer: empty space",
+     );
++    if (previewBox) parts.push(`preview box: ${previewBox}`);
+     if (inside.length > 0) parts.push(`inside at send: ${inside.join("; ")}`);
+     return parts.join("; ");
+   };
+@@ -432,14 +541,14 @@ function classifyStroke(
+     const a = nearestSample(points, wave.lowEnd);
+     const b = nearestSample(points, wave.highEnd);
+     const [first, second] = a.t <= b.t ? [wave.lowEnd, wave.highEnd] : [wave.highEnd, wave.lowEnd];
+-    const [firstTarget, secondTarget] = a.t <= b.t ? [a.target, b.target] : [b.target, a.target];
++    const [firstSample, secondSample] = a.t <= b.t ? [a, b] : [b, a];
+     return {
+       kind: "waved",
+       startMs,
+       endMs,
+       text:
+-        `${span} waved ${wave.reversals + 1}x between ${describeSpot(first, firstTarget, layout, viewport)}` +
+-        ` and ${describeSpot(second, secondTarget, layout, viewport)}`,
++        `${span} waved ${wave.reversals + 1}x between ${describeSpot(first, firstSample.target, layout, viewport, firstSample.preview)}` +
++        ` and ${describeSpot(second, secondSample.target, layout, viewport, secondSample.preview)}`,
+     };
+   }
+   if (absolute >= 4 * Math.PI || (axis.reversals >= 3 && ratio >= 0.45)) {
+@@ -449,7 +558,7 @@ function classifyStroke(
+   const last = stroke.at(-1)!;
+   const net = distance(first, last);
+   const allRegions = mainRegions(stroke).join(", ");
+-  const path = `from ${describeSpot(first, first.target, layout, viewport)} to ${describeSpot(last, last.target, layout, viewport)}`;
++  const path = `from ${describeSpot(first, first.target, layout, viewport, first.preview)} to ${describeSpot(last, last.target, layout, viewport, last.preview)}`;
+   if (net >= 100 && net / raw >= 0.75) {
+     const pressedShare = stroke.filter((s) => s.pressed).length / stroke.length;
+     const kind = pressedShare >= 0.6 ? "dragged" : "swept";
+@@ -512,6 +621,7 @@ export function recognizePointerGestures(
+       if (i > strokeStart) flushStroke(i);
+       const group = samples.slice(i, j + 1);
+       const target = topTargets(group, 1)[0] ?? null;
++      const preview = group.findLast((s) => s.preview !== undefined)?.preview;
+       const untilSend = j + 1 >= samples.length;
+       gestures.push({
+         kind: "dwelled",
+@@ -519,7 +629,7 @@ export function recognizePointerGestures(
+         endMs: leftAt,
+         text:
+           `+${seconds(anchor.t)} ${untilSend ? "rested until send" : "dwelled"} ${seconds(stay)} at ` +
+-          describeSpot(anchor, target, layout, viewport),
++          describeSpot(anchor, target, layout, viewport, preview),
+       });
+       i = j + 1;
+       strokeStart = j + 1;
+diff --git a/apps/web/src/lib/uiContextHtmlRender.test.ts b/apps/web/src/lib/uiContextHtmlRender.test.ts
+new file mode 100644
+index 0000000000..63d4aaed3a
+--- /dev/null
++++ b/apps/web/src/lib/uiContextHtmlRender.test.ts
+@@ -0,0 +1,188 @@
++import { describe, expect, it } from "vite-plus/test";
++import {
++  describeHtmlRenderTarget,
++  formatHtmlRenderSpot,
++  HTML_RENDER_POINTER_METHOD,
++  injectHtmlRenderPointerBridge,
++  readHtmlRenderPointerEvent,
++  type HtmlRenderPointerSpot,
++} from "./uiContextHtmlRender";
++import {
++  recognizePointerGestures,
++  regionAt,
++  type LayoutRect,
++  type PointerSample,
++} from "./uiContextGestures";
++import { UiContextSessionTracker } from "./uiContextTracker";
++
++const viewport = { width: 1600, height: 900 };
++const layout = new Map<string, LayoutRect>([
++  ["timeline", { x0: 300, y0: 48, x1: 1200, y1: 800, present: true }],
++]);
++
++describe("uiContextHtmlRender", () => {
++  it("parses valid pointer bridge messages and rejects malformed ones", () => {
++    expect(readHtmlRenderPointerEvent(null)).toBeUndefined();
++    expect(readHtmlRenderPointerEvent({ jsonrpc: "2.0", method: "other", params: {} })).toBeUndefined();
++    expect(
++      readHtmlRenderPointerEvent({
++        jsonrpc: "2.0",
++        method: HTML_RENDER_POINTER_METHOD,
++        params: { kind: "move", x: NaN, y: 10, width: 400, height: 300, pressed: false, element: null },
++      }),
++    ).toBeUndefined();
++
++    const parsed = readHtmlRenderPointerEvent({
++      jsonrpc: "2.0",
++      method: HTML_RENDER_POINTER_METHOD,
++      params: {
++        kind: "move",
++        x: 200,
++        y: 150,
++        width: 400,
++        height: 300,
++        pressed: false,
++        element: {
++          label: 'img "Front mockup"',
++          context: "Option A",
++          x: 100,
++          y: 75,
++          width: 200,
++          height: 200,
++          naturalWidth: 1000,
++          naturalHeight: 1000,
++          naturalX: 500,
++          naturalY: 375,
++        },
++      },
++    });
++    expect(parsed).toEqual({
++      kind: "move",
++      x: 200,
++      y: 150,
++      width: 400,
++      height: 300,
++      pressed: false,
++      element: {
++        label: 'img "Front mockup"',
++        context: "Option A",
++        x: 100,
++        y: 75,
++        width: 200,
++        height: 200,
++        naturalWidth: 1000,
++        naturalHeight: 1000,
++        naturalX: 500,
++        naturalY: 375,
++      },
++    });
++  });
++
++  it("injects the pointer bridge script into html_render documents", () => {
++    const html = "<!doctype html><html><body><p>Hi</p></body></html>";
++    const injected = injectHtmlRenderPointerBridge(html);
++    expect(injected.startsWith(html)).toBe(true);
++    expect(injected).toContain(HTML_RENDER_POINTER_METHOD);
++    expect(injected).toContain("__t3UiContextPointerBridge");
++  });
++
++  it("formats preview dwell and circled gestures with frame and image/SVG coordinates", () => {
++    const imgSpot = (dx: number, dy: number): HtmlRenderPointerSpot => ({
++      title: "T-shirt Mockups",
++      x: 200 + dx,
++      y: 150 + dy,
++      width: 400,
++      height: 300,
++      element: {
++        label: 'img "Fofinho front"',
++        context: "Option B",
++        x: 100 + dx,
++        y: 75 + dy,
++        width: 200,
++        height: 200,
++        naturalWidth: 1000,
++        naturalHeight: 1000,
++        naturalX: 500 + dx * 5,
++        naturalY: 375 + dy * 5,
++      },
++    });
++    const target = describeHtmlRenderTarget(imgSpot(0, 0));
++    expect(target.summary).toBe('[html-render "T-shirt Mockups"] img "Fofinho front" (in "Option B")');
++    expect(formatHtmlRenderSpot(imgSpot(0, 0))).toBe(
++      "frame 200,150 (50%,50%); el 50%,38%; img 500,375 of 1000x1000px",
++    );
++
++    const dwellSamples: PointerSample[] = Array.from({ length: 30 }, (_, i) => ({
++      x: 600 + (i % 2),
++      y: 350 + (i % 2),
++      t: i * 35,
++      pressed: false,
++      region: regionAt(layout, 600, 350),
++      target: target.summary,
++      preview: imgSpot(i % 2, i % 2),
++    }));
++    const [dwell] = recognizePointerGestures(dwellSamples, 1500, layout, viewport);
++    expect(dwell?.kind).toBe("dwelled");
++    expect(dwell?.text).toContain('[html-render "T-shirt Mockups"] img "Fofinho front" (in "Option B")');
++    expect(dwell?.text).toContain("frame 201,151 (50%,50%); el 51%,38%; img 505,380 of 1000x1000px");
++
++    const circleSamples: PointerSample[] = Array.from({ length: 49 }, (_, i) => {
++      const a = (i / 24) * 2 * Math.PI;
++      const dx = Math.round(40 * Math.cos(a));
++      const dy = Math.round(40 * Math.sin(a));
++      return {
++        x: 600 + dx,
++        y: 350 + dy,
++        t: i * 30,
++        pressed: false,
++        region: regionAt(layout, 600 + dx, 350 + dy),
++        target: target.summary,
++        preview: imgSpot(dx, dy),
++      };
++    });
++    const [circled] = recognizePointerGestures(
++      circleSamples,
++      circleSamples.at(-1)!.t + 50,
++      layout,
++      viewport,
++    );
++    expect(circled?.kind).toBe("circled");
++    expect(circled?.text).toContain("preview box: frame 160-240,110-190 (40-60%,37-63%)");
++    expect(circled?.text).toMatch(/el 30-70%,18-5[78]%/);
++    expect(circled?.text).toContain("img 300-700,175-575 of 1000x1000px");
++  });
++
++  it("records html_render pointer moves and clicks on UiContextSessionTracker", () => {
++    const tracker = new UiContextSessionTracker();
++    tracker.start("typing", 1_000);
++    const spot: HtmlRenderPointerSpot = {
++      title: "Mockups",
++      x: 120,
++      y: 80,
++      width: 400,
++      height: 300,
++      element: {
++        label: 'svg#shirt > g#collar',
++        x: 60,
++        y: 40,
++        width: 200,
++        height: 200,
++        svgX: 60,
++        svgY: 40,
++        svgWidth: 200,
++        svgHeight: 200,
++      },
++    };
++    tracker.recordHtmlRenderPointer(520, 280, false, spot, null, 1_100);
++    tracker.recordHtmlRenderPointer(520, 280, false, spot, null, 2_000);
++    tracker.recordHtmlRenderClick(spot, 2_100);
++
++    const formatted = tracker.peekFormattedContext(2_200);
++    expect(formatted).toContain(
++      'Hovering now: [html-render "Mockups"] svg#shirt > g#collar (frame 120,80 (30%,27%); el 30%,20%; svg 60,40 of 200x200)',
++    );
++    expect(formatted).toContain(
++      'click [html-render "Mockups"] svg#shirt > g#collar (frame 120,80 (30%,27%); el 30%,20%; svg 60,40 of 200x200)',
++    );
++  });
++});
+diff --git a/apps/web/src/lib/uiContextHtmlRender.ts b/apps/web/src/lib/uiContextHtmlRender.ts
+new file mode 100644
+index 0000000000..e1233dbb32
+--- /dev/null
++++ b/apps/web/src/lib/uiContextHtmlRender.ts
+@@ -0,0 +1,451 @@
++import { useEffect, useState } from "react";
++
++/**
++ * Bridges pointer movement and clicks from sandboxed `html_render` iframes to the host
++ * UI context tracker via `postMessage`, keeping the opaque-origin sandbox intact.
++ */
++export const HTML_RENDER_POINTER_METHOD = "t3-patches/ui-context/pointer";
++
++export interface HtmlRenderPointerElement {
++  /** Stable element identity without coordinates, used for hover-trail grouping. */
++  readonly label: string;
++  /** Optional enclosing context such as a figcaption or card heading. */
++  readonly context?: string;
++  /** Pointer CSS px relative to the element's bounding box top-left. */
++  readonly x: number;
++  readonly y: number;
++  /** Element bounding box in CSS px. */
++  readonly width: number;
++  readonly height: number;
++  /** Natural image dimensions for `<img>` elements. */
++  readonly naturalWidth?: number;
++  readonly naturalHeight?: number;
++  /** Pointer position in natural image pixels (accounting for `object-fit`). */
++  readonly naturalX?: number;
++  readonly naturalY?: number;
++  /** Pointer position in SVG user-space coordinates when inside an `<svg>` with a viewBox. */
++  readonly svgX?: number;
++  readonly svgY?: number;
++  readonly svgWidth?: number;
++  readonly svgHeight?: number;
++}
++
++export interface HtmlRenderPointerPayload {
++  readonly kind: "move" | "click";
++  /** Pointer CSS px relative to the iframe viewport top-left. */
++  readonly x: number;
++  readonly y: number;
++  /** Iframe viewport dimensions in CSS px. */
++  readonly width: number;
++  readonly height: number;
++  readonly pressed: boolean;
++  readonly element: HtmlRenderPointerElement | null;
++}
++
++export interface HtmlRenderPointerSpot {
++  readonly title: string;
++  readonly x: number;
++  readonly y: number;
++  readonly width: number;
++  readonly height: number;
++  readonly element: HtmlRenderPointerElement | null;
++}
++
++/**
++ * Self-contained script injected into fetched `html_render` documents before loading them
++ * in a sandboxed `blob:` iframe. Runs purely inside the opaque-origin frame and forwards
++ * throttled pointer samples and clicks via `window.parent.postMessage`.
++ */
++export const HTML_RENDER_POINTER_BRIDGE_SCRIPT = `(function(){
++if(window.parent===window||window.__t3UiContextPointerBridge)return;
++window.__t3UiContextPointerBridge=true;
++var METHOD=${JSON.stringify(HTML_RENDER_POINTER_METHOD)};
++var THROTTLE_MS=30;
++var lastMove=0;
++function clean(v,max){
++  if(!v)return"";
++  var s=String(v).replace(/\\s+/g," ").trim();
++  return s.length<=max?s:s.slice(0,Math.max(0,max-1)).trimEnd()+"\\u2026";
++}
++function shortClass(el){
++  var raw=typeof el.className==="string"?el.className:(el.getAttribute&&el.getAttribute("class"))||"";
++  if(!raw)return"";
++  var parts=raw.trim().split(/\\s+/).filter(function(c){
++    return c&&c.length<=28&&!/^(?:[a-z]+:)?(?:w|h|p|px|py|pt|pb|pl|pr|m|mx|my|mt|mb|ml|mr|gap|flex|grid|block|inline|relative|absolute|fixed|inset|top|left|right|bottom|text|bg|border|rounded|shadow|items|justify|overflow|transition|duration|opacity|z|cursor|select|pointer|size)-/.test(c);
++  });
++  return parts.slice(0,2).join(".");
++}
++function svgTitle(el){
++  if(!el||!el.children)return"";
++  for(var i=0;i<el.children.length;i++){
++    if(el.children[i].tagName&&el.children[i].tagName.toLowerCase()==="title"){
++      return clean(el.children[i].textContent,60);
++    }
++  }
++  return"";
++}
++function attrLabel(el){
++  return clean(
++    el.getAttribute("aria-label")||
++    el.getAttribute("alt")||
++    el.getAttribute("title")||
++    el.getAttribute("data-label")||
++    el.getAttribute("data-name")||
++    el.getAttribute("data-testid")||
++    svgTitle(el),
++    70
++  );
++}
++function tagWithId(el){
++  var tag=el.tagName.toLowerCase();
++  var id=clean(el.getAttribute("id"),32);
++  if(id)return tag+"#"+id;
++  var cls=shortClass(el);
++  return cls?tag+"."+cls:tag;
++}
++function findContext(el,ownLabel){
++  var fig=el.closest&&el.closest("figure");
++  if(fig){
++    var cap=fig.querySelector("figcaption");
++    var t=cap?clean(cap.textContent,60):"";
++    if(t&&t!==ownLabel)return t;
++  }
++  var card=el.closest&&el.closest("section,article,[data-card],[data-section],[class*='card']");
++  if(card&&card!==el){
++    var h=card.querySelector("h1,h2,h3,h4,figcaption,legend,[data-title]");
++    var ht=h?clean(h.textContent,60):"";
++    if(ht&&ht!==ownLabel)return ht;
++  }
++  return"";
++}
++function imgNaturalCoords(img,clientX,clientY,rect){
++  var nw=img.naturalWidth,nh=img.naturalHeight;
++  if(!(nw>0&&nh>0&&rect.width>0&&rect.height>0))return null;
++  var fit=(getComputedStyle(img).objectFit||"fill").toLowerCase();
++  var bx=0,by=0,bw=rect.width,bh=rect.height;
++  if(fit==="contain"||(fit==="scale-down"&&(nw>rect.width||nh>rect.height))){
++    var sc=Math.min(rect.width/nw,rect.height/nh);
++    bw=nw*sc;bh=nh*sc;bx=(rect.width-bw)/2;by=(rect.height-bh)/2;
++  }else if(fit==="cover"){
++    var sc2=Math.max(rect.width/nw,rect.height/nh);
++    bw=nw*sc2;bh=nh*sc2;bx=(rect.width-bw)/2;by=(rect.height-bh)/2;
++  }else if(fit==="none"||fit==="scale-down"){
++    bw=nw;bh=nh;bx=(rect.width-bw)/2;by=(rect.height-bh)/2;
++  }
++  if(!(bw>0&&bh>0))return null;
++  var nx=Math.round(((clientX-rect.left-bx)/bw)*nw);
++  var ny=Math.round(((clientY-rect.top-by)/bh)*nh);
++  if(nx<0||nx>nw||ny<0||ny>nh)return{naturalWidth:nw,naturalHeight:nh};
++  return{naturalWidth:nw,naturalHeight:nh,naturalX:nx,naturalY:ny};
++}
++function svgViewBoxCoords(svg,clientX,clientY,rect){
++  var vb=svg.viewBox&&svg.viewBox.baseVal;
++  if(!(vb&&vb.width>0&&vb.height>0))return null;
++  try{
++    var ctm=svg.getScreenCTM&&svg.getScreenCTM();
++    if(ctm){
++      var inv=ctm.inverse();
++      var pt=typeof DOMPoint==="function"
++        ?new DOMPoint(clientX,clientY).matrixTransform(inv)
++        :(function(){var p=svg.createSVGPoint();p.x=clientX;p.y=clientY;return p.matrixTransform(inv);})();
++      return{svgX:Math.round(pt.x),svgY:Math.round(pt.y),svgWidth:Math.round(vb.width),svgHeight:Math.round(vb.height)};
++    }
++  }catch(_){}
++  if(!(rect.width>0&&rect.height>0))return null;
++  return{
++    svgX:Math.round(vb.x+((clientX-rect.left)/rect.width)*vb.width),
++    svgY:Math.round(vb.y+((clientY-rect.top)/rect.height)*vb.height),
++    svgWidth:Math.round(vb.width),
++    svgHeight:Math.round(vb.height)
++  };
++}
++function describeElement(raw,clientX,clientY){
++  if(!raw||raw.nodeType!==1)return null;
++  var tag=raw.tagName.toLowerCase();
++  if(tag==="html"||tag==="body")return null;
++  var svgRoot=raw.closest&&raw.closest("svg");
++  if(svgRoot){
++    var svgRect=svgRoot.getBoundingClientRect();
++    if(!(svgRect.width>0&&svgRect.height>0))return null;
++    var rootAttr=attrLabel(svgRoot);
++    var rootPart=rootAttr?(tagWithId(svgRoot)+' "'+rootAttr+'"'):tagWithId(svgRoot);
++    var sub=raw===svgRoot?null:raw;
++    var subPart="";
++    if(sub){
++      var named=sub.closest&&sub.closest("[id],[aria-label],[data-label],[data-name],[data-testid],text,tspan");
++      var pick=(named&&svgRoot.contains(named)&&named!==svgRoot)?named:sub;
++      var pickAttr=attrLabel(pick)||(pick.tagName.toLowerCase()==="text"||pick.tagName.toLowerCase()==="tspan"?clean(pick.textContent,50):"");
++      subPart=pickAttr?(tagWithId(pick)+' "'+pickAttr+'"'):tagWithId(pick);
++    }
++    var label=subPart?(rootPart+" > "+subPart):rootPart;
++    var out={
++      label:label,
++      x:Math.round(clientX-svgRect.left),
++      y:Math.round(clientY-svgRect.top),
++      width:Math.round(svgRect.width),
++      height:Math.round(svgRect.height)
++    };
++    var ctx=findContext(svgRoot,rootAttr);
++    if(ctx)out.context=ctx;
++    var vb=svgViewBoxCoords(svgRoot,clientX,clientY,svgRect);
++    if(vb){out.svgX=vb.svgX;out.svgY=vb.svgY;out.svgWidth=vb.svgWidth;out.svgHeight=vb.svgHeight;}
++    return out;
++  }
++  var media=(tag==="img"||tag==="canvas"||tag==="video")?raw:(tag==="picture"?(raw.querySelector("img")||raw):null);
++  if(media){
++    var mRect=media.getBoundingClientRect();
++    if(!(mRect.width>0&&mRect.height>0))return null;
++    var mAttr=attrLabel(media);
++    if(!mAttr&&media.tagName.toLowerCase()==="img"){
++      var src=media.getAttribute("src")||"";
++      if(src&&!/^data:/i.test(src)){
++        var seg=src.split(/[?#]/)[0].split("/").pop();
++        mAttr=clean(seg,60);
++      }
++    }
++    var mLabel=mAttr?(tagWithId(media)+' "'+mAttr+'"'):tagWithId(media);
++    var mOut={
++      label:mLabel,
++      x:Math.round(clientX-mRect.left),
++      y:Math.round(clientY-mRect.top),
++      width:Math.round(mRect.width),
++      height:Math.round(mRect.height)
++    };
++    var mCtx=findContext(media,mAttr);
++    if(mCtx)mOut.context=mCtx;
++    if(media.tagName.toLowerCase()==="img"){
++      var nat=imgNaturalCoords(media,clientX,clientY,mRect);
++      if(nat){
++        mOut.naturalWidth=nat.naturalWidth;mOut.naturalHeight=nat.naturalHeight;
++        if(typeof nat.naturalX==="number"){mOut.naturalX=nat.naturalX;mOut.naturalY=nat.naturalY;}
++      }
++    }
++    return mOut;
++  }
++  var target=(raw.closest&&raw.closest("button,a,input,select,textarea,label,[role='button'],[role='tab'],h1,h2,h3,h4,figcaption,th,td,li,[data-testid],[data-label],[data-name],[aria-label]"))||raw;
++  var tTag=target.tagName.toLowerCase();
++  if(tTag==="html"||tTag==="body")return null;
++  var tRect=target.getBoundingClientRect();
++  if(!(tRect.width>0&&tRect.height>0))return null;
++  var text=attrLabel(target)||clean(target.innerText||target.textContent,70);
++  if(!text&&!target.getAttribute("id")&&!shortClass(target)&&(tTag==="div"||tTag==="span"))return null;
++  var tLabel=text?(tagWithId(target)+' "'+text+'"'):tagWithId(target);
++  var tOut={
++    label:tLabel,
++    x:Math.round(clientX-tRect.left),
++    y:Math.round(clientY-tRect.top),
++    width:Math.round(tRect.width),
++    height:Math.round(tRect.height)
++  };
++  var tCtx=findContext(target,text);
++  if(tCtx)tOut.context=tCtx;
++  return tOut;
++}
++function send(kind,event){
++  try{
++    var x=Math.round(event.clientX),y=Math.round(event.clientY);
++    var raw=document.elementFromPoint(event.clientX,event.clientY)||event.target;
++    window.parent.postMessage({
++      jsonrpc:"2.0",
++      method:METHOD,
++      params:{
++        kind:kind,
++        x:x,
++        y:y,
++        width:Math.round(window.innerWidth||0),
++        height:Math.round(window.innerHeight||0),
++        pressed:kind==="move"?event.buttons!==0:true,
++        element:describeElement(raw,event.clientX,event.clientY)
++      }
++    },"*");
++  }catch(_){}
++}
++document.addEventListener("pointermove",function(e){
++  var now=Date.now();
++  if(now-lastMove<THROTTLE_MS)return;
++  lastMove=now;
++  send("move",e);
++},{capture:true,passive:true});
++document.addEventListener("click",function(e){
++  send("click",e);
++},{capture:true});
++})();`;
++
++export function injectHtmlRenderPointerBridge(html: string): string {
++  return `${html}<script>${HTML_RENDER_POINTER_BRIDGE_SCRIPT}</script>`;
++}
++
++function readFiniteNumber(value: unknown): number | undefined {
++  return typeof value === "number" && Number.isFinite(value) ? value : undefined;
++}
++
++function readShortString(value: unknown, maxChars: number): string | undefined {
++  if (typeof value !== "string") return undefined;
++  const trimmed = value.replace(/\s+/g, " ").trim();
++  if (!trimmed) return undefined;
++  return trimmed.length <= maxChars ? trimmed : `${trimmed.slice(0, maxChars - 1).trimEnd()}…`;
++}
++
++function readPointerElement(value: unknown): HtmlRenderPointerElement | null {
++  if (typeof value !== "object" || value === null) return null;
++  const raw = value as Record<string, unknown>;
++  const label = readShortString(raw.label, 140);
++  const x = readFiniteNumber(raw.x);
++  const y = readFiniteNumber(raw.y);
++  const width = readFiniteNumber(raw.width);
++  const height = readFiniteNumber(raw.height);
++  if (!label || x === undefined || y === undefined || width === undefined || height === undefined) {
++    return null;
++  }
++  const context = readShortString(raw.context, 70);
++  const naturalWidth = readFiniteNumber(raw.naturalWidth);
++  const naturalHeight = readFiniteNumber(raw.naturalHeight);
++  const naturalX = readFiniteNumber(raw.naturalX);
++  const naturalY = readFiniteNumber(raw.naturalY);
++  const svgX = readFiniteNumber(raw.svgX);
++  const svgY = readFiniteNumber(raw.svgY);
++  const svgWidth = readFiniteNumber(raw.svgWidth);
++  const svgHeight = readFiniteNumber(raw.svgHeight);
++  return {
++    label,
++    x,
++    y,
++    width,
++    height,
++    ...(context ? { context } : {}),
++    ...(naturalWidth !== undefined && naturalWidth > 0 && naturalHeight !== undefined && naturalHeight > 0
++      ? {
++          naturalWidth,
++          naturalHeight,
++          ...(naturalX !== undefined && naturalY !== undefined ? { naturalX, naturalY } : {}),
++        }
++      : {}),
++    ...(svgWidth !== undefined &&
++    svgWidth > 0 &&
++    svgHeight !== undefined &&
++    svgHeight > 0 &&
++    svgX !== undefined &&
++    svgY !== undefined
++      ? { svgX, svgY, svgWidth, svgHeight }
++      : {}),
++  };
++}
++
++export function readHtmlRenderPointerEvent(data: unknown): HtmlRenderPointerPayload | undefined {
++  if (typeof data !== "object" || data === null) return undefined;
++  const { jsonrpc, method, params } = data as Record<string, unknown>;
++  if (jsonrpc !== "2.0" || method !== HTML_RENDER_POINTER_METHOD) return undefined;
++  if (typeof params !== "object" || params === null) return undefined;
++  const raw = params as Record<string, unknown>;
++  const kind = raw.kind === "move" || raw.kind === "click" ? raw.kind : undefined;
++  const x = readFiniteNumber(raw.x);
++  const y = readFiniteNumber(raw.y);
++  const width = readFiniteNumber(raw.width);
++  const height = readFiniteNumber(raw.height);
++  if (!kind || x === undefined || y === undefined || width === undefined || height === undefined) {
++    return undefined;
++  }
++  return {
++    kind,
++    x,
++    y,
++    width,
++    height,
++    pressed: raw.pressed === true,
++    element: readPointerElement(raw.element),
++  };
++}
++
++function pct(value: number, total: number): number {
++  if (!(total > 0)) return 0;
++  return Math.round((value / total) * 100);
++}
++
++/** Stable element identity for hover-trail grouping (without live coordinates). */
++export function describeHtmlRenderTarget(spot: HtmlRenderPointerSpot): {
++  readonly summary: string;
++  readonly key: string;
++} {
++  const title = readShortString(spot.title, 60) ?? "HTML";
++  const prefix = `[html-render "${title}"]`;
++  if (!spot.element) {
++    return { summary: prefix, key: `html-render|${title}|` };
++  }
++  const ctx = spot.element.context ? ` (in "${spot.element.context}")` : "";
++  return {
++    summary: `${prefix} ${spot.element.label}${ctx}`,
++    key: `html-render|${title}|${spot.element.label}`,
++  };
++}
++
++/** Concise spot details relative to the preview frame and hovered element/image/SVG. */
++export function formatHtmlRenderSpot(spot: HtmlRenderPointerSpot): string {
++  const parts: string[] = [];
++  if (spot.width > 0 && spot.height > 0) {
++    parts.push(`frame ${Math.round(spot.x)},${Math.round(spot.y)} (${pct(spot.x, spot.width)}%,${pct(spot.y, spot.height)}%)`);
++  }
++  const el = spot.element;
++  if (el && el.width > 0 && el.height > 0) {
++    parts.push(`el ${pct(el.x, el.width)}%,${pct(el.y, el.height)}%`);
++    if (
++      el.naturalWidth !== undefined &&
++      el.naturalHeight !== undefined &&
++      el.naturalX !== undefined &&
++      el.naturalY !== undefined
++    ) {
++      parts.push(`img ${el.naturalX},${el.naturalY} of ${el.naturalWidth}x${el.naturalHeight}px`);
++    } else if (
++      el.svgWidth !== undefined &&
++      el.svgHeight !== undefined &&
++      el.svgX !== undefined &&
++      el.svgY !== undefined
++    ) {
++      parts.push(`svg ${el.svgX},${el.svgY} of ${el.svgWidth}x${el.svgHeight}`);
++    }
++  }
++  return parts.join("; ");
++}
++
++/**
++ * Fetches an `html_render` document, appends the pointer bridge script, and serves it from a
++ * same-session `blob:` URL (preserving `#hash` parameters and the opaque-origin sandbox).
++ * Falls back to `rawSrc` if fetching fails or returns non-HTML.
++ */
++export function useHtmlRenderPointerBridgeSrc(rawSrc: string): string | null {
++  const [resolved, setResolved] = useState<string | null>(null);
++
++  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- fetches the HTML render document to inject the pointer bridge and revokes the blob URL on unmount
++  useEffect(() => {
++    const hashIndex = rawSrc.indexOf("#");
++    const baseUrl = hashIndex >= 0 ? rawSrc.slice(0, hashIndex) : rawSrc;
++    const hash = hashIndex >= 0 ? rawSrc.slice(hashIndex) : "";
++    const controller = new AbortController();
++    let revokeUrl: string | null = null;
++    let disposed = false;
++
++    void fetch(baseUrl, { signal: controller.signal })
++      .then(async (response) => {
++        if (!response.ok) throw new Error(`HTTP ${response.status}`);
++        const contentType = (response.headers.get("content-type") ?? "").toLowerCase();
++        if (contentType && !contentType.includes("text/html") && !contentType.includes("xhtml")) {
++          throw new Error(`Unsupported content-type: ${contentType}`);
++        }
++        const html = await response.text();
++        if (disposed) return;
++        const injected = injectHtmlRenderPointerBridge(html);
++        revokeUrl = URL.createObjectURL(new Blob([injected], { type: "text/html" }));
++        setResolved(`${revokeUrl}${hash}`);
++      })
++      .catch(() => {
++        if (!disposed) setResolved(rawSrc);
++      });
++
++    return () => {
++      disposed = true;
++      controller.abort();
++      if (revokeUrl) URL.revokeObjectURL(revokeUrl);
++    };
++  }, [rawSrc]);
++
++  return resolved;
++}
+diff --git a/apps/web/src/lib/uiContextTracker.ts b/apps/web/src/lib/uiContextTracker.ts
+index cfdd875dae..83dc76200b 100644
+--- a/apps/web/src/lib/uiContextTracker.ts
++++ b/apps/web/src/lib/uiContextTracker.ts
+@@ -8,6 +8,12 @@ import {
+   type LayoutRect,
+   type PointerSample,
+ } from "./uiContextGestures";
++import {
++  describeHtmlRenderTarget,
++  formatHtmlRenderSpot,
++  type HtmlRenderPointerPayload,
++  type HtmlRenderPointerSpot,
++} from "./uiContextHtmlRender";
+ /**
+  * Records T3 Code UI activity (hover trail, pointer gestures, clicks, overlays, navigation,
+  * selection, dictation) from the first composer keystroke or dictation start until send or clear.
+@@ -375,6 +381,7 @@ export class UiContextSessionTracker {
+   private lastOverlaySignature = "";
+   private pointerSamples: PointerSample[] = [];
+   private lastPointerSampleAt = 0;
++  private lastHtmlRenderHoverAt = 0;
+   private layout: Map<string, LayoutRect> = new Map();
+   private layoutReadAt = 0;
+   private pointedCache = new WeakMap<Element, string | null>();
+@@ -436,8 +443,12 @@ export class UiContextSessionTracker {
+ 
+   recordPointerTarget(element: Element | null, now = Date.now()): void {
+     if (!this.active) return;
+-    const described = describeUiElement(element);
++    this.recordDescribedHover(describeUiElement(element), now);
++  }
++
++  private recordDescribedHover(described: DescribedUiTarget | null, now: number): void {
+     if (this.activeHover && described && this.activeHover.target.key === described.key) {
++      this.activeHover = { ...this.activeHover, target: described };
+       return;
+     }
+     this.flushActiveHover(now);
+@@ -471,6 +482,61 @@ export class UiContextSessionTracker {
+     };
+   }
+ 
++  /** Pointer sample forwarded from a sandboxed `html_render` iframe, mapped to host coordinates. */
++  recordHtmlRenderPointer(
++    hostX: number,
++    hostY: number,
++    pressed: boolean,
++    spot: HtmlRenderPointerSpot,
++    doc: Document | null,
++    now = Date.now(),
++  ): void {
++    if (!this.active) return;
++    const described = describeHtmlRenderTarget(spot);
++    if (now - this.lastPointerSampleAt >= POINTER_SAMPLE_MS) {
++      this.lastPointerSampleAt = now;
++      if (doc && now - this.layoutReadAt >= LAYOUT_REFRESH_MS) {
++        this.layoutReadAt = now;
++        this.layout = mergeLayoutRegions(this.layout, readLayoutRegions(doc));
++      }
++      this.pointerSamples.push({
++        x: hostX,
++        y: hostY,
++        t: Math.max(0, now - this.startedAt),
++        pressed,
++        region: regionAt(this.layout, hostX, hostY),
++        target: described.summary,
++        preview: spot,
++      });
++      if (this.pointerSamples.length > MAX_POINTER_SAMPLES) {
++        this.pointerSamples = this.pointerSamples.slice(-MAX_POINTER_SAMPLES / 2);
++      }
++    }
++    if (now - this.lastHtmlRenderHoverAt >= POINTER_THROTTLE_MS) {
++      this.lastHtmlRenderHoverAt = now;
++      const detail = formatHtmlRenderSpot(spot);
++      this.recordDescribedHover(
++        {
++          region: "html-render",
++          key: described.key,
++          summary: detail ? `${described.summary} (${detail})` : described.summary,
++        },
++        now,
++      );
++    }
++  }
++
++  /** Click forwarded from a sandboxed `html_render` iframe. */
++  recordHtmlRenderClick(spot: HtmlRenderPointerSpot, now = Date.now()): void {
++    if (!this.active) return;
++    const described = describeHtmlRenderTarget(spot);
++    const detail = formatHtmlRenderSpot(spot);
++    this.pushEvent(
++      detail ? `click ${described.summary} (${detail})` : `click ${described.summary}`,
++      now,
++    );
++  }
++
+   /** Raw pointer position for gesture recognition, in CSS pixels from the window's top-left. */
+   recordPointerSample(
+     x: number,
+@@ -565,6 +631,7 @@ export class UiContextSessionTracker {
+   private clearPointer(): void {
+     this.pointerSamples = [];
+     this.lastPointerSampleAt = 0;
++    this.lastHtmlRenderHoverAt = 0;
+     this.layout = new Map();
+     this.layoutReadAt = 0;
+     this.pointedCache = new WeakMap();
+@@ -691,6 +758,34 @@ export class UiContextSessionTracker {
+ 
+ export const uiContextTracker = new UiContextSessionTracker();
+ 
++/** Maps a pointer message from an `HtmlRenderDocument` iframe into host coordinates and records it. */
++export function recordHtmlRenderPointerEvent(
++  frame: HTMLIFrameElement,
++  title: string,
++  payload: HtmlRenderPointerPayload,
++  tracker: UiContextSessionTracker = uiContextTracker,
++  now = Date.now(),
++): void {
++  if (!tracker.isActive()) return;
++  const spot: HtmlRenderPointerSpot = {
++    title,
++    x: payload.x,
++    y: payload.y,
++    width: payload.width,
++    height: payload.height,
++    element: payload.element,
++  };
++  if (payload.kind === "click") {
++    tracker.recordHtmlRenderClick(spot, now);
++    return;
++  }
++  const box = frame.getBoundingClientRect();
++  const zoom = frame.offsetWidth > 0 ? box.width / frame.offsetWidth : 1;
++  const hostX = box.left + payload.x * zoom;
++  const hostY = box.top + payload.y * zoom;
++  tracker.recordHtmlRenderPointer(hostX, hostY, payload.pressed, spot, frame.ownerDocument, now);
++}
++
+ export function stripUiContextFromPrompt(text: string): {
+   readonly text: string;
+   readonly uiContext: string | null;
