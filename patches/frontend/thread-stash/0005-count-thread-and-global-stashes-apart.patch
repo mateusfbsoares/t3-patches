@@ -19,7 +19,7 @@ index 0000000000..390bfa601b
 +++ b/apps/web/src/components/chat/ComposerStashBadge.browser.test.tsx
 @@ -0,0 +1,27 @@
 +import { expect, it } from "vite-plus/test";
-+import { render } from "vitest-browser-react";
++import { render } from "../../../test/render";
 +
 +import { ComposerStashBadge } from "./ComposerStashBadge";
 +
