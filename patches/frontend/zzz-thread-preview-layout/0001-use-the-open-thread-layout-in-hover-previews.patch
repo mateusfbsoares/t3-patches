@@ -1,0 +1,694 @@
+diff --git a/apps/web/src/components/ChatView.tsx b/apps/web/src/components/ChatView.tsx
+--- a/apps/web/src/components/ChatView.tsx
++++ b/apps/web/src/components/ChatView.tsx
+@@ -544,6 +544,8 @@
+       forceExpandedMobileComposer?: boolean;
+       /** A side chat in its parent's right panel; the parent keeps the keyboard and workspace UI. */
+       embedded?: SideChatParentPanel;
++      /** A sidebar preview shares the chat UI without taking over the open thread's view state. */
++      hoverPreview?: boolean;
+       /** Closes the right panel tab that shows the embedded thread. */
+       onCloseTab?: () => void;
+       routeKind: "server";
+@@ -556,6 +558,7 @@
+       reserveTitleBarControlInset?: boolean;
+       forceExpandedMobileComposer?: boolean;
+       embedded?: never;
++      hoverPreview?: never;
+       onCloseTab?: never;
+       routeKind: "draft";
+       draftId: DraftId;
+@@ -642,6 +645,7 @@
+     reserveTitleBarControlInset = true,
+     forceExpandedMobileComposer = false,
+     embedded: parentPanel,
++    hoverPreview = false,
+     onCloseTab,
+   } = props;
+   const embedded = parentPanel !== undefined;
+@@ -891,6 +895,7 @@
+     setCitationVisit({ routeThreadKey, citationActivation, landed: citationLandedBefore });
+   }
+   const citationRequest = (
++    !hoverPreview &&
+     locationCitation &&
+     !citationLandedBefore &&
+     locationCitation.environmentId === environmentId &&
+@@ -1327,7 +1332,7 @@
+   const timelineAnchorMessageId = timelineAnchor.messageId;
+   // The anchor outlives its run: dropping its end space would pull a short reply down.
+   const storedRightPanelState = useRightPanelStore((state) =>
+-    selectThreadRightPanelState(state.byThreadKey, activeThreadRef),
++    selectThreadRightPanelState(state.byThreadKey, hoverPreview ? null : activeThreadRef),
+   );
+   const rightPanelState = storedRightPanelState;
+   const shouldUsePlanSidebarSheet = prefersPlanSidebarSheet && rightPanelState.maximized !== true;
+@@ -2627,6 +2632,7 @@
+     loadOldestHistory: serverThreadHistory.hasMoreHistory ? loadOldestTimelineHistory : undefined,
+     composerTimelineInset,
+     routeThreadKey,
++    restorePosition: !hoverPreview,
+     activeThreadKey,
+     isServerThread,
+     detailLoaded: serverProjection !== null,
+@@ -3384,7 +3390,7 @@
+   const timelineSkills = activeProviderStatus
+     ? resolveProviderMentionSkillsForCwd(activeProviderStatus, gitCwd, retainedSkillMentions)
+     : EMPTY_PROVIDER_SKILLS;
+-  const threadFindEnabled = isServerThread && serverConfig?.threadFind === true;
++  const threadFindEnabled = !hoverPreview && isServerThread && serverConfig?.threadFind === true;
+   const isThreadFindActive = useThreadFindOpen(activeThreadRef, threadFindEnabled);
+   const openThreadFindStable = useStableCallback((threadRef: ScopedThreadRef) => {
+     if (threadFindEnabled && scopedThreadKey(threadRef) === activeThreadKey) {
+@@ -4445,7 +4451,8 @@
+                   }
+                   routeThreadKey={displayedTimelineKey}
+                   displayThreadKey={displayedTimelineKey}
+-                  announceTurnStatus={!isProviderSubagent}
++                  transientPreview={hoverPreview}
++                  announceTurnStatus={!hoverPreview && !isProviderSubagent}
+                   onOpenToolDiff={parentPanel?.openToolDiff ?? onOpenToolDiffStable}
+                   {...(canForkInView ? { onForkFromRun: onForkFromRunStable } : {})}
+                   onOpenThread={onOpenRelatedThreadStable}
+@@ -5115,7 +5122,7 @@
+       {embedded || backgroundThread || poppedOut ? null : (
+         <ThreadHandoffFollower shell={activeThreadShell} />
+       )}
+-      <ThreadVisitWatermark threadRef={routeThreadRef} />
++      {hoverPreview ? null : <ThreadVisitWatermark threadRef={routeThreadRef} />}
+       <ExpandedImageDialogHost
+         threadKey={routeThreadKey}
+         onAttachFile={canAttachPreviewFile ? onAttachPreviewFile : undefined}
+diff --git a/apps/web/src/components/ThreadHoverCard.tsx b/apps/web/src/components/ThreadHoverCard.tsx
+--- a/apps/web/src/components/ThreadHoverCard.tsx
++++ b/apps/web/src/components/ThreadHoverCard.tsx
+@@ -55,7 +55,7 @@
+   footer?: ReactNode;
+ }) {
+   return (
+-    <div className="flex min-w-0 max-w-80 flex-col gap-2 px-1 py-2">
++    <div data-thread-hover-card className="flex min-w-0 max-w-80 flex-col gap-2 px-1 py-2">
+       <div className="min-w-0">
+         {path}
+         <div
+@@ -66,7 +66,9 @@
+         </div>
+       </div>
+       {children ? (
+-        <div className="grid gap-1.5 pl-0.5 text-xs text-muted-foreground">{children}</div>
++        <div data-thread-hover-metadata className="grid gap-1.5 pl-0.5 text-xs text-muted-foreground">
++          {children}
++        </div>
+       ) : null}
+       {threadRef ? <ThreadTitleHistory threadRef={threadRef} currentTitle={title} /> : null}
+       {footer}
+diff --git a/apps/web/src/components/chat/MessagesTimeline.tsx b/apps/web/src/components/chat/MessagesTimeline.tsx
+--- a/apps/web/src/components/chat/MessagesTimeline.tsx
++++ b/apps/web/src/components/chat/MessagesTimeline.tsx
+@@ -200,13 +200,13 @@
+ import { useAtomValue } from "@effect/atom-react";
+ import { serverEnvironment } from "../../state/server";
+ 
+-function timelineListStateFor(identity: string): {
++function timelineListStateFor(identity: string, restorePosition: boolean): {
+   readonly identity: string;
+   readonly rememberedPosition: RememberedTimelinePosition | undefined;
+   readonly workGroupViewState: WorkGroupViewState;
+   readonly returnedQuote: ReturnType<typeof returnedQuoteTarget> | null;
+ } {
+-  const rememberedPosition = readTimelinePosition(identity);
++  const rememberedPosition = restorePosition ? readTimelinePosition(identity) : undefined;
+   const quote = rememberedPosition?.quote;
+   return {
+     identity,
+@@ -342,6 +342,7 @@
+   turnDiffSummaries: ReadonlyArray<TurnDiffSummary>;
+   routeThreadKey: string;
+   displayThreadKey?: string;
++  transientPreview?: boolean;
+   /** Off where another region already speaks the thread's status, like a subagent's bar. */
+   announceTurnStatus?: boolean;
+   onOpenToolDiff?: (target: ToolCallDiffTarget) => void;
+@@ -428,10 +429,14 @@
+   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Speech follows the displayed thread rather than the lifetime of virtualized message rows.
+   useEffect(
+     () => () => {
+-      if (readAloudController.getSnapshot().id?.startsWith(`${props.routeThreadKey}:`))
++      if (
++        !props.transientPreview &&
++        readAloudController.getSnapshot().id?.startsWith(`${props.routeThreadKey}:`)
++      ) {
+         readAloudController.stop();
++      }
+     },
+-    [props.routeThreadKey],
++    [props.routeThreadKey, props.transientPreview],
+   );
+   const find = useContext(ThreadFindTimelineContext);
+   const findOpen = find?.findOpen ?? props.findOpen;
+@@ -493,6 +498,7 @@
+   turnDiffSummaries,
+   routeThreadKey,
+   displayThreadKey,
++  transientPreview = false,
+   announceTurnStatus = true,
+   onOpenToolDiff,
+   onOpenThread,
+@@ -552,13 +558,13 @@
+   // unmounted timelines and their detached DOM be collected.
+   const [keyExtractor] = useState(createTimelineKeyExtractor);
+   const openAtLastUserMessage = useClientSettings(
+-    (settings) => settings.openThreadsAtLastUserMessage,
++    (settings) => transientPreview || settings.openThreadsAtLastUserMessage,
+   );
+   // Snapshot restore positions on identity changes; ongoing scroll writes must not move them.
+   // Find open at the opening is part of the snapshot: opening find later
+   // announces its own navigation (threadFindStore's announceOpening).
+   const [listState, setListState] = useState(() => ({
+-    ...timelineListStateFor(listIdentityKey),
++    ...timelineListStateFor(listIdentityKey, !transientPreview),
+     findOpenAtOpening: findOpen,
+   }));
+   const [runFolds, setRunFolds] = useState(
+@@ -596,7 +602,7 @@
+     rememberedPosition,
+     workGroupViewState,
+     returnedQuote: openingQuote,
+-  } = identityChanged ? timelineListStateFor(listIdentityKey) : listState;
++  } = identityChanged ? timelineListStateFor(listIdentityKey, !transientPreview) : listState;
+   if (identityChanged) {
+     setPlayingAudioRows(new Map());
+     setListState({
+@@ -1275,6 +1281,7 @@
+     const state = listRef.current?.getState?.();
+     if (restoringThreadPosition || state?.data !== rows) return;
+     const isAtEnd = resolveTimelineIsAtEnd(state);
++    if (transientPreview) return isAtEnd;
+     const position = state.data.length ? resolveWorkGroupScrollAnchor(state) : undefined;
+     if (position && isAtEnd !== undefined) {
+       const index = state.indexByKey(position.rowId);
+diff --git a/apps/web/src/components/chat/useTimelineFollow.ts b/apps/web/src/components/chat/useTimelineFollow.ts
+--- a/apps/web/src/components/chat/useTimelineFollow.ts
++++ b/apps/web/src/components/chat/useTimelineFollow.ts
+@@ -152,6 +152,7 @@
+   readonly loadOldestHistory?: ((signal: AbortSignal) => Promise<unknown> | undefined) | undefined;
+   readonly composerTimelineInset: number;
+   readonly routeThreadKey: string;
++  readonly restorePosition?: boolean;
+   readonly activeThreadKey: string | null;
+   readonly isServerThread: boolean;
+   readonly detailLoaded: boolean;
+@@ -216,6 +217,7 @@
+     loadOldestHistory,
+     composerTimelineInset,
+     routeThreadKey,
++    restorePosition = true,
+     activeThreadKey,
+     isServerThread,
+     detailLoaded,
+@@ -227,13 +229,13 @@
+   } = input;
+   const [visitState, setVisit] = useState<TimelineFollowVisit>(() => ({
+     threadKey: activeThreadKey,
+-    followEnd: readTimelinePosition(routeThreadKey)?.atEnd !== false,
++    followEnd: !restorePosition || readTimelinePosition(routeThreadKey)?.atEnd !== false,
+   }));
+   let visit = visitState;
+   if (visit.threadKey !== activeThreadKey) {
+     visit = {
+       threadKey: activeThreadKey,
+-      followEnd: readTimelinePosition(routeThreadKey)?.atEnd !== false,
++      followEnd: !restorePosition || readTimelinePosition(routeThreadKey)?.atEnd !== false,
+     };
+     setVisit(visit);
+   }
+diff --git a/apps/web/src/components/sidebar/ProviderThreadsPreview.tsx b/apps/web/src/components/sidebar/ProviderThreadsPreview.tsx
+--- a/apps/web/src/components/sidebar/ProviderThreadsPreview.tsx
++++ b/apps/web/src/components/sidebar/ProviderThreadsPreview.tsx
+@@ -21,6 +21,7 @@
+   type ProviderThreads,
+ } from "./providerThreadsStore";
+ import { PreviewThread } from "./SidebarThreadTabs";
++import { closeSidebarThreadHoverPreview } from "./SidebarThreadHoverPreview";
+ 
+ const EMPTY_ENTRIES: ProviderThreads["entriesByEnvironment"] extends ReadonlyMap<string, infer V>
+   ? V
+@@ -102,7 +103,8 @@
+   const [hovered, setHovered] = useState(false);
+   // A picker opened from a row lives outside the card, which must stay under it.
+   const [pickerOpen, setPickerOpen] = useState(false);
+-  const open = hovered || pickerOpen;
++  const [threadPreviewOpen, setThreadPreviewOpen] = useState(false);
++  const open = hovered || pickerOpen || threadPreviewOpen;
+   const groups = open ? threadsOf(target) : null;
+   const labels: Record<ProviderThreadGroup, string> = {
+     working: gt({ context: "sidebar section" })`Working`,
+@@ -111,6 +113,7 @@
+     archived: gt({ context: "sidebar section" })`Archived`,
+   };
+   const close = () => {
++    closeSidebarThreadHoverPreview();
+     setPickerOpen(false);
+     setHovered(false);
+   };
+@@ -152,6 +155,7 @@
+                       onUnsnooze={() => actions.onUnsnoozeThread(thread)}
+                       onSnoozePickerOpenChange={group === "snoozed" ? setPickerOpen : undefined}
+                       onModelPickerOpenChange={setPickerOpen}
++                      onHoverPreviewOpenChange={setThreadPreviewOpen}
+                       onOpen={() => {
+                         close();
+                         actions.onOpenThread(thread);
+diff --git a/apps/web/src/components/sidebar/SidebarThreadHoverPreview.browser.test.tsx b/apps/web/src/components/sidebar/SidebarThreadHoverPreview.browser.test.tsx
+new file mode 100644
+--- /dev/null
++++ b/apps/web/src/components/sidebar/SidebarThreadHoverPreview.browser.test.tsx
+@@ -0,0 +1,76 @@
++import type * as Context from "effect/Context";
++import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
++import { expect, it, vi } from "vite-plus/test";
++import { cdp, page, userEvent } from "vite-plus/test/browser";
++
++import "~/index.css";
++import "~/components/ChatView";
++import {
++  ENVIRONMENT_ID,
++  dispatchedCommands,
++  installFakeEnvironment,
++  threadWithHistory,
++  type FakeDriver,
++} from "../../../test/fakeEnvironment";
++import { openApp } from "../../../test/openApp";
++
++vi.mock("../../../../../packages/client-runtime/src/connection/driver.ts", async (importOriginal) => {
++  const [actual, { fakeDriver }, Layer] = await Promise.all([
++    importOriginal<{ readonly ConnectionDriver: Context.Key<unknown, FakeDriver> }>(),
++    import("../../../test/fakeEnvironment"),
++    import("effect/Layer"),
++  ]);
++  return { ...actual, layer: Layer.succeed(actual.ConnectionDriver, fakeDriver) };
++});
++
++it("shows the real conversation and composer below details in a sidebar hover", async () => {
++  await page.viewport(1400, 900);
++  const open = threadWithHistory("hover-current", 1);
++  const hovered = threadWithHistory("hover-preview", 3);
++  using _environment = installFakeEnvironment([open, hovered], { acceptCommands: true });
++  await using app = await openApp(`/${ENVIRONMENT_ID}/${open.id}`);
++  const hoveredKey = scopedThreadKey(scopeThreadRef(ENVIRONMENT_ID, hovered.id));
++  const row = page.elementLocator(
++    await vi.waitFor(() => {
++      const target = document.querySelector<HTMLElement>(
++        `[role="button"][data-sidebar-row="${hoveredKey}"]`,
++      );
++      expect(target).not.toBeNull();
++      return target!;
++    }),
++  );
++
++  await row.hover();
++  const preview = page.getByTestId("sidebar-thread-hover-preview");
++  const details = preview.getByTestId("sidebar-thread-preview-details");
++  const editor = preview.getByTestId("composer-editor");
++  await expect.element(details).toBeVisible();
++  const chat = preview.element().querySelector("[data-side-chat-pane]")!;
++  await expect.element(preview.getByText(`${hovered.id}: question 2`)).toBeVisible();
++  await expect.element(preview.getByText(`Answer 2 for ${hovered.id}.`)).toBeVisible();
++  await expect.element(editor).toBeVisible();
++  expect(details.element().getBoundingClientRect().bottom).toBeLessThanOrEqual(
++    chat.getBoundingClientRect().top,
++  );
++  expect(chat.getBoundingClientRect().width).toBe(details.element().getBoundingClientRect().width);
++  expect(chat.querySelector("code")?.textContent).toBe("Sidebar.tsx");
++
++  await editor.click();
++  await cdp().send("Input.insertText", { text: "Reply from the hover" });
++  await userEvent.keyboard("{Enter}");
++  await vi.waitFor(() =>
++    expect(dispatchedCommands()).toContainEqual(
++      expect.objectContaining({
++        threadId: hovered.id,
++        type: "message.dispatch",
++        text: "Reply from the hover",
++      }),
++    ),
++  );
++  expect(app.router.state.location.pathname).toContain(open.id);
++
++  await editor.click();
++  await userEvent.keyboard("{Escape}");
++  await expect.element(preview).not.toBeInTheDocument();
++});
++
+diff --git a/apps/web/src/components/sidebar/SidebarThreadHoverPreview.tsx b/apps/web/src/components/sidebar/SidebarThreadHoverPreview.tsx
+--- a/apps/web/src/components/sidebar/SidebarThreadHoverPreview.tsx
++++ b/apps/web/src/components/sidebar/SidebarThreadHoverPreview.tsx
+@@ -1,32 +1,22 @@
+-import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
++import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+-import {
+-  isAtomCommandInterrupted,
+-  squashAtomCommandFailure,
+-} from "@t3tools/client-runtime/state/runtime";
+-import { DEFAULT_INTERACTION_MODE, DEFAULT_RUNTIME_MODE } from "../../types";
+-import * as Option from "effect/Option";
+-import { T, useGT, useMessages } from "gt-react";
+-import { SendHorizontalIcon } from "lucide-react";
+-import { type PointerEvent, type ReactNode, useEffect, useRef, useState } from "react";
++import { T } from "gt-react";
++import { lazy, type PointerEvent, type ReactNode, Suspense, useEffect } from "react";
+ import { createPortal } from "react-dom";
+ import { create } from "zustand";
+ 
++import { ComposerHandleContext } from "~/composerHandleContext";
+ import { trackSafePolygon } from "~/lib/safePolygon";
+-import { cn, newMessageId } from "~/lib/utils";
+ import { useQuietThreadShell } from "~/state/entities";
+-import { readEnvironmentScope } from "~/state/session";
+-import { threadEnvironment, useEnvironmentThread } from "~/state/threads";
+-import { useOrchestrationCommand } from "~/state/use-orchestration-command";
+-import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+-import { markdownProseDirection, textDirection } from "~/textDirection";
+-import { toastManager } from "../ui/toast";
+-import { useThreadSummaryTitle } from "./threadSummaryStore";
++import { BackgroundThreadContext } from "../chat/backgroundThread";
++
++const ChatView = lazy(() => import("../ChatView"));
+ 
+ export interface SidebarThreadHoverPreviewEntry {
+   readonly threadRef: ScopedThreadRef;
+   readonly anchorRight: number;
+   readonly anchorTop: number;
++  readonly onOpenThread: () => void;
+   readonly metadataCard?: ReactNode;
+   readonly keepTabOpen?: ((open: boolean) => void) | undefined;
+ }
+@@ -56,10 +46,11 @@
+     prev.keepTabOpen(false);
+   }
+   if (typeof window !== "undefined" && window.innerWidth - entry.anchorRight - 20 < 280) {
+-    useSidebarThreadHoverPreviewStore.setState({ active: null });
++    closeSidebarThreadHoverPreview();
+     return;
+   }
+   useSidebarThreadHoverPreviewStore.setState({ active: entry });
++  entry.keepTabOpen?.(true);
+ }
+ 
+ /** Closes at once, unless the pointer is on its way from a row to the preview or back. */
+@@ -108,176 +99,37 @@
+   return useSidebarThreadHoverPreviewStore((state) => state.active !== null);
+ }
+ 
++const loadingThread = (
++  <p className="p-4 text-sm text-muted-foreground" role="status">
++    <T>Loading thread…</T>
++  </p>
++);
++
+ function InteractiveThreadPreviewContent({ entry }: { entry: SidebarThreadHoverPreviewEntry }) {
+   const { threadRef } = entry;
+-  const gt = useGT();
+-  const m = useMessages();
+-  const threadState = useEnvironmentThread(threadRef.environmentId, threadRef.threadId);
+   const shell = useQuietThreadShell(threadRef);
+-  const summaryTitle = useThreadSummaryTitle(threadRef.environmentId, threadRef.threadId);
+-  const startThreadTurn = useOrchestrationCommand(threadEnvironment.startTurn, {
+-    reportFailure: false,
+-  });
++  if (shell === null) return loadingThread;
+ 
+-  const projection = Option.getOrUndefined(threadState.data);
+-  const title = summaryTitle ?? shell?.title ?? projection?.thread.title ?? gt`Thread`;
+-
+-  const messages = (projection?.messages ?? []).filter(
+-    (message) =>
+-      (message.role === "user" || message.role === "assistant") && message.text.trim().length > 0,
+-  );
+-
+-  let lastUserIndex = -1;
+-  for (let index = messages.length - 1; index >= 0; index -= 1) {
+-    if (messages[index]!.role === "user") {
+-      lastUserIndex = index;
+-      break;
+-    }
+-  }
+-  const pinIndex = lastUserIndex >= 0 ? lastUserIndex : messages.length - 1;
+-
+-  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+-  const pinnedMessageRef = useRef<HTMLDivElement | null>(null);
+-  const scrollKey = `${threadRef.environmentId}:${threadRef.threadId}:${pinIndex}:${messages.length}`;
+-
+-  useEffect(() => {
+-    const container = scrollContainerRef.current;
+-    const pinned = pinnedMessageRef.current;
+-    if (!container || !pinned) return;
+-    // Pin the last user prompt to the top of the viewport so prompt + answer are immediately visible.
+-    container.scrollTop = Math.max(0, pinned.offsetTop - 12);
+-  }, [scrollKey]);
+-
+-  const [draft, setDraft] = useState("");
+-  const [sending, setSending] = useState(false);
+-
+-  const canOperate = readEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope);
+-
+-  const handleSend = async () => {
+-    const trimmed = draft.trim();
+-    if (!trimmed || sending || !canOperate) return;
+-    setSending(true);
+-    const result = await startThreadTurn({
+-      environmentId: threadRef.environmentId,
+-      input: {
+-        threadId: threadRef.threadId,
+-        ...(shell?.modelSelection ? { modelSelection: shell.modelSelection } : {}),
+-        message: {
+-          messageId: newMessageId(),
+-          role: "user",
+-          text: trimmed,
+-          attachments: [],
+-        },
+-        runtimeMode: shell?.runtimeMode ?? DEFAULT_RUNTIME_MODE,
+-        interactionMode: shell?.interactionMode ?? DEFAULT_INTERACTION_MODE,
+-        dispatchMode: "start",
+-      },
+-    });
+-    setSending(false);
+-    if (result._tag === "Success") {
+-      setDraft("");
+-    } else if (!isAtomCommandInterrupted(result)) {
+-      const error = squashAtomCommandFailure(result);
+-      toastManager.add({
+-        type: "error",
+-        title: gt`Failed to send message`,
+-        description: thrownErrorMessage(error, m) ?? gt`An error occurred.`,
+-      });
+-    }
++  const openFull = () => {
++    closeSidebarThreadHoverPreview();
++    entry.onOpenThread();
+   };
+-
+-  const isLoading = !projection && threadState.status === "empty";
+-
+   return (
+-    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+-      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/70 px-3.5 py-2">
+-        <span
+-          className="min-w-0 truncate text-xs font-medium text-foreground"
+-          dir={textDirection(title)}
+-        >
+-          {title}
+-        </span>
+-        <span className="shrink-0 text-3xs text-muted-foreground">
+-          <T>Hover preview</T>
+-        </span>
+-      </div>
+-      <div
+-        ref={scrollContainerRef}
+-        className="relative flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain px-3.5 py-3 text-xs leading-relaxed"
+-      >
+-        {isLoading ? (
+-          <div className="py-8 text-center text-muted-foreground">
+-            <T>Loading thread…</T>
+-          </div>
+-        ) : messages.length === 0 ? (
+-          <div className="py-8 text-center text-muted-foreground">
+-            <T>No messages yet.</T>
+-          </div>
+-        ) : (
+-          messages.map((message, index) => {
+-            const isUser = message.role === "user";
+-            const isPinned = index === pinIndex;
+-            return (
+-              <div
+-                key={message.id}
+-                ref={isPinned ? pinnedMessageRef : undefined}
+-                className={cn(
+-                  "flex flex-col gap-1 rounded-md px-2.5 py-2",
+-                  isUser ? "border border-border/50 bg-muted/45" : "bg-transparent",
+-                  isPinned && isUser && "ring-1 ring-primary/30",
+-                )}
+-              >
+-                <span
+-                  className={cn(
+-                    "text-3xs font-medium",
+-                    isUser ? "text-info-foreground" : "text-muted-foreground/70",
+-                  )}
+-                >
+-                  {isUser ? <T>You</T> : <T>Agent</T>}
+-                </span>
+-                <div
+-                  className="wrap-break-word whitespace-pre-wrap text-foreground/90"
+-                  dir={markdownProseDirection(message.text)}
+-                >
+-                  {message.text}
+-                </div>
+-              </div>
+-            );
+-          })
+-        )}
+-      </div>
+-      {canOperate ? (
+-        <div className="flex shrink-0 items-end gap-2 border-t border-border/70 bg-muted/20 px-3 py-2">
+-          <textarea
+-            rows={2}
+-            value={draft}
+-            disabled={sending}
+-            placeholder={gt`Reply without opening thread… (Enter to send)`}
+-            onChange={(event) => setDraft(event.target.value)}
+-            onKeyDown={(event) => {
+-              if (event.key === "Escape") {
+-                event.preventDefault();
+-                closeSidebarThreadHoverPreview();
+-                return;
+-              }
+-              if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+-                event.preventDefault();
+-                void handleSend();
+-              }
+-            }}
+-            className="min-h-9 max-h-28 min-w-0 flex-1 resize-none rounded-md border border-border/70 bg-background px-2.5 py-1.5 text-xs text-foreground placeholder:text-muted-foreground/70 outline-none focus:border-ring"
+-          />
+-          <button
+-            type="button"
+-            aria-label={gt`Send message`}
+-            disabled={sending || draft.trim().length === 0}
+-            onClick={() => void handleSend()}
+-            className="inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-md bg-primary text-primary-foreground transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
+-          >
+-            <SendHorizontalIcon className="size-3.5" />
+-          </button>
+-        </div>
+-      ) : null}
++    <div data-side-chat-pane className="flex min-h-0 min-w-0 flex-1 flex-col">
++      <Suspense fallback={loadingThread}>
++        <BackgroundThreadContext value>
++          <ComposerHandleContext value={null}>
++            <ChatView
++              environmentId={threadRef.environmentId}
++              threadId={threadRef.threadId}
++              routeKind="server"
++              embedded={{ hostRef: threadRef, openToolDiff: openFull, runShellCommand: openFull }}
++              hoverPreview
++              onCloseTab={closeSidebarThreadHoverPreview}
++            />
++          </ComposerHandleContext>
++        </BackgroundThreadContext>
++      </Suspense>
+     </div>
+   );
+ }
+@@ -294,8 +146,7 @@
+   const availableWidth = viewportWidth - left - margin;
+   // Never overlap the sidebar if there is no room to its right.
+   if (availableWidth < 280) return null;
+-  const showMetadata = Boolean(active.metadataCard);
+-  const width = Math.min(availableWidth, showMetadata ? 960 : 720);
++  const width = Math.min(availableWidth, 960);
+   const height = Math.min(Math.round(viewportHeight * 0.84), 820);
+   const top = Math.min(
+     Math.max(margin, active.anchorTop - 40),
+@@ -309,20 +160,28 @@
+       onPointerEnter={() => {
+         stopPathGuard();
+         useSidebarThreadHoverPreviewStore.setState({ pointerInside: true });
+-        active.keepTabOpen?.(true);
+       }}
+       onPointerLeave={(event) => {
+         useSidebarThreadHoverPreviewStore.setState({ pointerInside: false });
+         leaveSidebarThreadHoverPreview(event, "preview");
+       }}
+-      className="z-50 flex overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-2xl"
++      onKeyDown={(event) => {
++        if (event.key !== "Escape" || event.defaultPrevented || event.nativeEvent.isComposing) return;
++        event.preventDefault();
++        event.stopPropagation();
++        closeSidebarThreadHoverPreview();
++      }}
++      className="z-50 flex flex-col overflow-hidden rounded-xl border border-border bg-background text-foreground shadow-2xl"
+     >
+-      {showMetadata ? (
+-        <div className="w-56 shrink-0 overflow-y-auto overscroll-contain border-r border-border/70 px-3 py-2 lg:w-64">
++      {active.metadataCard ? (
++        <div
++          data-testid="sidebar-thread-preview-details"
++          className="@container max-h-[30%] shrink-0 overflow-y-auto overscroll-contain border-b border-border/70 px-3 sm:px-5 [&>[data-thread-hover-card]]:max-w-none [&_[data-thread-hover-metadata]]:@sm:grid-cols-2 [&_[data-thread-hover-metadata]]:@xl:grid-cols-3 [&_[data-thread-preview-description]]:col-span-full"
++        >
+           {active.metadataCard}
+         </div>
+       ) : null}
+-      <InteractiveThreadPreviewContent entry={active} />
++      <InteractiveThreadPreviewContent key={scopedThreadKey(active.threadRef)} entry={active} />
+     </div>,
+     document.body,
+   );
+diff --git a/apps/web/src/components/sidebar/SidebarThreadRow.tsx b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
+--- a/apps/web/src/components/sidebar/SidebarThreadRow.tsx
++++ b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
+@@ -603,6 +603,7 @@
+       >
+         {lines.description ? (
+           <div
++            data-thread-preview-description
+             data-testid="sidebar-hover-description"
+             className="text-xs wrap-break-word text-muted-foreground"
+             dir={textDirection(lines.description) ?? "auto"}
+@@ -2498,6 +2499,7 @@
+       threadRef: scopeThreadRef(thread.environmentId, thread.id),
+       anchorRight: rect.right,
+       anchorTop: rect.top,
++      onOpenThread: () => onThreadActivate(threadRef),
+       metadataCard: detailsTooltip,
+     });
+   };
+diff --git a/apps/web/src/components/sidebar/SidebarThreadTabs.tsx b/apps/web/src/components/sidebar/SidebarThreadTabs.tsx
+--- a/apps/web/src/components/sidebar/SidebarThreadTabs.tsx
++++ b/apps/web/src/components/sidebar/SidebarThreadTabs.tsx
+@@ -387,7 +387,7 @@
+       onClick={onOpen}
+       onPointerEnter={(event) => {
+         const popup = event.currentTarget.closest<HTMLElement>(
+-          "[data-testid='sidebar-tab-preview'], [data-testid='sidebar-group-preview']",
++          "[data-testid='sidebar-tab-preview'], [data-testid='sidebar-group-preview'], [data-testid='provider-threads-preview']",
+         );
+         const anchorRect = (popup ?? event.currentTarget).getBoundingClientRect();
+         const rowRect = event.currentTarget.getBoundingClientRect();
+@@ -396,13 +396,16 @@
+           threadRef,
+           anchorRight: anchorRect.right,
+           anchorTop: rowRect.top,
++          onOpenThread: onOpen,
+           keepTabOpen: onHoverPreviewOpenChange,
+           metadataCard: (
+             <ThreadHoverCard title={displayTitle} threadRef={threadRef}>
+               {projectName ? <span>{projectName}</span> : null}
+               {environmentLabel ? <span>{environmentLabel}</span> : null}
+               {lines.description ? (
+-                <span className="text-muted-foreground">{lines.description}</span>
++                <span data-thread-preview-description className="text-muted-foreground">
++                  {lines.description}
++                </span>
+               ) : null}
+             </ThreadHoverCard>
+           ),
