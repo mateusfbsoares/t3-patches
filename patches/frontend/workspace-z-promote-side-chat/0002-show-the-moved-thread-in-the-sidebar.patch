@@ -1,8 +1,8 @@
 diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
-index dd17f30137d..ae3aacb4267 100644
+index 612799afe7..1b7bb01673 100644
 --- a/apps/web/src/components/Sidebar.tsx
 +++ b/apps/web/src/components/Sidebar.tsx
-@@ -269,6 +269,7 @@ import {
+@@ -270,6 +270,7 @@ import {
  } from "./sidebar/routeReveal";
  import {
    clearSidebarThreadHighlight,
@@ -10,7 +10,7 @@ index dd17f30137d..ae3aacb4267 100644
    consumeSidebarOpenedByLocate,
    locateSidebarThread,
    LOCATE_SIDEBAR_THREAD_EVENT,
-@@ -2274,6 +2275,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -2277,6 +2278,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
      window.addEventListener(LOCATE_SIDEBAR_THREAD_EVENT, requestLocate);
      return () => window.removeEventListener(LOCATE_SIDEBAR_THREAD_EVENT, requestLocate);
    }, [requestLocate]);
@@ -20,40 +20,8 @@ index dd17f30137d..ae3aacb4267 100644
  
    // Wait for scope, tab and expansion changes to commit before measuring the row.
    useLayoutEffect(() => {
-@@ -2522,7 +2526,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
-   // The ref write stops the compiler memoizing this, and every row receives it.
-   const startThreadRename = useStableCallback((threadRef: ScopedThreadRef, title: string) => {
-     if (!readEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope)) return;
--    const initialTitle = readThreadSummaryTitle(threadRef.environmentId, threadRef.threadId) ?? title;
-+    const initialTitle =
-+      readThreadSummaryTitle(threadRef.environmentId, threadRef.threadId) ?? title;
-     setRenamingThreadRef(threadRef);
-     setRenamingTitle(initialTitle);
-     renamingOriginalTitleRef.current = initialTitle;
-@@ -3260,7 +3265,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
-       targetGroup: outlines.get(activeKey)?.group.id ?? draggedSubgroup?.groupId ?? null,
-       targetSubgroup:
-         draggedSubgroup?.name ??
--        (threadByKey.get(activeKey) ? subgroupOf(threadByKey.get(activeKey)!, subgroupByThread) : null),
-+        (threadByKey.get(activeKey)
-+          ? subgroupOf(threadByKey.get(activeKey)!, subgroupByThread)
-+          : null),
-       contextDrag: false,
-       // Two labels, the hints, and a slim row turning into a card, less the space above the shelves
-       // and the room the list gains for the labels.
-@@ -5322,9 +5329,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
-                         if (!sub) continue;
-                         const closed = item.collapsed === true;
-                         const nextItem = sidebarListItems[itemIndex + 1];
--                        const hasVisibleFollowing =
--                          !closed &&
--                          sub.members.some(isVisibleThread);
-+                        const hasVisibleFollowing = !closed && sub.members.some(isVisibleThread);
-                         const nextInSameGroup =
-                           nextItem !== undefined &&
-                           (nextItem.kind === "subgroup" ||
 diff --git a/apps/web/src/components/chat/SideThreadPane.tsx b/apps/web/src/components/chat/SideThreadPane.tsx
-index d741da2ec69..6a6faa7cda3 100644
+index d741da2ec6..6a6faa7cda 100644
 --- a/apps/web/src/components/chat/SideThreadPane.tsx
 +++ b/apps/web/src/components/chat/SideThreadPane.tsx
 @@ -44,6 +44,7 @@ import {
@@ -80,7 +48,7 @@ index d741da2ec69..6a6faa7cda3 100644
  
    const deleteSideChat = async () => {
 diff --git a/apps/web/src/components/sidebar/locateThread.ts b/apps/web/src/components/sidebar/locateThread.ts
-index 01228d805d3..9062fe42581 100644
+index 01228d805d..9062fe4258 100644
 --- a/apps/web/src/components/sidebar/locateThread.ts
 +++ b/apps/web/src/components/sidebar/locateThread.ts
 @@ -3,6 +3,19 @@ export const RESTORE_SIDEBAR_VISIBILITY_EVENT = "t3code:restore-sidebar-visibili
