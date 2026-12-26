@@ -1,0 +1,1479 @@
+--- a/apps/web/src/components/ChatView.browser.test.tsx
++++ b/apps/web/src/components/ChatView.browser.test.tsx
+@@ -765,6 +765,7 @@
+   await userEvent.keyboard("{ControlOrMeta>}s{/ControlOrMeta}");
+   await expect.element(chip).not.toBeInTheDocument();
+   await userEvent.keyboard("{ControlOrMeta>}s{/ControlOrMeta}");
++  await userEvent.keyboard("{Enter}");
+ 
+   await vi.waitFor(() => expect(editor.element().textContent).toContain("Check"));
+   expect(editor.element().textContent).not.toContain("[package.json](package.json)");
+--- a/apps/web/src/components/chat/ChatComposer.tsx
++++ b/apps/web/src/components/chat/ChatComposer.tsx
+@@ -176,6 +176,8 @@
+   useComposerThreadDraft,
+ } from "../../composerDraftStore";
+ import { buildDraftThreadRouteParams, buildThreadRouteParams } from "../../threadRoutes";
++import { useThreadSummaryTitle } from "../sidebar/threadSummaryStore";
++import { useThreadTitle } from "../../state/threadTitles";
+ import { ComposerStashBadge } from "./ComposerStashBadge";
+ import { ComposerStashMenu } from "./ComposerStashMenu";
+ import { useComposerTriggerState } from "./useComposerTriggerState";
+@@ -3506,13 +3508,26 @@
+     })(key, event, isTaskItem);
+   };
+ 
++  const summaryThreadTitle = useThreadSummaryTitle(environmentId, activeThreadId ?? null);
++  const liveThreadTitle = useThreadTitle(
++    activeThreadId ? routeThreadRef : null,
++    environmentId,
++  );
++  const currentThreadDisplayTitle =
++    summaryThreadTitle ?? liveThreadTitle ?? activeThread?.title ?? null;
++
+   const {
+-    stashQueue,
++    visibleStashQueue,
++    threadStashQueue,
++    globalStashQueue,
++    openStashScope,
++    setStashMenuScope,
+     isStashMenuOpen,
+     closeStashMenu,
+     stashPulseKey,
+     restoreStashEntryStable,
+     deleteStashEntryStable,
++    updateStashEntryCommentStable,
+     toggleStashMenuStable,
+   } = useComposerStash({
+     environmentId,
+@@ -3535,6 +3550,7 @@
+     composerReviewComments,
+     composerThreadContexts,
+     attachmentTargetKey,
++    sourceThreadTitle: currentThreadDisplayTitle,
+     hasPendingKeys: keys.length > 0,
+     isComposerDraftTargetOpen: (key) =>
+       composerMountedRef.current && composerDraftTargetKeyRef.current === key,
+@@ -5270,10 +5286,10 @@
+           onOpenCitation={(cited) => composerEditorRef.current?.openCitationComment(cited) ?? false}
+         />
+         <ComposerStashBadge
+-          count={stashQueue.length}
++          count={threadStashQueue.length + globalStashQueue.length}
+           menuOpen={isStashMenuOpen}
+           pulseKey={stashPulseKey}
+-          onToggleMenu={toggleStashMenuStable}
++          onToggleMenu={() => toggleStashMenuStable()}
+         />
+       </ComposerBanner.Dock>
+       {showComposerAttachAction && !speechInput.freezesEditor ? (
+@@ -5406,16 +5422,35 @@
+                   <ComposerStashMenu
+                     environmentId={environmentId}
+                     composerFormRef={composerFormRef}
+-                    entries={stashQueue}
+-                    stashShortcutLabel={shortcutLabelForCommand(keybindings, "composer.stash", {
+-                      context: {
+-                        terminalFocus: false,
+-                        terminalOpen,
+-                        modelPickerOpen: false,
++                    entries={visibleStashQueue}
++                    scope={openStashScope ?? "thread"}
++                    threadCount={threadStashQueue.length}
++                    globalCount={globalStashQueue.length}
++                    onChangeScope={setStashMenuScope}
++                    stashShortcutLabel={shortcutLabelForCommand(
++                      keybindings,
++                      openStashScope === "global" ? "composer.stashGlobal" : "composer.stash",
++                      {
++                        context: {
++                          terminalFocus: false,
++                          terminalOpen,
++                          modelPickerOpen: false,
++                        },
+                       },
+-                    })}
++                    )}
+                     onRestore={restoreStashEntryStable}
+                     onDelete={deleteStashEntryStable}
++                    onUpdateComment={updateStashEntryCommentStable}
++                    onOpenThread={(targetThreadId, targetEnvironmentId) => {
++                      closeStashMenu();
++                      void navigate({
++                        to: "/$environmentId/$threadId",
++                        params: buildThreadRouteParams({
++                          environmentId: targetEnvironmentId,
++                          threadId: targetThreadId,
++                        }),
++                      });
++                    }}
+                     onClose={closeStashMenu}
+                   />
+                 </ComposerCommandMenuLayer>
+--- a/apps/web/src/components/chat/ComposerStashMenu.browser.test.tsx
++++ b/apps/web/src/components/chat/ComposerStashMenu.browser.test.tsx
+@@ -1,12 +1,13 @@
+ import { RegistryProvider } from "@effect/atom-react";
+ import { formatComposerModelMention } from "@t3tools/client-runtime/composer-model-mentions";
+-import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
++import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+ import { useRef, useState } from "react";
+ import { expect, it } from "vite-plus/test";
+ import { page, userEvent } from "vite-plus/test/browser";
+ 
+ import { act, render } from "../../../test/render";
+ import { Dialog, DialogPopup } from "../ui/dialog";
++import type { PromptStashEntry } from "../../promptStashStore";
+ import { ComposerStashMenu, stashEntrySnippet } from "./ComposerStashMenu";
+ import { modelMentionKey, modelMentionKeysAtom } from "./ModelMentionChip";
+ 
+@@ -189,3 +190,68 @@
+     .element(stash().getByRole("button", { name: /Compare/ }))
+     .toHaveTextContent("Compare gpt-6.1 with (anthropic/opus). on data model:a/b");
+ });
++
++it("navigates with Ctrl+Shift+J/K, edits comments with Ctrl+Shift+M, and opens source thread", async () => {
++  const environmentId = EnvironmentId.make("stash-nav-env");
++  const threadId = ThreadId.make("stash-nav-thread");
++  const restored: string[] = [];
++  const opened: Array<{ threadId: string; environmentId: string }> = [];
++  const comments: Array<{ id: string; comment: string }> = [];
++  const first: PromptStashEntry = {
++    id: "first",
++    createdAt: "2026-10-01T00:00:00.000Z",
++    prompt: "first prompt",
++    sourceEnvironmentId: environmentId,
++    sourceThreadId: threadId,
++    sourceThreadTitle: "Old Thread Title",
++    attachments: [],
++    droppedImageNames: [],
++  };
++  const second: PromptStashEntry = {
++    id: "second",
++    createdAt: "2026-10-01T00:00:01.000Z",
++    prompt: "second prompt",
++    sourceEnvironmentId: environmentId,
++    sourceThreadId: threadId,
++    sourceThreadTitle: "Second Thread",
++    comment: "existing note",
++    attachments: [],
++    droppedImageNames: [],
++  };
++
++  await using _screen = await render(
++    <ComposerStashMenu
++      environmentId={environmentId}
++      composerFormRef={{ current: null }}
++      entries={[first, second]}
++      scope="thread"
++      stashShortcutLabel="Ctrl+S"
++      onRestore={(entry) => restored.push(entry.id)}
++      onDelete={() => {}}
++      onUpdateComment={(id, comment) => comments.push({ id, comment })}
++      onOpenThread={(tid, eid) => opened.push({ threadId: tid, environmentId: eid })}
++      onClose={() => {}}
++    />,
++  );
++
++  // Clicking source thread name opens that thread.
++  await page.getByRole("button", { name: "Old Thread Title" }).click();
++  expect(opened).toEqual([{ threadId, environmentId }]);
++
++  // Ctrl+Shift+J moves down to the second entry, which shows its comment in the top modal.
++  await userEvent.keyboard("{Control>}{Shift>}J{/Shift}{/Control}");
++  await expect.element(page.getByText("existing note")).toBeVisible();
++
++  // Ctrl+Shift+M opens the comment editor prefilled with the existing comment; Enter saves.
++  await userEvent.keyboard("{Control>}{Shift>}M{/Shift}{/Control}");
++  const input = page.getByPlaceholder("Add a comment for this stash…");
++  await expect.element(input).toBeVisible();
++  await expect.element(input).toHaveValue("existing note");
++  await userEvent.keyboard(" updated{Enter}");
++  expect(comments).toEqual([{ id: "second", comment: "existing note updated" }]);
++
++  // Ctrl+Shift+K moves back up to first, Enter restores it.
++  await userEvent.keyboard("{Control>}{Shift>}K{/Shift}{/Control}");
++  await userEvent.keyboard("{Enter}");
++  expect(restored).toEqual(["first"]);
++});
+--- a/apps/web/src/components/chat/ComposerStashMenu.tsx
++++ b/apps/web/src/components/chat/ComposerStashMenu.tsx
+@@ -1,20 +1,23 @@
+ import { useAtomValue } from "@effect/atom-react";
+ import { composerModelMentionsToPlainText } from "@t3tools/client-runtime/composer-model-mentions";
+-import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
++import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+ import { graphemePrefix } from "@t3tools/shared/graphemes";
+ import { mSource, msg, T, useGT, useMessages, Var, plural, part } from "gt-react";
+-import { BookmarkIcon, FileIcon, FileTextIcon } from "lucide-react";
++import { BookmarkIcon, FileIcon, FileTextIcon, MessageSquareTextIcon } from "lucide-react";
+ import { memo, useEffect, useEffectEvent, useRef, useState, type RefObject } from "react";
+ import { assistantCitationsToPlainText } from "@t3tools/shared/assistantCitations";
+ import { replaceComposerContextReferences } from "@t3tools/shared/composerContextReferences";
+ import { composerFileLinksToPlainText } from "@t3tools/shared/composerInlineTokens";
+ 
+ import { RelativeTime } from "../RelativeTime";
++import { Button } from "../ui/button";
++import { useThreadSummaryTitle } from "../sidebar/threadSummaryStore";
+ import type { MessageResolver } from "~/i18n/messages";
+ import { isElementOfAnyWindow, useOwnerWindow } from "~/lib/ownerWindow";
++import { useThreadTitle } from "~/state/threadTitles";
+ import { cn } from "~/lib/utils";
+ import { markdownProseDirection, type TextDirection } from "~/textDirection";
+-import { type PromptStashEntry } from "../../promptStashStore";
++import { type PromptStashEntry, type PromptStashScope } from "../../promptStashStore";
+ import { ComposerBanner } from "./ComposerBanner";
+ import { modelMentionKey, modelMentionKeysAtom } from "./ModelMentionChip";
+ 
+@@ -137,27 +140,320 @@
+       );
+ }
+ 
++function stashMotionDirection(event: KeyboardEvent): 1 | -1 | null {
++  if (
++    (event.key === "ArrowDown" || event.key === "ArrowUp") &&
++    !event.shiftKey &&
++    !event.altKey &&
++    !event.metaKey &&
++    !event.ctrlKey
++  ) {
++    return event.key === "ArrowDown" ? 1 : -1;
++  }
++  if ((event.ctrlKey || event.metaKey) && event.shiftKey && !event.altKey) {
++    if (event.code === "KeyJ") return 1;
++    if (event.code === "KeyK") return -1;
++  }
++  return null;
++}
++
++function isStashCommentShortcut(event: KeyboardEvent): boolean {
++  return (
++    (event.ctrlKey || event.metaKey) &&
++    event.shiftKey &&
++    !event.altKey &&
++    event.code === "KeyM"
++  );
++}
++
++function StashEntryInspector(props: {
++  readonly entry: PromptStashEntry;
++  readonly environmentId: EnvironmentId | null;
++  readonly editing: boolean;
++  readonly draftComment: string;
++  readonly commentInputRef: RefObject<HTMLTextAreaElement | null>;
++  readonly onDraftCommentChange: (value: string) => void;
++  readonly onStartEditComment?: (() => void) | undefined;
++  readonly onSaveComment: () => void;
++  readonly onCancelEditComment: () => void;
++  readonly onOpenThread?: ((threadId: ThreadId, environmentId: EnvironmentId) => void) | undefined;
++}) {
++  const {
++    entry,
++    environmentId,
++    editing,
++    draftComment,
++    commentInputRef,
++    onDraftCommentChange,
++    onStartEditComment,
++    onSaveComment,
++    onCancelEditComment,
++    onOpenThread,
++  } = props;
++  const sourceEnvId = entry.sourceEnvironmentId ?? null;
++  const sourceThreadId = entry.sourceThreadId ?? null;
++  const sourceRef =
++    sourceEnvId && sourceThreadId
++      ? { environmentId: sourceEnvId, threadId: sourceThreadId }
++      : null;
++  const liveSummaryTitle = useThreadSummaryTitle(
++    sourceEnvId ?? ("" as EnvironmentId),
++    sourceEnvId ? sourceThreadId : null,
++  );
++  const liveThreadTitle = useThreadTitle(
++    sourceRef,
++    environmentId ?? sourceEnvId ?? ("" as EnvironmentId),
++  );
++  const createdName = entry.sourceThreadTitle?.trim() || null;
++  const currentName = (liveSummaryTitle ?? liveThreadTitle)?.trim() || null;
++  const namesDiffer = Boolean(createdName && currentName && createdName !== currentName);
++  const singleName = currentName ?? createdName;
++  const canOpenSource = Boolean(sourceEnvId && sourceThreadId && onOpenThread);
++  const openSource = () => {
++    if (sourceEnvId && sourceThreadId && onOpenThread) {
++      onOpenThread(sourceThreadId, sourceEnvId);
++    }
++  };
++
++  return (
++    <div
++      data-stash-inspector="true"
++      className="mb-1.5 shrink-0 rounded-xl border border-border bg-popover px-3 py-2 text-xs text-popover-foreground shadow-lg"
++    >
++      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-muted-foreground">
++        <span className="shrink-0 font-medium text-foreground/75">Thread:</span>
++        {namesDiffer && createdName && currentName ? (
++          <>
++            {canOpenSource ? (
++              <button
++                type="button"
++                data-stash-source-created="true"
++                className="max-w-full cursor-pointer truncate underline decoration-border underline-offset-2 hover:text-foreground"
++                onPointerDown={(event) => event.preventDefault()}
++                onClick={openSource}
++              >
++                {createdName}
++              </button>
++            ) : (
++              <span data-stash-source-created="true" className="truncate text-foreground/85">
++                {createdName}
++              </span>
++            )}
++            <span aria-hidden="true" className="shrink-0 text-muted-foreground/70">
++              →
++            </span>
++            <span className="shrink-0 text-muted-foreground/80">now</span>
++            {canOpenSource ? (
++              <button
++                type="button"
++                data-stash-source-current="true"
++                className="max-w-full cursor-pointer truncate font-medium text-foreground underline decoration-border underline-offset-2 hover:text-primary"
++                onPointerDown={(event) => event.preventDefault()}
++                onClick={openSource}
++              >
++                {currentName}
++              </button>
++            ) : (
++              <span data-stash-source-current="true" className="truncate font-medium text-foreground">
++                {currentName}
++              </span>
++            )}
++          </>
++        ) : singleName ? (
++          canOpenSource ? (
++            <button
++              type="button"
++              data-stash-source-thread="true"
++              className="max-w-full cursor-pointer truncate font-medium text-foreground underline decoration-border underline-offset-2 hover:text-primary"
++              onPointerDown={(event) => event.preventDefault()}
++              onClick={openSource}
++            >
++              {singleName}
++            </button>
++          ) : (
++            <span data-stash-source-thread="true" className="truncate text-foreground/85">
++              {singleName}
++            </span>
++          )
++        ) : canOpenSource ? (
++          <button
++            type="button"
++            data-stash-source-thread="true"
++            className="cursor-pointer font-medium text-foreground underline decoration-border underline-offset-2 hover:text-primary"
++            onPointerDown={(event) => event.preventDefault()}
++            onClick={openSource}
++          >
++            Open thread
++          </button>
++        ) : (
++          <span className="italic text-muted-foreground/75">Unknown thread</span>
++        )}
++      </div>
++
++      {editing ? (
++        <div className="mt-2 border-t border-border/60 pt-2">
++          <textarea
++            ref={commentInputRef}
++            data-stash-comment-input="true"
++            value={draftComment}
++            onChange={(event) => onDraftCommentChange(event.target.value)}
++            onKeyDown={(event) => {
++              if (event.key === "Escape") {
++                event.preventDefault();
++                event.stopPropagation();
++                onCancelEditComment();
++              } else if (
++                event.key === "Enter" &&
++                !event.shiftKey &&
++                !event.altKey &&
++                !event.ctrlKey &&
++                !event.metaKey &&
++                !event.nativeEvent.isComposing
++              ) {
++                event.preventDefault();
++                event.stopPropagation();
++                onSaveComment();
++              }
++            }}
++            rows={2}
++            placeholder="Add a comment for this stash…"
++            className="field-sizing-content block max-h-32 min-h-12 w-full resize-none rounded-md bg-transparent px-1 py-1 text-xs text-foreground outline-none placeholder:text-muted-foreground"
++          />
++          <div className="mt-1.5 flex items-center justify-end gap-1.5">
++            <Button
++              type="button"
++              variant="ghost-muted"
++              size="xs"
++              tabIndex={-1}
++              onPointerDown={(event) => event.preventDefault()}
++              onClick={onCancelEditComment}
++            >
++              Cancel
++            </Button>
++            <Button
++              type="button"
++              size="xs"
++              data-stash-comment-save="true"
++              onPointerDown={(event) => event.preventDefault()}
++              onClick={onSaveComment}
++            >
++              Save ↵
++            </Button>
++          </div>
++        </div>
++      ) : entry.comment ? (
++        <div className="mt-1.5 flex items-start gap-1.5 border-t border-border/60 pt-1.5">
++          <MessageSquareTextIcon
++            aria-hidden="true"
++            className="mt-0.5 size-3.5 shrink-0 text-muted-foreground"
++          />
++          <p
++            data-stash-entry-comment="true"
++            className="min-w-0 flex-1 whitespace-pre-wrap break-words text-foreground"
++          >
++            {entry.comment}
++          </p>
++          {onStartEditComment ? (
++            <button
++              type="button"
++              className="shrink-0 cursor-pointer text-2xs text-muted-foreground hover:text-foreground"
++              onPointerDown={(event) => event.preventDefault()}
++              onClick={onStartEditComment}
++            >
++              Ctrl+Shift+M
++            </button>
++          ) : null}
++        </div>
++      ) : onStartEditComment ? (
++        <div className="mt-1.5 border-t border-border/60 pt-1.5">
++          <button
++            type="button"
++            className="cursor-pointer text-2xs text-muted-foreground/80 hover:text-foreground"
++            onPointerDown={(event) => event.preventDefault()}
++            onClick={onStartEditComment}
++          >
++            Press Ctrl+Shift+M to add a comment
++          </button>
++        </div>
++      ) : null}
++    </div>
++  );
++}
++
+ /** Window capture gives the open menu priority over composer key handlers. */
+ export const ComposerStashMenu = memo(function ComposerStashMenu(props: {
+   environmentId?: EnvironmentId | null;
+   entries: ReadonlyArray<PromptStashEntry>;
++  scope?: PromptStashScope;
++  threadCount?: number;
++  globalCount?: number;
++  onChangeScope?: (scope: PromptStashScope) => void;
+   stashShortcutLabel: string | null;
+   composerFormRef: RefObject<HTMLFormElement | null>;
+   onRestore: (entry: PromptStashEntry) => void;
+   onDelete: (entry: PromptStashEntry) => void;
++  onUpdateComment?: (entryId: string, comment: string) => void;
++  onOpenThread?: (threadId: ThreadId, environmentId: EnvironmentId) => void;
+   onClose: () => void;
+ }) {
+-  const { entries, stashShortcutLabel, composerFormRef, onRestore, onDelete, onClose } = props;
++  const {
++    entries,
++    scope = "global",
++    threadCount,
++    globalCount,
++    onChangeScope,
++    stashShortcutLabel,
++    composerFormRef,
++    onRestore,
++    onDelete,
++    onUpdateComment,
++    onOpenThread,
++    onClose,
++  } = props;
+   const modelKeys = useAtomValue(modelMentionKeysAtom(props.environmentId ?? ""));
+   const view = useOwnerWindow();
+   const gt = useGT();
+   const m = useMessages();
+   const [highlightedId, setHighlightedId] = useState<string | null>(entries[0]?.id ?? null);
++  const [editingCommentId, setEditingCommentId] = useState<string | null>(null);
++  const [draftComment, setDraftComment] = useState("");
+ 
+   const highlightedEntry = entries.find((entry) => entry.id === highlightedId) ?? entries[0];
++  const isEditingHighlightedComment =
++    editingCommentId !== null && highlightedEntry?.id === editingCommentId;
+   const drawerRef = useRef<HTMLDivElement>(null);
++  const commentInputRef = useRef<HTMLTextAreaElement | null>(null);
+   const focusBeforeOpenRef = useRef<HTMLElement | null>(null);
+ 
++  useEffect(() => {
++    if (isEditingHighlightedComment) {
++      const input = commentInputRef.current;
++      if (input) {
++        input.focus({ preventScroll: true });
++        const end = input.value.length;
++        input.setSelectionRange(end, end);
++      }
++    }
++  }, [isEditingHighlightedComment]);
++
++  const startEditingComment = (entry: PromptStashEntry) => {
++    if (!onUpdateComment) return;
++    setEditingCommentId(entry.id);
++    setDraftComment(entry.comment ?? "");
++  };
++
++  const saveComment = () => {
++    if (!highlightedEntry || !onUpdateComment) return;
++    onUpdateComment(highlightedEntry.id, draftComment);
++    setEditingCommentId(null);
++    drawerRef.current?.focus({ preventScroll: true });
++  };
++
++  const cancelEditComment = () => {
++    setEditingCommentId(null);
++    drawerRef.current?.focus({ preventScroll: true });
++  };
++
+   // Both listeners read entries, highlight and callbacks at event time, so they subscribe
+   // once for the menu's lifetime instead of on every highlight change.
+   const closeOnOutsidePointer = useEffectEvent((event: PointerEvent) => {
+@@ -178,6 +474,21 @@
+     if (!drawer) return;
+     const target = event.target;
+     if (!isElementOfAnyWindow(target)) return;
++    if (isEditingHighlightedComment) {
++      if (event.key === "Escape") {
++        event.preventDefault();
++        event.stopPropagation();
++        cancelEditComment();
++        return;
++      }
++      if (isStashCommentShortcut(event)) {
++        event.preventDefault();
++        event.stopPropagation();
++        commentInputRef.current?.focus({ preventScroll: true });
++        return;
++      }
++      return;
++    }
+     // Escape from any composer control (such as Stop voice input) closes the drawer, because
+     // dictation leaves Escape to it; other keys stay with the composer's buttons.
+     if (event.key === "Escape") {
+@@ -197,15 +508,22 @@
+     ) {
+       return;
+     }
+-    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
++    if (isStashCommentShortcut(event)) {
++      if (!highlightedEntry || !onUpdateComment) return;
++      event.preventDefault();
++      event.stopPropagation();
++      if (event.repeat) return;
++      startEditingComment(highlightedEntry);
++      return;
++    }
++    const motionOffset = stashMotionDirection(event);
++    if (motionOffset !== null) {
+       if (entries.length === 0) return;
+-      if (event.shiftKey || event.altKey || event.metaKey || event.ctrlKey) return;
+       event.preventDefault();
+       event.stopPropagation();
+       const currentIndex = entries.findIndex((entry) => entry.id === highlightedEntry?.id);
+-      const offset = event.key === "ArrowDown" ? 1 : -1;
+-      const normalizedIndex = currentIndex >= 0 ? currentIndex : offset === 1 ? -1 : 0;
+-      const nextIndex = (normalizedIndex + offset + entries.length) % entries.length;
++      const normalizedIndex = currentIndex >= 0 ? currentIndex : motionOffset === 1 ? -1 : 0;
++      const nextIndex = (normalizedIndex + motionOffset + entries.length) % entries.length;
+       setHighlightedId(entries[nextIndex]?.id ?? null);
+       const nextButton =
+         drawer.querySelectorAll<HTMLButtonElement>("[data-stash-restore]")[nextIndex];
+@@ -288,143 +606,206 @@
+   }, [view]);
+ 
+   return (
+-    <ComposerBanner.Root
++    <div
+       ref={drawerRef}
+       tabIndex={-1}
+-      className="flex min-h-0 flex-col focus:outline-none after:shrink-0"
++      className="flex min-h-0 flex-col focus:outline-none"
+       data-composer-stash-drawer="true"
++      data-stash-scope={scope}
+     >
+-      <ComposerBanner.Row
+-        render={<button type="button" />}
+-        aria-label={gt`Close stash`}
+-        aria-expanded="true"
+-        onPointerDown={(event) => event.preventDefault()}
+-        onClick={onClose}
+-      >
+-        <ComposerBanner.Icon>
+-          <BookmarkIcon />
+-        </ComposerBanner.Icon>
+-        <ComposerBanner.Content className="text-muted-foreground">
+-          {gt({ context: "noun, saved prompts set aside for later" })`Stash`}
+-        </ComposerBanner.Content>
+-        <ComposerBanner.Actions>
+-          <ComposerBanner.Count>{entries.length}</ComposerBanner.Count>
+-          <ComposerBanner.ToggleIcon expanded />
+-        </ComposerBanner.Actions>
+-      </ComposerBanner.Row>
+-      <ComposerBanner.Scroll className="flex flex-col">
+-        <ComposerBanner.Children render={<ul role="list" />} aria-label={gt`Stashed prompts`}>
+-          {entries.length === 0 ? (
+-            <ComposerBanner.Row render={<li />}>
+-              <ComposerBanner.Icon />
+-              <ComposerBanner.Content className="text-muted-foreground">
+-                <T>Nothing stashed yet.</T>
+-                {stashShortcutLabel ? (
+-                  <>
+-                    {" "}
+-                    <T>
+-                      Press <Var>{stashShortcutLabel}</Var> with a prompt in the composer to stash
+-                      it.
+-                    </T>
+-                  </>
+-                ) : null}
+-              </ComposerBanner.Content>
+-            </ComposerBanner.Row>
+-          ) : (
+-            entries.map((entry) => {
+-              const { text: snippet, direction } = stashEntrySnippet(entry, m, modelKeys);
+-              return (
+-                <ComposerBanner.Row
+-                  render={<li />}
+-                  key={entry.id}
+-                  data-stash-entry={entry.id}
+-                  data-highlighted={highlightedEntry?.id === entry.id || undefined}
++      {highlightedEntry ? (
++        <StashEntryInspector
++          entry={highlightedEntry}
++          environmentId={props.environmentId ?? null}
++          editing={isEditingHighlightedComment}
++          draftComment={draftComment}
++          commentInputRef={commentInputRef}
++          onDraftCommentChange={setDraftComment}
++          onStartEditComment={
++            onUpdateComment ? () => startEditingComment(highlightedEntry) : undefined
++          }
++          onSaveComment={saveComment}
++          onCancelEditComment={cancelEditComment}
++          onOpenThread={onOpenThread}
++        />
++      ) : null}
++      <ComposerBanner.Root className="flex min-h-0 flex-col after:shrink-0">
++        <ComposerBanner.Row
++          render={<button type="button" />}
++          aria-label={gt`Close stash`}
++          aria-expanded="true"
++          onPointerDown={(event) => event.preventDefault()}
++          onClick={onClose}
++        >
++          <ComposerBanner.Icon>
++            <BookmarkIcon />
++          </ComposerBanner.Icon>
++          <ComposerBanner.Content className="text-muted-foreground">
++            {scope === "thread" ? "Thread stash" : "Global stash"}
++          </ComposerBanner.Content>
++          <ComposerBanner.Actions>
++            {onChangeScope ? (
++              <span
++                className="flex items-center gap-1"
++                onClick={(event) => event.stopPropagation()}
++                onPointerDown={(event) => event.preventDefault()}
++              >
++                <button
++                  type="button"
++                  data-stash-scope-tab="thread"
++                  className={cn(
++                    "cursor-pointer rounded px-1.5 py-0.5 text-2xs transition-colors",
++                    scope === "thread"
++                      ? "bg-accent text-accent-foreground font-medium"
++                      : "text-muted-foreground hover:text-foreground",
++                  )}
++                  onClick={() => onChangeScope("thread")}
++                >
++                  Thread{threadCount !== undefined ? ` (${threadCount})` : ""}
++                </button>
++                <button
++                  type="button"
++                  data-stash-scope-tab="global"
+                   className={cn(
+-                    "relative rounded-sm",
+-                    highlightedEntry?.id === entry.id &&
+-                      "bg-accent text-accent-foreground forced-colors:outline-2 forced-colors:outline-solid forced-colors:-outline-offset-2",
++                    "cursor-pointer rounded px-1.5 py-0.5 text-2xs transition-colors",
++                    scope === "global"
++                      ? "bg-accent text-accent-foreground font-medium"
++                      : "text-muted-foreground hover:text-foreground",
+                   )}
+-                  onMouseMove={() => {
+-                    if (highlightedId !== entry.id) setHighlightedId(entry.id);
+-                  }}
+-                  onFocus={() => setHighlightedId(entry.id)}
++                  onClick={() => onChangeScope("global")}
+                 >
+-                  <ComposerBanner.Icon>
+-                    <FileTextIcon />
+-                  </ComposerBanner.Icon>
+-                  <ComposerBanner.Content>
+-                    <button
+-                      type="button"
+-                      className="min-w-0 flex-1 cursor-pointer truncate text-start text-foreground/80 outline-none before:absolute before:inset-0 before:rounded-sm focus-visible:before:ring-2 focus-visible:before:ring-inset focus-visible:before:ring-ring"
+-                      data-stash-restore={entry.id}
+-                      dir={direction}
+-                      aria-label={gt`Restore stashed prompt: ${{ snippet }}`}
+-                      onPointerDown={(event) => event.preventDefault()}
+-                      onClick={() => onRestore(entry)}
+-                    >
+-                      {snippet}
+-                    </button>
+-                  </ComposerBanner.Content>
+-                  <ComposerBanner.Actions>
+-                    {entry.pendingImageCount ? (
+-                      <span className="shrink-0 text-muted-foreground">
+-                        {gt`${plural(
+-                          { count: entry.pendingImageCount },
+-                          {
+-                            one: part`saving ${{ count: entry.pendingImageCount }} image…`,
+-                            other: part`saving ${{ count: entry.pendingImageCount }} images…`,
+-                          },
+-                        )}`}
+-                      </span>
+-                    ) : missingImageCount(entry) > 0 ? (
+-                      <span className="shrink-0 text-warning-foreground">
+-                        {gt`${plural(
+-                          { count: missingImageCount(entry) },
+-                          {
+-                            one: part`${{ count: missingImageCount(entry) }} image dropped`,
+-                            other: part`${{ count: missingImageCount(entry) }} images dropped`,
+-                          },
+-                        )}`}
+-                      </span>
+-                    ) : null}
+-                    {entry.attachments.length > 0 ? (
+-                      <span className="flex shrink-0 items-center -space-x-1.5">
+-                        {entry.attachments.slice(0, 3).map((attachment) => (
+-                          <img
+-                            key={attachment.id}
+-                            src={attachment.dataUrl}
+-                            alt=""
+-                            aria-hidden="true"
+-                            className="size-4 rounded border border-border/70 object-cover"
+-                          />
+-                        ))}
+-                      </span>
+-                    ) : null}
+-                    {(entry.files?.length ?? 0) > 0 ? (
+-                      <span className="flex shrink-0 items-center gap-1 text-muted-foreground">
+-                        <FileIcon className="size-3" aria-hidden />
+-                        {entry.files!.length}
+-                      </span>
+-                    ) : null}
+-                    <time
+-                      dateTime={entry.createdAt}
+-                      className="shrink-0 text-muted-foreground tabular-nums max-sm:hidden"
+-                    >
+-                      <RelativeTime timestamp={entry.createdAt} />
+-                    </time>
+-                    <ComposerBanner.Dismiss
+-                      className="z-10"
+-                      aria-label={gt`Delete stashed prompt`}
+-                      onPointerDown={(event) => event.preventDefault()}
+-                      onClick={() => onDelete(entry)}
+-                    />
+-                  </ComposerBanner.Actions>
+-                </ComposerBanner.Row>
+-              );
+-            })
+-          )}
+-        </ComposerBanner.Children>
+-      </ComposerBanner.Scroll>
+-    </ComposerBanner.Root>
++                  Global{globalCount !== undefined ? ` (${globalCount})` : ""}
++                </button>
++              </span>
++            ) : null}
++            <ComposerBanner.Count>{entries.length}</ComposerBanner.Count>
++            <ComposerBanner.ToggleIcon expanded />
++          </ComposerBanner.Actions>
++        </ComposerBanner.Row>
++        <ComposerBanner.Scroll className="flex flex-col">
++          <ComposerBanner.Children render={<ul role="list" />} aria-label={gt`Stashed prompts`}>
++            {entries.length === 0 ? (
++              <ComposerBanner.Row render={<li />}>
++                <ComposerBanner.Icon />
++                <ComposerBanner.Content className="text-muted-foreground">
++                  {scope === "thread"
++                    ? "Nothing in this thread's stash yet."
++                    : "Nothing in the global stash yet."}
++                  {stashShortcutLabel ? (
++                    <>
++                      {" "}
++                      <T>
++                        Press <Var>{stashShortcutLabel}</Var> with a prompt in the composer to stash
++                        it.
++                      </T>
++                    </>
++                  ) : null}
++                </ComposerBanner.Content>
++              </ComposerBanner.Row>
++            ) : (
++              entries.map((entry) => {
++                const { text: snippet, direction } = stashEntrySnippet(entry, m, modelKeys);
++                return (
++                  <ComposerBanner.Row
++                    render={<li />}
++                    key={entry.id}
++                    data-stash-entry={entry.id}
++                    data-highlighted={highlightedEntry?.id === entry.id || undefined}
++                    className={cn(
++                      "relative rounded-sm",
++                      highlightedEntry?.id === entry.id &&
++                        "bg-accent text-accent-foreground forced-colors:outline-2 forced-colors:outline-solid forced-colors:-outline-offset-2",
++                    )}
++                    onMouseMove={() => {
++                      if (highlightedId !== entry.id && !isEditingHighlightedComment) {
++                        setHighlightedId(entry.id);
++                      }
++                    }}
++                    onFocus={() => setHighlightedId(entry.id)}
++                  >
++                    <ComposerBanner.Icon>
++                      <FileTextIcon />
++                    </ComposerBanner.Icon>
++                    <ComposerBanner.Content>
++                      <button
++                        type="button"
++                        className="min-w-0 flex-1 cursor-pointer truncate text-start text-foreground/80 outline-none before:absolute before:inset-0 before:rounded-sm focus-visible:before:ring-2 focus-visible:before:ring-inset focus-visible:before:ring-ring"
++                        data-stash-restore={entry.id}
++                        dir={direction}
++                        aria-label={gt`Restore stashed prompt: ${{ snippet }}`}
++                        onPointerDown={(event) => event.preventDefault()}
++                        onClick={() => onRestore(entry)}
++                      >
++                        {snippet}
++                      </button>
++                    </ComposerBanner.Content>
++                    <ComposerBanner.Actions>
++                      {entry.comment ? (
++                        <MessageSquareTextIcon
++                          aria-label="Has comment"
++                          className="size-3 shrink-0 text-muted-foreground"
++                        />
++                      ) : null}
++                      {entry.pendingImageCount ? (
++                        <span className="shrink-0 text-muted-foreground">
++                          {gt`${plural(
++                            { count: entry.pendingImageCount },
++                            {
++                              one: part`saving ${{ count: entry.pendingImageCount }} image…`,
++                              other: part`saving ${{ count: entry.pendingImageCount }} images…`,
++                            },
++                          )}`}
++                        </span>
++                      ) : missingImageCount(entry) > 0 ? (
++                        <span className="shrink-0 text-warning-foreground">
++                          {gt`${plural(
++                            { count: missingImageCount(entry) },
++                            {
++                              one: part`${{ count: missingImageCount(entry) }} image dropped`,
++                              other: part`${{ count: missingImageCount(entry) }} images dropped`,
++                            },
++                          )}`}
++                        </span>
++                      ) : null}
++                      {entry.attachments.length > 0 ? (
++                        <span className="flex shrink-0 items-center -space-x-1.5">
++                          {entry.attachments.slice(0, 3).map((attachment) => (
++                            <img
++                              key={attachment.id}
++                              src={attachment.dataUrl}
++                              alt=""
++                              aria-hidden="true"
++                              className="size-4 rounded border border-border/70 object-cover"
++                            />
++                          ))}
++                        </span>
++                      ) : null}
++                      {(entry.files?.length ?? 0) > 0 ? (
++                        <span className="flex shrink-0 items-center gap-1 text-muted-foreground">
++                          <FileIcon className="size-3" aria-hidden />
++                          {entry.files!.length}
++                        </span>
++                      ) : null}
++                      <time
++                        dateTime={entry.createdAt}
++                        className="shrink-0 text-muted-foreground tabular-nums max-sm:hidden"
++                      >
++                        <RelativeTime timestamp={entry.createdAt} />
++                      </time>
++                      <ComposerBanner.Dismiss
++                        className="z-10"
++                        aria-label={gt`Delete stashed prompt`}
++                        onPointerDown={(event) => event.preventDefault()}
++                        onClick={() => onDelete(entry)}
++                      />
++                    </ComposerBanner.Actions>
++                  </ComposerBanner.Row>
++                );
++              })
++            )}
++          </ComposerBanner.Children>
++        </ComposerBanner.Scroll>
++      </ComposerBanner.Root>
++    </div>
+   );
+ });
+--- a/apps/web/src/components/chat/ThreadHighlightsLayer.tsx
++++ b/apps/web/src/components/chat/ThreadHighlightsLayer.tsx
+@@ -7,6 +7,7 @@
+ } from "lucide-react";
+ import {
+   type Ref,
++  use,
+   useCallback,
+   useEffect,
+   useLayoutEffect,
+@@ -17,9 +18,13 @@
+ } from "react";
+ import { createPortal } from "react-dom";
+ 
++import { useOwnerWindow } from "~/lib/ownerWindow";
+ import { cn } from "~/lib/utils";
++import { registerCommands } from "~/shortcuts/dispatcher";
+ 
+ import { Button } from "../ui/button";
++import { BackgroundThreadContext, HiddenThreadContext } from "./backgroundThread";
++import { isSideChatShortcutTarget } from "./useChatShortcuts";
+ import { placeNoteTab, type NoteTabPlacement } from "./noteTabPlacement";
+ import {
+   addThreadHighlight,
+@@ -205,6 +210,31 @@
+   useEffect(() => setNotesOpen(false), [threadKey]);
+   const [draftNote, setDraftNote] = useState("");
+ 
++  const view = useOwnerWindow();
++  const embedded = use(BackgroundThreadContext);
++  const hiddenThread = use(HiddenThreadContext);
++
++  useEffect(() => {
++    if (hiddenThread || !threadKey) return;
++    return registerCommands(
++      {
++        "thread.addNote": (event) => {
++          event.preventDefault();
++          event.stopPropagation();
++          if (event.repeat) return;
++          setNotesOpen(true);
++          setAddingNote(true);
++          setEditingNoteId(null);
++          setDraftNote("");
++        },
++      },
++      {
++        view,
++        when: (event) => isSideChatShortcutTarget(event.target) === embedded,
++      },
++    );
++  }, [embedded, hiddenThread, threadKey, view]);
++
+   const geometriesRef = useRef<HighlightGeometry[]>([]);
+   geometriesRef.current = geometries;
+ 
+--- a/apps/web/src/components/chat/useChatShortcuts.ts
++++ b/apps/web/src/components/chat/useChatShortcuts.ts
+@@ -60,6 +60,7 @@
+   "thread.nextTurn",
+   "thread.scrollDown",
+   "thread.scrollUp",
++  "thread.addNote",
+ ]);
+ // The narrow right panel renders as a sheet-popup, so it must not block closing itself.
+ const OPEN_LAYER = `:is(${TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR}):not([data-slot="sheet-popup"])`;
+--- a/apps/web/src/components/chat/useComposerStash.browser.test.tsx
++++ b/apps/web/src/components/chat/useComposerStash.browser.test.tsx
+@@ -127,7 +127,7 @@
+   };
+   const original = '    if ready:\n        print("go")';
+   const promptRef = { current: original };
+-  await using _screen = await render(<Harness input={queuedEditInput(target, promptRef)} />);
++  await using screen = await render(<RestoreHarness input={queuedEditInput(target, promptRef)} />);
+ 
+   await act(pressStashShortcut);
+   await vi.waitFor(() => {
+@@ -135,7 +135,12 @@
+   });
+   expect(promptRef.current).toBe("");
+ 
++  // Pressing Mod+S on an empty composer opens the stash instead of auto-pasting a single entry.
+   await act(pressStashShortcut);
++  expect(usePromptStashStore.getState().entries).toHaveLength(1);
++  expect(promptRef.current).toBe("");
++
++  await screen.getByRole("button", { name: "Restore" }).click();
+   await vi.waitFor(() => {
+     expect(usePromptStashStore.getState().entries).toEqual([]);
+   });
+--- a/apps/web/src/components/chat/useComposerStash.ts
++++ b/apps/web/src/components/chat/useComposerStash.ts
+@@ -25,6 +25,9 @@
+ import {
+   MAX_STASH_ENTRIES,
+   type PromptStashEntry,
++  type PromptStashScope,
++  isGlobalStashEntry,
++  isThreadStashEntry,
+   partitionStashAttachments,
+   usePromptStashStore,
+ } from "../../promptStashStore";
+@@ -117,6 +120,7 @@
+   readonly composerReviewComments: ReadonlyArray<ReviewCommentContext>;
+   readonly composerThreadContexts: ReadonlyArray<ThreadContextRecord>;
+   readonly attachmentTargetKey: string;
++  readonly sourceThreadTitle?: string | null;
+   readonly hasPendingKeys?: boolean;
+   readonly isComposerDraftTargetOpen: (targetKey: string) => boolean;
+   readonly composerEditorRef: RefObject<ComposerPromptEditorHandle | null>;
+@@ -160,6 +164,7 @@
+     composerReviewComments,
+     composerThreadContexts,
+     attachmentTargetKey,
++    sourceThreadTitle,
+     isComposerDraftTargetOpen,
+     composerEditorRef,
+     isRevertingCheckpoint,
+@@ -192,17 +197,28 @@
+     (store) => store.setEnvironmentContexts,
+   );
+   const [openMenuAnchor, setOpenMenuAnchor] = useState<{
++    readonly scope: PromptStashScope;
+     readonly prompt: string;
+     readonly composerMenuOpen: boolean;
+   } | null>(null);
+   const closeStashMenu = () => setOpenMenuAnchor(null);
+-  const toggleOpen = () =>
+-    setOpenMenuAnchor((current) => (current === null ? { prompt, composerMenuOpen } : null));
++  const toggleScopeOpen = (scope: PromptStashScope) =>
++    setOpenMenuAnchor((current) =>
++      current !== null && current.scope === scope
++        ? null
++        : { scope, prompt, composerMenuOpen },
++    );
++  const setStashMenuScope = (scope: PromptStashScope) =>
++    setOpenMenuAnchor((current) =>
++      current === null ? { scope, prompt, composerMenuOpen } : { ...current, scope },
++    );
+   if (openMenuAnchor !== null) {
+     if (openMenuAnchor.prompt !== prompt) {
+       setOpenMenuAnchor(null);
+     } else if (openMenuAnchor.composerMenuOpen !== composerMenuOpen) {
+-      setOpenMenuAnchor(composerMenuOpen ? null : { prompt, composerMenuOpen });
++      setOpenMenuAnchor(
++        composerMenuOpen ? null : { scope: openMenuAnchor.scope, prompt, composerMenuOpen },
++      );
+     }
+   }
+   // Each stash bumps the key; the badge replays its one-shot pulse animation per key.
+@@ -212,8 +228,18 @@
+   const stashQueue = usePromptStashStore((state) => state.entries);
+   const stashEntryToQueue = usePromptStashStore((state) => state.stashEntry);
+   const takeStashEntry = usePromptStashStore((state) => state.takeEntry);
++  const updateStashEntryCommentInStore = usePromptStashStore((state) => state.updateEntryComment);
+   const finalizeStashEntryImages = usePromptStashStore((state) => state.finalizeEntryImages);
+ 
++  const currentThreadKey = composerTargetKey(composerDraftTarget);
++  const threadStashQueue = stashQueue.filter((entry) =>
++    isThreadStashEntry(entry, currentThreadKey),
++  );
++  const globalStashQueue = stashQueue.filter(isGlobalStashEntry);
++  const openStashScope: PromptStashScope | null = openMenuAnchor?.scope ?? null;
++  const visibleStashQueue =
++    openStashScope === "global" ? globalStashQueue : threadStashQueue;
++
+   const pulseStashBadge = () => {
+     setStashPulseKey((key) => key + 1);
+   };
+@@ -621,7 +647,8 @@
+ 
+   const deleteStashEntry = (entry: PromptStashEntry) => {
+     const { entry: removed, durable } = takeStashEntry(entry.id);
+-    if (!stashQueue.some((candidate) => candidate.id !== entry.id)) {
++    const activeEntries = openStashScope === "thread" ? threadStashQueue : globalStashQueue;
++    if (!activeEntries.some((candidate) => candidate.id !== entry.id)) {
+       closeStashMenu();
+     }
+     if (durable && removed) {
+@@ -647,7 +674,24 @@
+   };
+   const deleteStashEntryStable = useStableCallback(deleteStashEntry);
+ 
+-  const stashCurrentPrompt = async () => {
++  const updateStashEntryComment = (entryId: string, comment: string) => {
++    const { durable } = updateStashEntryCommentInStore(entryId, comment);
++    if (!durable) {
++      toastManager.add({
++        type: "warning",
++        title: m(msg("Stash comment may not persist")),
++        description: m(
++          msg(
++            "Browser storage rejected the update, so this comment could be lost after a reload.",
++          ),
++        ),
++        data: { hideCopyButton: true },
++      });
++    }
++  };
++  const updateStashEntryCommentStable = useStableCallback(updateStashEntryComment);
++
++  const stashCurrentPrompt = async (scope: PromptStashScope = "thread") => {
+     if (input.hasPendingKeys) {
+       toastManager.add({
+         type: "info",
+@@ -698,12 +742,11 @@
+       return;
+     }
+     if (prompt.length === 0 && images.length === 0 && files.length === 0) {
+-      const entries = usePromptStashStore.getState().entries;
+-      const entry = entries.length === 1 ? entries[0] : undefined;
+-      if (entry && !entry.pendingImageCount) {
+-        await restoreStashEntry(entry);
++      if (isComposerCollapsedMobile) {
++        expandMobileComposer();
++        setOpenMenuAnchor({ scope, prompt, composerMenuOpen });
+       } else {
+-        toggleOpen();
++        toggleScopeOpen(scope);
+       }
+       return;
+     }
+@@ -757,6 +800,8 @@
+     stashInFlightRef.current.add(snapshotKey);
+ 
+     const stashTarget = composerDraftTarget;
++    const stashThreadKey = composerTargetKey(stashTarget);
++    const trimmedSourceTitle = sourceThreadTitle?.trim() || "";
+     const movedQueuedMessage = editingQueuedMessage ?? null;
+     const entryId = randomUUID();
+     const stashAndEncode = async () => {
+@@ -768,6 +813,15 @@
+         id: entryId,
+         createdAt: new Date().toISOString(),
+         prompt,
++        scope,
++        ...(scope === "thread" ? { threadKey: stashThreadKey } : {}),
++        ...(typeof stashTarget !== "string"
++          ? {
++              sourceEnvironmentId: stashTarget.environmentId,
++              sourceThreadId: stashTarget.threadId,
++            }
++          : {}),
++        ...(trimmedSourceTitle ? { sourceThreadTitle: trimmedSourceTitle } : {}),
+         ...(pastedSecretReferenceFiles(prompt).length
+           ? { secretEnvironmentId: environmentId }
+           : {}),
+@@ -925,13 +979,17 @@
+   };
+   const stashCurrentPromptStable = useStableCallback(stashCurrentPrompt);
+ 
+-  const toggleStashMenu = () => {
++  const toggleStashMenu = (scope?: PromptStashScope) => {
++    const targetScope =
++      scope ??
++      openStashScope ??
++      (threadStashQueue.length > 0 ? "thread" : "global");
+     if (isComposerCollapsedMobile) {
+       expandMobileComposer();
+-      setOpenMenuAnchor({ prompt, composerMenuOpen });
++      setOpenMenuAnchor({ scope: targetScope, prompt, composerMenuOpen });
+       return;
+     }
+-    toggleOpen();
++    toggleScopeOpen(targetScope);
+   };
+   const toggleStashMenuStable = useStableCallback(toggleStashMenu);
+ 
+@@ -939,33 +997,41 @@
+   const view = useOwnerWindow();
+   // Read at event time, so the scope registers once per mounted composer instead of
+   // re-registering (and reshuffling capture-scope priority) whenever a guard flips.
+-  const handleStashShortcut = useStableCallback((event: KeyboardEvent) => {
+-    // Always claim the shortcut so the browser save dialog never opens,
+-    // even when the composer is in a state that can't stash.
+-    event.preventDefault();
+-    event.stopPropagation();
+-    if (event.repeat) return;
+-    if (isCommandPaletteOpen(view) || isRevertingCheckpoint()) return;
+-    if (isContextMenuOpen() || view.document.querySelector(OPEN_MODAL_DIALOG_SELECTOR) !== null)
+-      return;
+-    if (!embedded && view.document.querySelector(OPEN_SHEET_SELECTOR) !== null) return;
+-    if (embedded && !isSideChatCommandTarget(event.target)) return;
+-    if (
+-      event.target instanceof Element &&
+-      isEditableFocused(event.target) &&
+-      event.target.closest('[data-testid="composer-editor"]') === null &&
+-      !isInsideRestingComposerControlScope(event.target)
+-    ) {
+-      return;
+-    }
+-    if (pendingUserInputs.length > 0) {
+-      toggleOpen();
+-      return;
+-    }
+-    if (projectSelectionRequired || activePendingProgress !== null) return;
+-    if (editingQueuedMessage && !editingQueuedMessage.canMoveToStash) return;
+-    void stashCurrentPromptStable();
+-  });
++  const handleScopedStashShortcut = useStableCallback(
++    (event: KeyboardEvent, scope: PromptStashScope) => {
++      // Always claim the shortcut so the browser save dialog never opens,
++      // even when the composer is in a state that can't stash.
++      event.preventDefault();
++      event.stopPropagation();
++      if (event.repeat) return;
++      if (isCommandPaletteOpen(view) || isRevertingCheckpoint()) return;
++      if (isContextMenuOpen() || view.document.querySelector(OPEN_MODAL_DIALOG_SELECTOR) !== null)
++        return;
++      if (!embedded && view.document.querySelector(OPEN_SHEET_SELECTOR) !== null) return;
++      if (embedded && !isSideChatCommandTarget(event.target)) return;
++      if (
++        event.target instanceof Element &&
++        isEditableFocused(event.target) &&
++        event.target.closest('[data-testid="composer-editor"]') === null &&
++        !isInsideRestingComposerControlScope(event.target)
++      ) {
++        return;
++      }
++      if (pendingUserInputs.length > 0) {
++        toggleScopeOpen(scope);
++        return;
++      }
++      if (projectSelectionRequired || activePendingProgress !== null) return;
++      if (editingQueuedMessage && !editingQueuedMessage.canMoveToStash) return;
++      void stashCurrentPromptStable(scope);
++    },
++  );
++  const handlePrivateStashShortcut = useStableCallback((event: KeyboardEvent) =>
++    handleScopedStashShortcut(event, "thread"),
++  );
++  const handleGlobalStashShortcut = useStableCallback((event: KeyboardEvent) =>
++    handleScopedStashShortcut(event, "global"),
++  );
+   // Capture phase while the composer is mounted, so Mod+S never reaches the browser's save
+   // dialog even when a focused widget (the model picker search) stops the key.
+   const hiddenThread = use(HiddenThreadContext);
+@@ -981,7 +1047,10 @@
+   useEffect(() => {
+     if (hiddenThread) return;
+     return registerCommands(
+-      { "composer.stash": handleStashShortcut },
++      {
++        "composer.stash": handlePrivateStashShortcut,
++        "composer.stashGlobal": handleGlobalStashShortcut,
++      },
+       {
+         capture: true,
+         view,
+@@ -990,15 +1059,28 @@
+         when: (event) => isSideChatShortcutTarget(event.target) === embedded,
+       },
+     );
+-  }, [embedded, hiddenThread, handleStashShortcut, readShortcutContext, view]);
++  }, [
++    embedded,
++    hiddenThread,
++    handlePrivateStashShortcut,
++    handleGlobalStashShortcut,
++    readShortcutContext,
++    view,
++  ]);
+ 
+   return {
+     stashQueue,
++    visibleStashQueue,
++    threadStashQueue,
++    globalStashQueue,
++    openStashScope,
++    setStashMenuScope,
+     isStashMenuOpen: openMenuAnchor !== null,
+     closeStashMenu,
+     stashPulseKey,
+     restoreStashEntryStable,
+     deleteStashEntryStable,
++    updateStashEntryCommentStable,
+     toggleStashMenuStable,
+   };
+ }
+--- a/apps/web/src/components/settings/KeybindingsSettings.logic.ts
++++ b/apps/web/src/components/settings/KeybindingsSettings.logic.ts
+@@ -609,6 +609,7 @@
+   "appearance.cycle": msg("Appearance: Cycle"),
+   "themeEditor.toggle": msg("Theme Editor: Toggle"),
+   "composer.stash": msg("Composer: Stash"),
++  "composer.stashGlobal": msg("Composer: Global Stash"),
+   "composer.host": msg("Composer: Host"),
+   "composer.cycleHost": msg("Composer: Cycle Host"),
+   "composer.effort": msg("Composer: Effort"),
+@@ -636,6 +637,7 @@
+   "thread.nextTurn": msg("Thread: Next Turn"),
+   "thread.scrollDown": msg("Thread: Scroll Down"),
+   "thread.scrollUp": msg("Thread: Scroll Up"),
++  "thread.addNote": msg("Thread: Add Note"),
+   "thread.toggleRead": msg("Thread: Toggle Read/Unread"),
+   "thread.settle": msg("Thread: Settle"),
+   "thread.pin": msg("Thread: Pin"),
+--- a/apps/web/src/promptStashStore.test.ts
++++ b/apps/web/src/promptStashStore.test.ts
+@@ -468,4 +468,36 @@
+     const taken = usePromptStashStore.getState().takeEntry("entry-records");
+     expect(taken.entry?.records).toEqual(records);
+   });
++
++  it("separates thread-specific and global stashes and persists entry comments", () => {
++    usePromptStashStore.getState().stashEntry({
++      id: "private-1",
++      createdAt: "2026-01-01T00:00:00.000Z",
++      prompt: "thread private prompt",
++      scope: "thread",
++      threadKey: "env:thread-a",
++      sourceThreadTitle: "Original thread",
++      attachments: [],
++      droppedImageNames: [],
++    });
++    usePromptStashStore.getState().stashEntry({
++      id: "global-1",
++      createdAt: "2026-01-01T00:00:01.000Z",
++      prompt: "global prompt",
++      scope: "global",
++      attachments: [],
++      droppedImageNames: [],
++    });
++
++    const updated = usePromptStashStore.getState().updateEntryComment("private-1", "  revisit later  ");
++    expect(updated.updated).toBe(true);
++    expect(
++      usePromptStashStore.getState().entries.find((entry) => entry.id === "private-1")?.comment,
++    ).toBe("revisit later");
++
++    usePromptStashStore.getState().updateEntryComment("private-1", "   ");
++    expect(
++      usePromptStashStore.getState().entries.find((entry) => entry.id === "private-1")?.comment,
++    ).toBeUndefined();
++  });
+ });
+--- a/apps/web/src/promptStashStore.ts
++++ b/apps/web/src/promptStashStore.ts
+@@ -1,4 +1,4 @@
+-import { EnvironmentId, ForwardCompatibleArray } from "@t3tools/contracts/baseSchemas";
++import { EnvironmentId, ForwardCompatibleArray, ThreadId } from "@t3tools/contracts/baseSchemas";
+ import { ComposerContextRecord } from "@t3tools/contracts/composerContext";
+ import {
+   collectComposerContextReferences,
+@@ -23,10 +23,19 @@
+ // Share localStorage's ~5MB quota with drafts; record oversized attachments in droppedImageNames.
+ export const MAX_STASH_ENTRY_ATTACHMENT_CHARS = 2_700_000;
+ 
++const StashScopeSchema = Schema.Literals(["thread", "global"]);
++export type PromptStashScope = typeof StashScopeSchema.Type;
++
+ const StashEntrySchema = Schema.Struct({
+   id: Schema.String,
+   createdAt: Schema.String,
+   prompt: Schema.String,
++  scope: Schema.optionalKey(StashScopeSchema),
++  threadKey: Schema.optionalKey(Schema.String),
++  sourceEnvironmentId: Schema.optionalKey(EnvironmentId),
++  sourceThreadId: Schema.optionalKey(ThreadId),
++  sourceThreadTitle: Schema.optionalKey(Schema.String),
++  comment: Schema.optionalKey(Schema.String),
+   secretEnvironmentId: Schema.optionalKey(EnvironmentId),
+   attachments: Schema.Array(PersistedComposerImageAttachment),
+   files: Schema.optionalKey(Schema.Array(PersistedComposerFileAttachment)),
+@@ -37,6 +46,14 @@
+ });
+ export type PromptStashEntry = typeof StashEntrySchema.Type;
+ 
++export function isGlobalStashEntry(entry: PromptStashEntry): boolean {
++  return entry.scope !== "thread";
++}
++
++export function isThreadStashEntry(entry: PromptStashEntry, threadKey: string): boolean {
++  return entry.scope === "thread" && entry.threadKey === threadKey;
++}
++
+ const PersistedPromptStashState = Schema.Struct({
+   entries: Schema.Array(StashEntrySchema),
+ });
+@@ -250,6 +267,8 @@
+   };
+   /** durable=false means removal was not persisted and reload would restore the entry. */
+   takeEntry: (entryId: string) => { entry: PromptStashEntry | null; durable: boolean };
++  /** Updates or clears the comment attached to a stashed entry. */
++  updateEntryComment: (entryId: string, comment: string) => { updated: boolean; durable: boolean };
+   /** attached=false means the entry disappeared while encoding, so images could not be saved. */
+   finalizeEntryImages: (
+     entryId: string,
+@@ -294,6 +313,21 @@
+     set(() => ({ entries: nextEntries }));
+     return { entry, durable };
+   },
++  updateEntryComment: (entryId, comment) => {
++    const entries = latestEntries(get().entries);
++    const index = entries.findIndex((candidate) => candidate.id === entryId);
++    const existing = index === -1 ? undefined : entries[index];
++    if (!existing) return { updated: false, durable: true };
++    const trimmed = comment.trim();
++    const { comment: _previous, ...rest } = existing;
++    const nextEntry: PromptStashEntry = trimmed.length > 0 ? { ...rest, comment: trimmed } : rest;
++    const nextEntries = [...entries];
++    nextEntries[index] = nextEntry;
++    const { written, durable } = persistEntries(nextEntries);
++    if (!written) return { updated: false, durable: false };
++    set(() => ({ entries: nextEntries }));
++    return { updated: true, durable };
++  },
+   finalizeEntryImages: (entryId, images) => {
+     const entries = latestEntries(get().entries);
+     const index = entries.findIndex((candidate) => candidate.id === entryId);
+--- a/packages/contracts/src/keybindings.ts
++++ b/packages/contracts/src/keybindings.ts
+@@ -44,6 +44,7 @@
+   "thread.nextTurn",
+   "thread.scrollDown",
+   "thread.scrollUp",
++  "thread.addNote",
+   "thread.recent.next",
+   "thread.recent.previous",
+   "thread.copyReference",
+@@ -103,6 +104,7 @@
+   "appearance.cycle",
+   "themeEditor.toggle",
+   "composer.stash",
++  "composer.stashGlobal",
+   "composer.sendAlternate",
+   "composer.sendBackground",
+   "composer.sendAndNewThread",
+--- a/packages/shared/src/keybindings.ts
++++ b/packages/shared/src/keybindings.ts
+@@ -187,6 +187,10 @@
+   },
+   { key: "mod+shift+c", command: "thread.copyReference", when: "!terminalFocus" },
+   { key: "mod+shift+s", command: "thread.settle", when: "!terminalFocus" },
++  // Listed after thread.settle and chat.askInSideChat, so global stash wins Mod+Shift+S.
++  { key: "mod+shift+s", command: "composer.stashGlobal", when: "!terminalFocus" },
++  // Listed after modelPicker.toggle, so adding a thread note wins Mod+Shift+M.
++  { key: "mod+shift+m", command: "thread.addNote", when: "!terminalFocus" },
+   { key: "mod+shift+p", command: "thread.pin", when: "!terminalFocus" },
+   { key: "mod+z", command: "thread.undo", when: "!terminalFocus && !editableFocus" },
+   // Listed after preview.toggle and pullRequest.copyNumber, so these win Mod+Shift+J/K.
