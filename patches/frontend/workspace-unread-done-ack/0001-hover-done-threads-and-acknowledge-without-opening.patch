@@ -251,7 +251,7 @@ index 00000000000..d12432d1ed0
 +} from "./SidebarThreadRow";
 +import { useThreadLines } from "./threadSummaryStore";
 +
-+const OPEN_DELAY_MS = 200;
++const OPEN_DELAY_MS = 0;
 +const CLOSE_DELAY_MS = 200;
 +const EMPTY_PROVIDER_ENTRIES: ReadonlyMap<string, SidebarProviderEntry> = new Map();
 +
