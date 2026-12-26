@@ -1,9 +1,9 @@
 diff --git a/apps/web/src/components/chat/RunUsageGrid.tsx b/apps/web/src/components/chat/RunUsageGrid.tsx
-index 80f570a758..a71b615d72 100644
+index ecb166bed27..0febd5c4ab8 100644
 --- a/apps/web/src/components/chat/RunUsageGrid.tsx
 +++ b/apps/web/src/components/chat/RunUsageGrid.tsx
-@@ -19,10 +19,12 @@ import { cn } from "../../lib/utils";
- import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+@@ -15,10 +15,12 @@ import type { ReactNode } from "react";
+ import { cn } from "../../lib/utils";
  import { PROVIDER_PRESENTATION } from "../usage/usageProviders";
  import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 +import type { ProviderRow } from "./runUsage.logic";
@@ -15,7 +15,7 @@ index 80f570a758..a71b615d72 100644
    /** The run used this provider, or the chat will. */
    readonly own: boolean;
    /** The global default provider for new chats and unlocked threads. */
-@@ -96,19 +98,21 @@ export function RunUsageGrid({
+@@ -90,19 +92,21 @@ export function RunUsageGrid({
        className={cn(
          "grid w-fit items-center text-xs tabular-nums",
          gridCols,
@@ -41,7 +41,7 @@ index 80f570a758..a71b615d72 100644
              className={cn(
                "col-span-full grid grid-cols-subgrid items-center",
                own && "font-semibold",
-@@ -127,7 +131,7 @@ export function RunUsageGrid({
+@@ -121,7 +125,7 @@ export function RunUsageGrid({
                    <span className="sr-only">{ownLabel}</span>
                  </>
                ) : null}
@@ -50,7 +50,7 @@ index 80f570a758..a71b615d72 100644
                  <button
                    type="button"
                    aria-label={gt`Unlock ${{ name }} for this thread`}
-@@ -138,12 +142,13 @@ export function RunUsageGrid({
+@@ -132,12 +136,13 @@ export function RunUsageGrid({
                  </button>
                ) : null}
              </span>
@@ -66,7 +66,7 @@ index 80f570a758..a71b615d72 100644
                  )}
                  onClick={() => actions.onSwitch(driverKind)}
                >
-@@ -151,8 +156,18 @@ export function RunUsageGrid({
+@@ -145,8 +150,18 @@ export function RunUsageGrid({
                  <RowCells row={row} compact={compact} hasResets={hasResets} />
                </button>
              ) : (
@@ -87,7 +87,7 @@ index 80f570a758..a71b615d72 100644
                </span>
              )}
            </span>
-@@ -175,9 +190,9 @@ function RowCells({
+@@ -169,9 +184,9 @@ function RowCells({
    readonly hasResets: boolean;
  }) {
    const gt = useGT();
@@ -99,7 +99,7 @@ index 80f570a758..a71b615d72 100644
    return (
      <>
        <span className="col-start-1 inline-flex items-center gap-1.5 whitespace-nowrap">
-@@ -193,6 +208,9 @@ function RowCells({
+@@ -187,6 +202,9 @@ function RowCells({
              <span className="sr-only">{gt`Default provider`}</span>
            </>
          ) : null}
@@ -110,10 +110,10 @@ index 80f570a758..a71b615d72 100644
        </span>
        {session || weekly ? (
 diff --git a/apps/web/src/components/chat/RunUsageLine.tsx b/apps/web/src/components/chat/RunUsageLine.tsx
-index 3ac2777ce5..f355d644f8 100644
+index b334d70b9ed..a12f16bf4be 100644
 --- a/apps/web/src/components/chat/RunUsageLine.tsx
 +++ b/apps/web/src/components/chat/RunUsageLine.tsx
-@@ -25,6 +25,8 @@ import { serverEnvironment } from "../../state/server";
+@@ -20,6 +20,8 @@ import { serverEnvironment } from "../../state/server";
  import { resolveActiveThreadRouteRef } from "../../threadRoutes";
  import { usableResets, useKnownResets, type KnownResets } from "./resetCredits";
  import {
@@ -122,7 +122,7 @@ index 3ac2777ce5..f355d644f8 100644
    formatRunChange,
    formatRunPercent,
    limitKind,
-@@ -140,6 +142,7 @@ export function NewChatUsage({
+@@ -134,6 +136,7 @@ export function NewChatUsage({
        rows={rows.map((row) => ({
          driver: row.driver,
          name: row.name,
@@ -130,7 +130,7 @@ index 3ac2777ce5..f355d644f8 100644
          own: row.own,
          isDefault: row.driver === defaultDriver,
          effort: row.own ? effort : null,
-@@ -171,7 +174,14 @@ function UsageRows({
+@@ -165,7 +168,14 @@ function UsageRows({
    readonly ownLabel: string;
  }) {
    return (
@@ -146,7 +146,7 @@ index 3ac2777ce5..f355d644f8 100644
        {interactive ? (
          <SwitchableGrid
            threadId={threadId}
-@@ -329,6 +339,7 @@ function SidebarUsageRows({
+@@ -323,6 +333,7 @@ function SidebarUsageRows({
        rows={rows.map((row) => ({
          driver: row.driver,
          name: row.name,
@@ -154,7 +154,7 @@ index 3ac2777ce5..f355d644f8 100644
          own: row.own,
          isDefault: row.driver === defaultDriver,
          session: text.cell(row, "session", null),
-@@ -404,6 +415,7 @@ function RunUsage({
+@@ -398,6 +409,7 @@ function RunUsage({
    const shared = readings?.shared === true;
    const changes = limits.map((limit) => ({
      kind: limitKind(limit),
@@ -162,7 +162,7 @@ index 3ac2777ce5..f355d644f8 100644
      notable: limit.change !== null && limit.change >= NOTABLE_CHANGE,
      change:
        limit.change === null
-@@ -419,15 +431,27 @@ function RunUsage({
+@@ -413,15 +425,27 @@ function RunUsage({
            ),
    }));
  
@@ -193,10 +193,10 @@ index 3ac2777ce5..f355d644f8 100644
        isDefault: newest && row.driver === defaultDriver,
        session: cell("session"),
 diff --git a/apps/web/src/components/chat/runUsage.logic.test.ts b/apps/web/src/components/chat/runUsage.logic.test.ts
-index 4b459a6e05..c27f14ed06 100644
+index f79a154a67d..c278c51943c 100644
 --- a/apps/web/src/components/chat/runUsage.logic.test.ts
 +++ b/apps/web/src/components/chat/runUsage.logic.test.ts
-@@ -222,6 +222,7 @@ describe("liveProviderRows", () => {
+@@ -223,6 +223,7 @@ describe("liveProviderRows", () => {
        ["3p-5h", "session", 90],
        ["gemini-5h", "session", 5],
        ["gemini-weekly", "weekly", 1],
@@ -204,7 +204,7 @@ index 4b459a6e05..c27f14ed06 100644
      ]),
      provider("githubCopilot", [["premium", "session", 80]]),
    ];
-@@ -232,7 +233,8 @@ describe("liveProviderRows", () => {
+@@ -233,7 +234,8 @@ describe("liveProviderRows", () => {
        // Its session window has reset since its last reading.
        { driver: "codex", name: "Codex", session: 100, weekly: 88, own: false },
        { driver: "claudeAgent", name: "Claude", session: 1, weekly: 1, own: true },
@@ -214,8 +214,8 @@ index 4b459a6e05..c27f14ed06 100644
      ]);
    });
  
-@@ -272,11 +274,30 @@ describe("liveProviderRows", () => {
-     expect(pace(5)).not.toHaveProperty("weeklyPace");
+@@ -244,11 +246,30 @@ describe("liveProviderRows", () => {
+     expect(codex).toHaveProperty("weeklyResetsAt", later);
    });
  
 -  it("follows the pool the run's model spends and adds a provider that is not listed", () => {
@@ -251,10 +251,10 @@ index 4b459a6e05..c27f14ed06 100644
  
    it("asks again only for old readings, and not again right after a refusal", () => {
 diff --git a/apps/web/src/components/chat/runUsage.logic.ts b/apps/web/src/components/chat/runUsage.logic.ts
-index 89089459f6..195f8d9a79 100644
+index 7ade35ca3b6..7f7bf21a62c 100644
 --- a/apps/web/src/components/chat/runUsage.logic.ts
 +++ b/apps/web/src/components/chat/runUsage.logic.ts
-@@ -116,6 +116,19 @@ export function runTokens(
+@@ -104,6 +104,19 @@ export function runTokens(
    return known ? total : null;
  }
  
@@ -274,7 +274,7 @@ index 89089459f6..195f8d9a79 100644
  /** The session and weekly windows `model` spends. */
  export function runLimitWindows(
    provider: Pick<ServerProvider, "driver" | "usageLimits">,
-@@ -127,9 +140,9 @@ export function runLimitWindows(
+@@ -115,9 +128,9 @@ export function runLimitWindows(
        if (window.modelIds !== undefined && !window.modelIds.includes(model)) return false;
        if (!windowLimitsModel(window, model)) return false;
        // Antigravity meters Gemini and Claude/GPT models in separate pools.
@@ -287,7 +287,7 @@ index 89089459f6..195f8d9a79 100644
      })
      .map(({ id, kind, label, usedPercent, resetsAt }) => ({
        id,
-@@ -172,14 +185,16 @@ function windowsLeft(
+@@ -150,14 +163,16 @@ function windowsLeft(windows: ReadonlyArray<RunLimitWindow>, now: number) {
  }
  
  export interface ProviderRow extends ProviderLeft {
@@ -307,24 +307,19 @@ index 89089459f6..195f8d9a79 100644
   */
  export function liveProviderRows(
    providers: ReadonlyArray<
-@@ -201,27 +216,49 @@ export function liveProviderRows(
+@@ -179,23 +194,47 @@ export function liveProviderRows(
      provider: (typeof providers)[number] | undefined,
      model: string,
      isOwn: boolean,
 -  ): ProviderRow => ({
 -    driver,
 -    name,
--    ...windowsLeft(
--      provider ? runLimitWindows(provider, model) : [],
--      now,
--      provider?.usageLimits?.windows ?? [],
--    ),
+-    ...windowsLeft(provider ? runLimitWindows(provider, model) : [], now),
 -    ...(provider?.usageLimits ? { checkedAt: provider.usageLimits.checkedAt } : {}),
 -    own: isOwn,
 -  });
 +    pool?: AntigravityPool,
 +  ): ProviderRow => {
-+    const reported = provider?.usageLimits?.windows ?? [];
 +    const windows = provider ? runLimitWindows(provider, model) : [];
 +    return {
 +      driver,
@@ -336,7 +331,6 @@ index 89089459f6..195f8d9a79 100644
 +          ? windows
 +          : windows.filter((window) => antigravityPool(window.id) === pool),
 +        now,
-+        reported,
 +      ),
 +      ...(provider?.usageLimits ? { checkedAt: provider.usageLimits.checkedAt } : {}),
 +      own: isOwn,

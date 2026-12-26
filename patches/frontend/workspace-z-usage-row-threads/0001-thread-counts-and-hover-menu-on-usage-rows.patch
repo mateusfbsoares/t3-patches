@@ -1,0 +1,853 @@
+diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
+index 024ed762fb7..03864b3429b 100644
+--- a/apps/web/src/components/Sidebar.tsx
++++ b/apps/web/src/components/Sidebar.tsx
+@@ -312,6 +312,7 @@ import {
+ } from "../lib/threadSubgroupActions";
+ import { SidebarThreadPath } from "./sidebar/SidebarThreadPath";
+ import { SidebarTabSchema, SidebarThreadTabs, type SidebarTab } from "./sidebar/SidebarThreadTabs";
++import { ProviderThreadsPublisher } from "./sidebar/providerThreadsStore";
+ import { SidebarArchivedThreads } from "./sidebar/SidebarArchivedThreads";
+ import { useArchivedThreadSnapshots } from "../lib/archivedThreadsState";
+ import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
+@@ -4717,6 +4718,37 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+                 </SharedTooltipTrigger>
+               </div>
+             ) : null}
++            <ProviderThreadsPublisher
++              working={workingThreads}
++              inbox={inboxThreads}
++              snoozed={snoozedThreads}
++              archived={archivedThreads}
++              entriesByEnvironment={providerEntriesByEnvironment}
++              timestampFormat={timestampFormat}
++              projectNameOf={(thread) =>
++                projectDisplayNameByKey.get(`${thread.environmentId}:${thread.projectId}`) ?? null
++              }
++              environmentLabelOf={(thread) =>
++                environmentLabelById.get(thread.environmentId) ?? null
++              }
++              onOpenThread={(thread) =>
++                thread.archivedAt != null
++                  ? openArchivedThread(thread)
++                  : void navigateToThread(scopeThreadRef(thread.environmentId, thread.id))
++              }
++              onUnarchiveThread={(thread) =>
++                void unarchiveThread(scopeThreadRef(thread.environmentId, thread.id))
++              }
++              onOpenSideChat={(thread, sideChatId) =>
++                openSideChat(scopeThreadRef(thread.environmentId, thread.id), sideChatId)
++              }
++              onSnoozeThread={(thread, choice) =>
++                attemptSnooze(scopeThreadRef(thread.environmentId, thread.id), choice)
++              }
++              onUnsnoozeThread={(thread) =>
++                attemptUnsnooze(scopeThreadRef(thread.environmentId, thread.id))
++              }
++            />
+             {/* Search covers every tab. */}
+             {isSearchingThreads ? null : (
+               <SidebarThreadTabs
+diff --git a/apps/web/src/components/chat/RunUsageGrid.tsx b/apps/web/src/components/chat/RunUsageGrid.tsx
+index 5c4def96fb5..0fde3f5b789 100644
+--- a/apps/web/src/components/chat/RunUsageGrid.tsx
++++ b/apps/web/src/components/chat/RunUsageGrid.tsx
+@@ -5,12 +5,14 @@ import {
+   ArrowDownIcon,
+   ArrowUpIcon,
+   ChevronRightIcon,
++  CircleDashedIcon,
++  InboxIcon,
+   LockIcon,
+   StarIcon,
+   TicketIcon,
+   type LucideIcon,
+ } from "lucide-react";
+-import type { ReactNode } from "react";
++import { Fragment, type ReactElement, type ReactNode } from "react";
+ 
+ import { cn } from "../../lib/utils";
+ import { PROVIDER_PRESENTATION } from "../usage/usageProviders";
+@@ -34,6 +36,8 @@ export interface RunUsageGridRow {
+   readonly weekly?: LimitCell | undefined;
+   readonly tokens?: { readonly input: string; readonly output: string } | undefined;
+   readonly resets?: { readonly count: number; readonly timeLeft: string | null } | undefined;
++  /** Threads on this provider right now; absent where no sidebar lists them. */
++  readonly threads?: { readonly working: number; readonly inbox: number } | undefined;
+ }
+ 
+ /** Holds the place of a missing session limit, so the weekly one is not mistaken for it. */
+@@ -76,31 +80,31 @@ export function RunUsageGrid({
+   ownLabel,
+   actions,
+   compact = false,
++  wrapRow,
+ }: {
+   readonly rows: ReadonlyArray<RunUsageGridRow>;
+   /** What the arrow means, for screen readers. */
+   readonly ownLabel: string;
+   readonly actions?: RunUsageActions | undefined;
+   readonly compact?: boolean | undefined;
++  /** Adds to a clickable row, such as a hover card. */
++  readonly wrapRow?:
++    | ((row: RunUsageGridRow, button: ReactElement<Record<string, unknown>>) => ReactNode)
++    | undefined;
+ }) {
+   const gt = useGT();
++  const hasThreads = rows.some((row) => row.threads !== undefined);
+   const hasResets = rows.some((row) => row.resets !== undefined);
+   const hasTokens = rows.some((row) => row.tokens !== undefined);
+-  const gridCols = hasTokens
+-    ? hasResets
+-      ? "grid-cols-[repeat(7,auto)]"
+-      : "grid-cols-[repeat(6,auto)]"
+-    : hasResets
+-      ? "grid-cols-[repeat(5,auto)]"
+-      : "grid-cols-[repeat(4,auto)]";
++  const columns = 4 + (hasResets ? 1 : 0) + (hasTokens ? 2 : 0) + (hasThreads ? 1 : 0);
+   return (
+     <span
+       className={cn(
+         "grid w-fit items-center text-xs tabular-nums",
+-        gridCols,
+         compact ? "gap-x-1" : "gap-x-3",
+         actions ? "gap-y-0" : "gap-y-0.5",
+       )}
++      style={{ gridTemplateColumns: `repeat(${columns}, auto)` }}
+     >
+       {rows.map((row, index) => {
+         const { driver, name, own } = row;
+@@ -119,6 +123,25 @@ export function RunUsageGrid({
+             : row.pool === "3p"
+               ? gt`Switch every unlocked thread to ${{ name }} (other models).`
+               : gt`Switch every unlocked thread to ${{ name }}.`;
++        const button = actions ? (
++          <button
++            type="button"
++            className={cn(
++              ROW_CELLS,
++              compact ? "px-1" : "px-1.5",
++              "cursor-pointer rounded-md py-0.5 text-start outline-none transition-colors duration-100 hover:bg-foreground/[0.06] active:bg-foreground/[0.1] focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
++            )}
++            onClick={() =>
++              actions.onSwitch(driverKind, {
++                ...(row.pool ? { pool: row.pool } : {}),
++                ...(row.instanceId ? { instanceId: row.instanceId } : {}),
++              })
++            }
++          >
++            <span className="sr-only">{switchLabel}</span>
++            <RowCells row={row} compact={compact} hasResets={hasResets} columns={columns} />
++          </button>
++        ) : null;
+         return (
+           <span
+             key={rowKey}
+@@ -156,24 +179,8 @@ export function RunUsageGrid({
+                 </button>
+               ) : null}
+             </span>
+-            {actions ? (
+-              <button
+-                type="button"
+-                className={cn(
+-                  ROW_CELLS,
+-                  compact ? "px-1" : "px-1.5",
+-                  "cursor-pointer rounded-md py-0.5 text-start outline-none transition-colors duration-100 hover:bg-foreground/[0.06] active:bg-foreground/[0.1] focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+-                )}
+-                onClick={() =>
+-                  actions.onSwitch(driverKind, {
+-                    ...(row.pool ? { pool: row.pool } : {}),
+-                    ...(row.instanceId ? { instanceId: row.instanceId } : {}),
+-                  })
+-                }
+-              >
+-                <span className="sr-only">{switchLabel}</span>
+-                <RowCells row={row} compact={compact} hasResets={hasResets} />
+-              </button>
++            {button ? (
++              <Fragment>{wrapRow ? wrapRow(row, button) : button}</Fragment>
+             ) : (
+               <span
+                 className={cn(
+@@ -182,7 +189,7 @@ export function RunUsageGrid({
+                   actions && (compact ? "px-1" : "px-1.5"),
+                 )}
+               >
+-                <RowCells row={row} compact={compact} hasResets={hasResets} />
++                <RowCells row={row} compact={compact} hasResets={hasResets} columns={columns} />
+               </span>
+             )}
+           </span>
+@@ -199,10 +206,12 @@ function RowCells({
+   row,
+   compact,
+   hasResets,
++  columns,
+ }: {
+   readonly row: RunUsageGridRow;
+   readonly compact: boolean;
+   readonly hasResets: boolean;
++  readonly columns: number;
+ }) {
+   const gt = useGT();
+   const {
+@@ -217,6 +226,7 @@ function RowCells({
+     weekly,
+     tokens,
+     resets,
++    threads,
+   } = row;
+   const driverKind = ProviderDriverKind.make(driver);
+   const gap = compact ? undefined : "ml-3";
+@@ -305,10 +315,50 @@ function RowCells({
+           </Figure>
+         </>
+       ) : null}
++      {threads ? (
++        // The last column; the arrow sits outside this subgrid, so it counts one less here.
++        <span
++          className={cn("inline-flex items-center justify-end gap-1.5 whitespace-nowrap", gap)}
++          style={{ gridColumnStart: columns - 1 }}
++        >
++          <ThreadCount
++            icon={CircleDashedIcon}
++            count={threads.working}
++            label={gt`Working threads`}
++            className="text-info-foreground"
++          />
++          <ThreadCount icon={InboxIcon} count={threads.inbox} label={gt`Inbox threads`} />
++        </span>
++      ) : null}
+     </>
+   );
+ }
+ 
++function ThreadCount({
++  icon: Icon,
++  count,
++  label,
++  className,
++}: {
++  readonly icon: LucideIcon;
++  readonly count: number;
++  readonly label: string;
++  readonly className?: string;
++}) {
++  return (
++    <span
++      className={cn(
++        "inline-flex min-w-7 items-center justify-end gap-0.5 font-normal",
++        count === 0 ? "opacity-35" : className,
++      )}
++    >
++      <Icon aria-hidden className="size-3 shrink-0" />
++      <span className="sr-only">{label}</span>
++      {count}
++    </span>
++  );
++}
++
+ /** What is left, then the time until it refills. */
+ function Limit({ change, left, resetsIn, stale }: LimitCell) {
+   const gt = useGT();
+diff --git a/apps/web/src/components/chat/RunUsageLine.tsx b/apps/web/src/components/chat/RunUsageLine.tsx
+index 458494e51d8..93d9c06995b 100644
+--- a/apps/web/src/components/chat/RunUsageLine.tsx
++++ b/apps/web/src/components/chat/RunUsageLine.tsx
+@@ -35,6 +35,7 @@ import {
+   splitLimitChanges,
+   type ProviderRow,
+ } from "./runUsage.logic";
++import { ProviderThreadsPreview, useProviderThreads } from "../sidebar/ProviderThreadsPreview";
+ import { useProviderLock, setProviderLock } from "./providerLocks";
+ import { RunUsageGrid, type RunUsageGridRow } from "./RunUsageGrid";
+ import { useRunLimits } from "./runUsageStore";
+@@ -271,9 +272,37 @@ function SwitchableGrid({
+   const onUnlock = () => {
+     if (threadId !== null) setProviderLock(threadId, null);
+   };
++  const { value, threadsOf } = useProviderThreads();
++  const target = (row: RunUsageGridRow) => ({
++    driver: row.driver,
++    instanceId: row.instanceId,
++    pool: row.pool,
++  });
+   return (
+     <RunUsageGrid
+-      rows={rows}
++      rows={rows.map((row) => {
++        const groups = threadsOf(target(row));
++        return groups
++          ? {
++              ...row,
++              threads: { working: groups.working.length, inbox: groups.inbox.length },
++            }
++          : row;
++      })}
++      wrapRow={
++        value
++          ? (row, button) => (
++              <ProviderThreadsPreview
++                name={row.name}
++                target={target(row)}
++                side={compact ? "right" : "top"}
++                value={value}
++                threadsOf={threadsOf}
++                trigger={button}
++              />
++            )
++          : undefined
++      }
+       ownLabel={ownLabel}
+       compact={compact}
+       actions={{ locked, onSwitch, onUnlock }}
+diff --git a/apps/web/src/components/sidebar/ProviderThreadsPreview.browser.test.tsx b/apps/web/src/components/sidebar/ProviderThreadsPreview.browser.test.tsx
+new file mode 100644
+index 00000000000..d442b95eaf7
+--- /dev/null
++++ b/apps/web/src/components/sidebar/ProviderThreadsPreview.browser.test.tsx
+@@ -0,0 +1,130 @@
++import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
++import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
++import type { ServerProvider } from "@t3tools/contracts/server";
++import { createModelCapabilities } from "@t3tools/shared/model";
++import * as Atom from "effect/reactivity/Atom";
++import { afterEach, expect, it, vi } from "vite-plus/test";
++import { page } from "vite-plus/test/browser";
++
++import "~/index.css";
++import { render } from "../../../test/render";
++import { serverEnvironment } from "../../state/server";
++import { makeThreadFixture } from "../../test-fixtures";
++import { NewChatUsage } from "../chat/RunUsageLine";
++import { clearProviderThreads, publishProviderThreads } from "./providerThreadsStore";
++import type { SidebarProviderEntry } from "./SidebarThreadRow";
++
++const environmentId = EnvironmentId.make("local");
++const instanceId = ProviderInstanceId.make("codex");
++const driver = ProviderDriverKind.make("codex");
++const models = [
++  {
++    slug: "gpt-5.4",
++    name: "GPT-5.4",
++    isCustom: false,
++    capabilities: createModelCapabilities({
++      optionDescriptors: [
++        {
++          id: "reasoning_effort",
++          label: "Effort",
++          type: "select",
++          role: "reasoning",
++          currentValue: "low",
++          options: [
++            { id: "low", label: "Low" },
++            { id: "high", label: "High" },
++          ],
++        },
++      ],
++    }),
++  },
++];
++const provider = {
++  instanceId,
++  driver,
++  enabled: true,
++  installed: true,
++  version: null,
++  status: "ready",
++  auth: { status: "authenticated" },
++  checkedAt: "2026-12-26T12:00:00.000Z",
++  models,
++  slashCommands: [],
++  skills: [],
++  usageLimits: {
++    checkedAt: new Date().toISOString(),
++    windows: [
++      { id: "five_hour", kind: "session", label: "5h", usedPercent: 7 },
++      { id: "seven_day", kind: "weekly", label: "7d", usedPercent: 16 },
++    ],
++  },
++} as unknown as ServerProvider;
++const entries = new Map<string, SidebarProviderEntry>([
++  [instanceId, { instanceId, driverKind: driver, displayName: "Codex", enabled: true, models }],
++]);
++const thread = (id: string, title: string, effort: string) =>
++  makeThreadFixture({
++    environmentId,
++    projectId: ProjectId.make("web"),
++    id: ThreadId.make(id),
++    title,
++    modelSelection: {
++      instanceId,
++      model: "gpt-5.4",
++      options: [{ id: "reasoning_effort", value: effort }],
++    },
++  });
++
++afterEach(() => {
++  vi.restoreAllMocks();
++  clearProviderThreads();
++});
++
++it("counts a provider's threads on its row and lists them on hover, highest reasoning first", async () => {
++  vi.spyOn(serverEnvironment, "providersValueAtom").mockReturnValue(Atom.make([provider]));
++  const onOpenThread = vi.fn();
++  publishProviderThreads({
++    groups: {
++      working: [thread("w", "Working one", "low")],
++      inbox: [thread("a", "Low effort", "low"), thread("b", "High effort", "high")],
++      snoozed: [],
++      archived: [thread("z", "Old one", "low")],
++    },
++    entriesByEnvironment: new Map([[environmentId, entries]]),
++    timestampFormat: "24-hour",
++    actions: {
++      projectNameOf: () => "web",
++      environmentLabelOf: () => null,
++      onOpenThread,
++      onUnarchiveThread: vi.fn(),
++      onOpenSideChat: vi.fn(),
++      onSnoozeThread: vi.fn(),
++      onUnsnoozeThread: vi.fn(),
++    },
++  });
++
++  await using screen = await render(
++    <div className="p-4">
++      <NewChatUsage
++        threadId={ThreadId.make("new")}
++        environmentId={environmentId}
++        instanceId={instanceId}
++        driver={driver}
++        model="gpt-5.4"
++        effort="Low"
++      />
++    </div>,
++  );
++
++  const row = screen.getByRole("button", { name: /Switch every unlocked thread to Codex/ });
++  await expect.poll(() => row.element().textContent).toContain("Working threads1Inbox threads2");
++  await row.hover();
++  const preview = page.getByTestId("provider-threads-preview");
++  await expect.element(preview).toBeVisible();
++  const text = preview.element().textContent ?? "";
++  expect(text.indexOf("Working one")).toBeLessThan(text.indexOf("High effort"));
++  expect(text.indexOf("High effort")).toBeLessThan(text.indexOf("Low effort"));
++  expect(text.indexOf("Low effort")).toBeLessThan(text.indexOf("Old one"));
++  await preview.getByText("High effort").click();
++  expect(onOpenThread).toHaveBeenCalledOnce();
++});
+diff --git a/apps/web/src/components/sidebar/ProviderThreadsPreview.tsx b/apps/web/src/components/sidebar/ProviderThreadsPreview.tsx
+new file mode 100644
+index 00000000000..da880d20225
+--- /dev/null
++++ b/apps/web/src/components/sidebar/ProviderThreadsPreview.tsx
+@@ -0,0 +1,186 @@
++import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
++import { isThreadRunWorking } from "@t3tools/client-runtime/state/thread-inbox";
++import { scopeThreadRef } from "@t3tools/client-runtime/environment";
++import { useGT } from "gt-react";
++import { ArchiveRestoreIcon } from "lucide-react";
++import { useState, type ReactElement } from "react";
++
++import { useComposerDraftStore } from "../../composerDraftStore";
++import { getModelEffortLabel } from "../chat/modelEffortLabel";
++import { antigravityModelPool } from "../chat/runUsage.logic";
++import { PreviewCard, PreviewCardPopup, PreviewCardTrigger } from "../ui/preview-card";
++import {
++  threadsOnProvider,
++  type ProviderTarget,
++  type ProviderThreadSelection,
++} from "./providerThreads.logic";
++import {
++  PROVIDER_THREAD_GROUPS,
++  useProviderThreadsStore,
++  type ProviderThreadGroup,
++  type ProviderThreads,
++} from "./providerThreadsStore";
++import { PreviewThread } from "./SidebarThreadTabs";
++
++const EMPTY_ENTRIES: ProviderThreads["entriesByEnvironment"] extends ReadonlyMap<string, infer V>
++  ? V
++  : never = new Map();
++
++/** The model each thread is on: the running one while it works, else the one picked next. */
++function useThreadSelection(value: ProviderThreads | null) {
++  // Picking a model only writes a draft, so follow the drafts too.
++  useComposerDraftStore((store) => store.draftsByThreadKey);
++  return (thread: EnvironmentThreadShell): ProviderThreadSelection | null => {
++    const draft = useComposerDraftStore
++      .getState()
++      .getComposerDraft(scopeThreadRef(thread.environmentId, thread.id));
++    const queued =
++      !isThreadRunWorking(thread) && draft?.modelSelectionExplicit && draft.activeProvider
++        ? draft.modelSelectionByProvider[draft.activeProvider]
++        : undefined;
++    const selection = queued ?? thread.modelSelection;
++    const instanceId =
++      queued?.instanceId ??
++      thread.runtime?.providerInstanceId ??
++      thread.modelSelection.instanceId;
++    const entry = value?.entriesByEnvironment.get(thread.environmentId)?.get(instanceId);
++    if (!entry) return null;
++    return {
++      driver: entry.driverKind,
++      instanceId,
++      pool:
++        entry.driverKind === "antigravity"
++          ? (antigravityModelPool(selection.model) ?? "gemini")
++          : undefined,
++      effort: getModelEffortLabel(selection, entry.models, entry.driverKind),
++    };
++  };
++}
++
++export type ProviderThreadsOf = (
++  target: ProviderTarget,
++) => Readonly<Record<ProviderThreadGroup, ReadonlyArray<EnvironmentThreadShell>>> | null;
++
++/** Null until a sidebar has published its lists. */
++export function useProviderThreads(): {
++  readonly value: ProviderThreads | null;
++  readonly threadsOf: ProviderThreadsOf;
++} {
++  const value = useProviderThreadsStore((store) => store.value);
++  const selectionOf = useThreadSelection(value);
++  return {
++    value,
++    threadsOf: (target) => {
++      if (!value) return null;
++      const on = (group: ProviderThreadGroup) =>
++        threadsOnProvider(value.groups[group], selectionOf, target);
++      return {
++        working: on("working"),
++        inbox: on("inbox"),
++        snoozed: on("snoozed"),
++        archived: on("archived"),
++      };
++    },
++  };
++}
++
++/** A provider row's threads on hover, in the style of the sidebar tabs' previews. */
++export function ProviderThreadsPreview({
++  name,
++  target,
++  side,
++  value,
++  threadsOf,
++  trigger,
++}: {
++  readonly name: string;
++  readonly target: ProviderTarget;
++  readonly side: "right" | "top";
++  readonly value: ProviderThreads;
++  readonly threadsOf: ProviderThreadsOf;
++  readonly trigger: ReactElement<Record<string, unknown>>;
++}) {
++  const gt = useGT();
++  const [hovered, setHovered] = useState(false);
++  // A picker opened from a row lives outside the card, which must stay under it.
++  const [pickerOpen, setPickerOpen] = useState(false);
++  const open = hovered || pickerOpen;
++  const groups = open ? threadsOf(target) : null;
++  const labels: Record<ProviderThreadGroup, string> = {
++    working: gt({ context: "sidebar section" })`Working`,
++    inbox: gt({ context: "sidebar section" })`Inbox`,
++    snoozed: gt({ context: "sidebar section" })`Snoozed`,
++    archived: gt({ context: "sidebar section" })`Archived`,
++  };
++  const close = () => {
++    setPickerOpen(false);
++    setHovered(false);
++  };
++  const shown = groups ? PROVIDER_THREAD_GROUPS.filter((group) => groups[group].length > 0) : [];
++  const { actions } = value;
++  return (
++    <PreviewCard open={open} onOpenChange={setHovered}>
++      <PreviewCardTrigger delay={0} render={trigger} />
++      <PreviewCardPopup
++        side={side}
++        align="start"
++        onPointerEnter={() => setHovered(true)}
++        className="max-h-(--available-height) w-max max-w-[min(42rem,calc(100vw-2rem))] min-w-72 overflow-y-auto"
++      >
++        <div className="p-1 font-normal" data-testid="provider-threads-preview">
++          {shown.length === 0 ? (
++            <p className="px-2 py-1 text-xs text-muted-foreground">{gt`No threads on ${{ name }}`}</p>
++          ) : null}
++          {shown.map((group) => (
++            <section key={group}>
++              <p className="px-2 py-1 text-xs font-medium text-muted-foreground">
++                {labels[group]} <span className="tabular-nums">{groups![group].length}</span>
++              </p>
++              <ul aria-label={labels[group]}>
++                {groups![group].map((thread) => (
++                  <li
++                    key={`${thread.environmentId}:${thread.id}`}
++                    className="flex items-start gap-1 [content-visibility:auto] [contain-intrinsic-size:auto_3rem]"
++                  >
++                    <PreviewThread
++                      thread={thread}
++                      projectName={actions.projectNameOf(thread)}
++                      environmentLabel={actions.environmentLabelOf(thread)}
++                      providerEntryByInstanceId={
++                        value.entriesByEnvironment.get(thread.environmentId) ?? EMPTY_ENTRIES
++                      }
++                      timestampFormat={value.timestampFormat}
++                      onSnooze={(preset) => actions.onSnoozeThread(thread, preset)}
++                      onUnsnooze={() => actions.onUnsnoozeThread(thread)}
++                      onSnoozePickerOpenChange={group === "snoozed" ? setPickerOpen : undefined}
++                      onModelPickerOpenChange={setPickerOpen}
++                      onOpen={() => {
++                        close();
++                        actions.onOpenThread(thread);
++                      }}
++                      onOpenSideChat={(sideChatId) => {
++                        close();
++                        actions.onOpenSideChat(thread, sideChatId);
++                      }}
++                    />
++                    {group === "archived" ? (
++                      <button
++                        type="button"
++                        aria-label={gt`Unarchive`}
++                        title={gt`Unarchive without opening`}
++                        onClick={() => actions.onUnarchiveThread(thread)}
++                        className="mt-1 inline-flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-sm text-muted-foreground outline-hidden ring-ring hover:bg-accent hover:text-foreground focus-visible:ring-2"
++                      >
++                        <ArchiveRestoreIcon aria-hidden className="size-3.5" />
++                      </button>
++                    ) : null}
++                  </li>
++                ))}
++              </ul>
++            </section>
++          ))}
++        </div>
++      </PreviewCardPopup>
++    </PreviewCard>
++  );
++}
+diff --git a/apps/web/src/components/sidebar/SidebarThreadTabs.tsx b/apps/web/src/components/sidebar/SidebarThreadTabs.tsx
+index 6a7d537c916..c3df7e2d90d 100644
+--- a/apps/web/src/components/sidebar/SidebarThreadTabs.tsx
++++ b/apps/web/src/components/sidebar/SidebarThreadTabs.tsx
+@@ -316,7 +316,7 @@ export function SidebarThreadTabs({
+   );
+ }
+ 
+-function PreviewThread({
++export function PreviewThread({
+   thread,
+   projectName,
+   environmentLabel,
+diff --git a/apps/web/src/components/sidebar/providerThreads.logic.test.ts b/apps/web/src/components/sidebar/providerThreads.logic.test.ts
+new file mode 100644
+index 00000000000..ccf7e8b6ad1
+--- /dev/null
++++ b/apps/web/src/components/sidebar/providerThreads.logic.test.ts
+@@ -0,0 +1,31 @@
++import { describe, expect, it } from "vite-plus/test";
++
++import { threadsOnProvider, type ProviderThreadSelection } from "./providerThreads.logic";
++
++const on = (
++  driver: string,
++  effort: string | null,
++  pool?: "gemini" | "3p",
++): ProviderThreadSelection => ({ driver, instanceId: driver, effort, pool });
++
++describe("threadsOnProvider", () => {
++  const threads = [
++    { id: "low", selection: on("codex", "Low") },
++    { id: "other", selection: on("claudeAgent", "Max") },
++    { id: "xhigh", selection: on("codex", "Extra High") },
++    { id: "none", selection: on("codex", null) },
++    { id: "high", selection: on("codex", "High") },
++    { id: "gemini", selection: on("antigravity", "Low", "gemini") },
++    { id: "claude-gpt", selection: on("antigravity", "Low", "3p") },
++  ];
++  const ids = (driver: string, pool?: "gemini" | "3p") =>
++    threadsOnProvider(threads, (thread) => thread.selection, { driver, pool }).map(({ id }) => id);
++
++  it("keeps the provider's threads, highest reasoning first", () => {
++    expect(ids("codex")).toEqual(["xhigh", "high", "low", "none"]);
++  });
++
++  it("splits Antigravity by quota pool", () => {
++    expect(ids("antigravity", "3p")).toEqual(["claude-gpt"]);
++  });
++});
+diff --git a/apps/web/src/components/sidebar/providerThreads.logic.ts b/apps/web/src/components/sidebar/providerThreads.logic.ts
+new file mode 100644
+index 00000000000..5108c0b0d23
+--- /dev/null
++++ b/apps/web/src/components/sidebar/providerThreads.logic.ts
+@@ -0,0 +1,53 @@
++/** Which threads are on a provider row, grouped as its hover menu shows them. */
++export interface ProviderThreadSelection {
++  readonly driver: string;
++  readonly instanceId: string;
++  /** Antigravity's quota pool; undefined for other providers. */
++  readonly pool?: "gemini" | "3p" | undefined;
++  readonly effort: string | null;
++}
++
++export interface ProviderTarget {
++  readonly driver: string;
++  readonly instanceId?: string | undefined;
++  readonly pool?: "gemini" | "3p" | undefined;
++}
++
++export function isOnProvider(selection: ProviderThreadSelection, target: ProviderTarget): boolean {
++  if (selection.driver !== target.driver) return false;
++  if (target.pool !== undefined) return selection.pool === target.pool;
++  // Each ACP registry agent has its own row.
++  return target.driver !== "acpRegistry" || selection.instanceId === target.instanceId;
++}
++
++const EFFORT_RANK: ReadonlyArray<readonly [RegExp, number]> = [
++  [/ultra/, 8],
++  [/max/, 7],
++  [/x-?high|extra high/, 6],
++  [/high/, 5],
++  [/medium/, 4],
++  [/minimal/, 2],
++  [/low|light/, 3],
++];
++
++export function effortRank(effort: string | null): number {
++  const label = effort?.toLowerCase() ?? "";
++  return EFFORT_RANK.find(([pattern]) => pattern.test(label))?.[1] ?? 0;
++}
++
++/** The threads on this row, highest reasoning first; equal effort keeps the list's order. */
++export function threadsOnProvider<T>(
++  threads: ReadonlyArray<T>,
++  selectionOf: (thread: T) => ProviderThreadSelection | null,
++  target: ProviderTarget,
++): ReadonlyArray<T> {
++  return threads
++    .flatMap((thread) => {
++      const selection = selectionOf(thread);
++      return selection && isOnProvider(selection, target)
++        ? [{ thread, rank: effortRank(selection.effort) }]
++        : [];
++    })
++    .toSorted((left, right) => right.rank - left.rank)
++    .map(({ thread }) => thread);
++}
+diff --git a/apps/web/src/components/sidebar/providerThreadsStore.ts b/apps/web/src/components/sidebar/providerThreadsStore.ts
+new file mode 100644
+index 00000000000..7be000a2510
+--- /dev/null
++++ b/apps/web/src/components/sidebar/providerThreadsStore.ts
+@@ -0,0 +1,106 @@
++import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
++import type { ThreadId } from "@t3tools/contracts/baseSchemas";
++import type { TimestampFormat } from "@t3tools/contracts/settings";
++import { useEffect } from "react";
++import { create } from "zustand";
++
++import type { SnoozePreset } from "../Sidebar.snooze";
++import type { SidebarProviderEntry } from "./SidebarThreadRow";
++
++export const PROVIDER_THREAD_GROUPS = ["working", "inbox", "snoozed", "archived"] as const;
++export type ProviderThreadGroup = (typeof PROVIDER_THREAD_GROUPS)[number];
++
++export interface ProviderThreadActions {
++  projectNameOf: (thread: EnvironmentThreadShell) => string | null;
++  environmentLabelOf: (thread: EnvironmentThreadShell) => string | null;
++  onOpenThread: (thread: EnvironmentThreadShell) => void;
++  onUnarchiveThread: (thread: EnvironmentThreadShell) => void;
++  onOpenSideChat: (thread: EnvironmentThreadShell, sideChatId: ThreadId) => void;
++  onSnoozeThread: (
++    thread: EnvironmentThreadShell,
++    preset: Pick<SnoozePreset, "snoozedUntil">,
++  ) => void;
++  onUnsnoozeThread: (thread: EnvironmentThreadShell) => void;
++}
++
++export interface ProviderThreads {
++  readonly groups: Readonly<Record<ProviderThreadGroup, ReadonlyArray<EnvironmentThreadShell>>>;
++  readonly entriesByEnvironment: ReadonlyMap<string, ReadonlyMap<string, SidebarProviderEntry>>;
++  readonly timestampFormat: TimestampFormat;
++  readonly actions: ProviderThreadActions;
++}
++
++/** The sidebar's thread lists, shared with the usage rows, which also render outside it. */
++export const useProviderThreadsStore = create<{ value: ProviderThreads | null }>(() => ({
++  value: null,
++}));
++
++function sameThreads(
++  left: ReadonlyArray<EnvironmentThreadShell>,
++  right: ReadonlyArray<EnvironmentThreadShell>,
++  archived: boolean,
++): boolean {
++  return (
++    left.length === right.length &&
++    left.every((thread, index) => {
++      const other = right[index]!;
++      // Archived shells are rebuilt on every sidebar render, so compare what the menu shows.
++      return archived
++        ? thread.id === other.id &&
++            thread.environmentId === other.environmentId &&
++            thread.updatedAt === other.updatedAt
++        : thread === other;
++    })
++  );
++}
++
++/** Publishes the lists, leaving subscribers alone when nothing they show changed. */
++export function publishProviderThreads(next: ProviderThreads): void {
++  const current = useProviderThreadsStore.getState().value;
++  if (current) {
++    // Handlers change identity on each render; readers keep one object with the latest of each.
++    Object.assign(current.actions, next.actions);
++    if (
++      current.timestampFormat === next.timestampFormat &&
++      current.entriesByEnvironment === next.entriesByEnvironment &&
++      PROVIDER_THREAD_GROUPS.every((group) =>
++        sameThreads(current.groups[group], next.groups[group], group === "archived"),
++      )
++    ) {
++      return;
++    }
++    useProviderThreadsStore.setState({ value: { ...next, actions: current.actions } });
++    return;
++  }
++  useProviderThreadsStore.setState({ value: next });
++}
++
++export function clearProviderThreads(): void {
++  useProviderThreadsStore.setState({ value: null });
++}
++
++/** Renders nothing. A component of its own, so publishing does not undo the sidebar's memoization. */
++export function ProviderThreadsPublisher({
++  working,
++  inbox,
++  snoozed,
++  archived,
++  entriesByEnvironment,
++  timestampFormat,
++  ...actions
++}: ProviderThreadActions &
++  ProviderThreads["groups"] &
++  Pick<ProviderThreads, "entriesByEnvironment" | "timestampFormat">) {
++  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the usage rows live outside this tree
++  useEffect(() => {
++    publishProviderThreads({
++      groups: { working, inbox, snoozed, archived },
++      entriesByEnvironment,
++      timestampFormat,
++      actions,
++    });
++  });
++  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- drop the lists with the sidebar
++  useEffect(() => clearProviderThreads, []);
++  return null;
++}
