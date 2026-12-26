@@ -1,0 +1,216 @@
+#!/usr/bin/env python3
+"""The "Now" list: T3 Code threads whose window of opportunity is closing.
+
+  t3-now add --until 17:55 --reason "replies still noticed"   # this thread
+  t3-now remove                                              # goal done or window over
+  t3-now add --user            # the user asked for it; also undoes an earlier removal
+  t3-now remove --user         # the user asked; agents cannot add it again
+  t3-now list
+  t3-now serve                 # what the patched sidebar reads (127.0.0.1:47618)
+
+The thread is $T3CODE_THREAD_ID unless --thread says otherwise. --until takes HH:MM (today, or
+tomorrow if that passed), +15m, +2h or an ISO time. No AI: adding is the caller's judgment,
+expiring is this file's clock.
+"""
+import argparse
+import fcntl
+import json
+import os
+import re
+import sys
+from contextlib import contextmanager
+from datetime import datetime, timedelta, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+PORT = 47618
+FILE = Path(os.environ.get("T3_NOW_FILE", Path.home() / ".t3" / "now-threads.json"))
+LATE = timedelta(hours=1)  # how long an entry stays after its window closed
+UNDATED = timedelta(hours=24)  # how long an entry without a time stays
+BLOCK = timedelta(days=30)  # how long a removal by the user keeps agents away
+MAX_BODY = 4096
+THREAD_ID = re.compile(r"^[A-Za-z0-9_:.-]{1,200}$")
+# The desktop serves the patched frontend at t3code://app; a Vite dev server uses localhost.
+ORIGIN = re.compile(r"^(t3code://app|https?://(localhost|127\.0\.0\.1)(:\d+)?)$")
+
+
+def now():
+    return datetime.now(timezone.utc)
+
+
+def stamp(moment):
+    return moment.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def parsed(text):
+    return datetime.fromisoformat(text.replace("Z", "+00:00"))
+
+
+def parse_until(text):
+    relative = re.fullmatch(r"\+(\d+)([mh])", text)
+    if relative:
+        unit = "minutes" if relative[2] == "m" else "hours"
+        return now() + timedelta(**{unit: int(relative[1])})
+    clock = re.fullmatch(r"(\d{1,2}):(\d{2})", text)
+    if clock:
+        local = datetime.now().astimezone()
+        moment = local.replace(hour=int(clock[1]), minute=int(clock[2]), second=0, microsecond=0)
+        # A time that just passed is today's closing window; long past means tomorrow's.
+        return moment if local - moment < LATE else moment + timedelta(days=1)
+    moment = parsed(text)
+    return moment if moment.tzinfo else moment.astimezone()
+
+
+def expired(entry):
+    if entry.get("until"):
+        return now() > parsed(entry["until"]) + LATE
+    return now() > parsed(entry["addedAt"]) + UNDATED
+
+
+@contextmanager
+def state():
+    """The list, pruned, under a lock. Changes are written when the block ends."""
+    FILE.parent.mkdir(parents=True, exist_ok=True)
+    with open(FILE.with_suffix(".lock"), "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            data = json.loads(FILE.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            data = {}
+        except ValueError:
+            print(f"{FILE} is not valid JSON; starting a new list", file=sys.stderr)
+            data = {}
+        before = json.dumps(data, sort_keys=True)
+        data["entries"] = [e for e in data.get("entries", []) if not expired(e)]
+        data["blocked"] = {
+            k: v for k, v in data.get("blocked", {}).items() if now() < parsed(v) + BLOCK
+        }
+        yield data
+        if json.dumps(data, sort_keys=True) != before:
+            tmp = FILE.with_suffix(".tmp")
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as out:
+                json.dump(data, out, indent=2, ensure_ascii=False)
+            os.replace(tmp, FILE)
+
+
+def add(data, thread, until=None, reason="", user=False):
+    """False if the user took this thread out and the caller is not the user."""
+    if user:
+        data["blocked"].pop(thread, None)
+    elif thread in data["blocked"]:
+        return False
+    old = next((e for e in data["entries"] if e["threadId"] == thread), None)
+    entry = {
+        "threadId": thread,
+        "until": stamp(until) if until else old and old["until"],
+        "reason": reason or (old["reason"] if old else ""),
+        "addedAt": old["addedAt"] if old else stamp(now()),
+    }
+    data["entries"] = [e for e in data["entries"] if e["threadId"] != thread] + [entry]
+    return True
+
+
+def remove(data, thread, user=False):
+    data["entries"] = [e for e in data["entries"] if e["threadId"] != thread]
+    if user:
+        data["blocked"][thread] = stamp(now())
+
+
+class Handler(BaseHTTPRequestHandler):
+    def origin_ok(self):
+        origin = self.headers.get("Origin")
+        return origin is None or bool(ORIGIN.match(origin))
+
+    def reply(self, status, body=None):
+        content = b"" if body is None else json.dumps(body).encode()
+        self.send_response(status)
+        if self.origin_ok():
+            # t3code://app sends no Origin yet needs a CORS answer; web pages always send one.
+            self.send_header("Access-Control-Allow-Origin", self.headers.get("Origin") or "*")
+            self.send_header("Access-Control-Allow-Methods", "GET, POST")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type")
+            self.send_header("Access-Control-Allow-Private-Network", "true")
+            self.send_header("Vary", "Origin")
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(content)))
+        self.end_headers()
+        self.wfile.write(content)
+
+    def do_OPTIONS(self):
+        self.reply(204 if self.path == "/now" and self.origin_ok() else 403)
+
+    def do_GET(self):
+        if self.path != "/now" or not self.origin_ok():
+            return self.reply(403)
+        with state() as data:
+            entries = data["entries"]
+        self.reply(200, {"entries": entries})
+
+    def do_POST(self):
+        # The JSON content type forces a preflight, so no web page can write without one.
+        if (
+            self.path != "/now"
+            or not self.origin_ok()
+            or self.headers.get_content_type() != "application/json"
+        ):
+            return self.reply(403)
+        length = int(self.headers.get("Content-Length") or 0)
+        if not 0 < length <= MAX_BODY:
+            return self.reply(413)
+        try:
+            body = json.loads(self.rfile.read(length))
+            action, thread = body["action"], body["threadId"]
+            if action not in ("add", "remove", "done") or not THREAD_ID.match(thread):
+                raise ValueError
+        except (ValueError, KeyError, TypeError):
+            return self.reply(400)
+        with state() as data:
+            if action == "add":
+                add(data, thread, user=True)
+            else:
+                remove(data, thread, user=action == "remove")
+            entries = data["entries"]
+        self.reply(200, {"entries": entries})
+
+    def log_message(self, *args):
+        pass
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
+    parser.add_argument("command", choices=["add", "remove", "list", "serve"])
+    parser.add_argument("--thread", default=os.environ.get("T3CODE_THREAD_ID"))
+    parser.add_argument("--until")
+    parser.add_argument("--reason", default="")
+    parser.add_argument("--user", action="store_true", help="the user asked for this")
+    args = parser.parse_args()
+    if args.command == "serve":
+        ThreadingHTTPServer(("127.0.0.1", PORT), Handler).serve_forever()
+        return
+    if args.command == "list":
+        with state() as data:
+            print(json.dumps(data["entries"], indent=2, ensure_ascii=False))
+        return
+    if not args.thread or not THREAD_ID.match(args.thread):
+        parser.error("no thread: set T3CODE_THREAD_ID or pass --thread")
+    try:
+        until = parse_until(args.until) if args.until else None
+    except ValueError:
+        parser.error("--until takes HH:MM, +15m, +2h or an ISO time")
+    with state() as data:
+        if args.command == "remove":
+            remove(data, args.thread, user=args.user)
+            print("removed")
+            return
+        known = any(e["threadId"] == args.thread for e in data["entries"])
+        if not (args.user or until or known):
+            parser.error("say when the window closes with --until")
+        if add(data, args.thread, until, args.reason, args.user):
+            print("added")
+        else:
+            print("not added: the user took this thread out of Now")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,681 @@
+diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
+index d97739eab4..b128659d7a 100644
+--- a/apps/web/src/components/Sidebar.tsx
++++ b/apps/web/src/components/Sidebar.tsx
+@@ -222,6 +222,7 @@ import {
+ } from "./threadActionMenu.logic";
+ import { closeThreadPopout, isThreadPoppedOut, threadPopoutsSupported } from "../threadPopoutStore";
+ import { isThreadTabPinned, pinThreadTab, unpinThreadTab } from "../pinnedThreadTabsStore";
++import { changeNowThread, isNowThread } from "../nowThreadsStore";
+ import { popOutThread } from "../threadPopoutActions";
+ import {
+   applySidebarThreadDrop,
+@@ -4369,6 +4370,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+                 branch: thread.branch ?? null,
+                 isPinned,
+                 isTabPinned: isThreadTabPinned(threadRef),
++                isNow: isNowThread(threadRef.threadId),
+                 isSettled,
+                 isSnoozed,
+                 canSnoozeNow: canSnooze(thread, { now: new Date().toISOString() }),
+@@ -4454,6 +4456,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+           case "unpin":
+             attemptUnpin(threadRef);
+             return;
++          case "mark-now":
++            changeNowThread("add", threadRef.threadId);
++            return;
++          case "unmark-now":
++            changeNowThread("remove", threadRef.threadId);
++            return;
+           case "pin-tab":
+             pinThreadTab(threadRef);
+             return;
+diff --git a/apps/web/src/components/chat/RunUsageLine.tsx b/apps/web/src/components/chat/RunUsageLine.tsx
+index ada4a537f2..86c84b7475 100644
+--- a/apps/web/src/components/chat/RunUsageLine.tsx
++++ b/apps/web/src/components/chat/RunUsageLine.tsx
+@@ -423,7 +423,7 @@ function SidebarUsageRows({
+       environmentId={environmentId}
+       interactive
+       compact
+-      className="mx-auto mt-1.5 px-0.5"
++      className="mt-1.5"
+       ownLabel={gt`Selected provider`}
+       rows={rows.map((row) => ({
+         driver: row.driver,
+diff --git a/apps/web/src/components/sidebar/PinnedThreadTabs.browser.test.tsx b/apps/web/src/components/sidebar/PinnedThreadTabs.browser.test.tsx
+index e76b1a0a99..9433636d4f 100644
+--- a/apps/web/src/components/sidebar/PinnedThreadTabs.browser.test.tsx
++++ b/apps/web/src/components/sidebar/PinnedThreadTabs.browser.test.tsx
+@@ -13,6 +13,7 @@ import {
+ import { expect, it, vi } from "vite-plus/test";
+ import { page } from "vite-plus/test/browser";
+ 
++import { useNowThreadsStore } from "~/nowThreadsStore";
+ import { pinThreadTab, usePinnedThreadTabsStore } from "~/pinnedThreadTabsStore";
+ import { render } from "../../../test/render";
+ import { PinnedThreadTabs } from "./PinnedThreadTabs";
+@@ -21,6 +22,8 @@ const shells = vi.hoisted(() => new Map<string, unknown>());
+ vi.mock("../../state/entities", async (importOriginal) => ({
+   ...(await importOriginal<typeof import("../../state/entities")>()),
+   useThreadShell: (ref: { threadId: string } | null) => shells.get(ref?.threadId ?? "") ?? null,
++  useThreadRefs: () =>
++    ["thread-0", "thread-1"].map((threadId) => ({ environmentId: "environment", threadId })),
+ }));
+ 
+ function pinTabs(count: number) {
+@@ -146,3 +149,27 @@ it("shows each thread's status at the right edge of its tab and nothing when idl
+   expect(page.getByRole("img").elements()).toHaveLength(2);
+   shells.clear();
+ });
++
++it("shows Now threads first with their countdown, once each", async () => {
++  pinTabs(2);
++  vi.spyOn(window, "fetch").mockRejectedValue(new Error("no service in tests"));
++  useNowThreadsStore.setState({
++    entries: [{ threadId: "thread-1", until: null, reason: "", addedAt: "2026-12-26T00:00:00Z" }],
++  });
++  await using _tabs = await render(
++    <div style={{ display: "flex", width: 240, height: 72, overflow: "hidden" }}>
++      <PinnedThreadTabs onBackdrop={false} />
++    </div>,
++  );
++  const now = page.getByRole("button", { name: /^Open Now thread/ });
++  await expect.element(now).toBeVisible();
++  await expect.element(now).toHaveTextContent("now");
++  expect(page.getByRole("button", { name: /^Open pinned tab/ }).elements()).toHaveLength(1);
++  expect(now.element().getBoundingClientRect().top).toBeLessThan(
++    page
++      .getByRole("button", { name: /^Open pinned tab/ })
++      .element()
++      .getBoundingClientRect().top,
++  );
++  useNowThreadsStore.setState({ entries: [] });
++});
+diff --git a/apps/web/src/components/sidebar/PinnedThreadTabs.tsx b/apps/web/src/components/sidebar/PinnedThreadTabs.tsx
+index 0a024686e1..bee7bf1b4d 100644
+--- a/apps/web/src/components/sidebar/PinnedThreadTabs.tsx
++++ b/apps/web/src/components/sidebar/PinnedThreadTabs.tsx
+@@ -3,13 +3,22 @@ import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+ import { useParams, useRouter } from "@tanstack/react-router";
+ import { useGT } from "gt-react";
+-import { PinIcon, XIcon } from "lucide-react";
+-import { useEffect, useRef, useState } from "react";
++import { PinIcon, XIcon, ZapIcon } from "lucide-react";
++import {
++  type MouseEvent as ReactMouseEvent,
++  useEffect,
++  useRef,
++  useState,
++  useSyncExternalStore,
++} from "react";
+ 
++import { readLocalApi } from "~/localApi";
+ import { observeResize } from "~/lib/observeResize";
+ import { cn } from "~/lib/utils";
++import { nowBadge, type NowEntry, sortNowEntries } from "../../nowThreads.logic";
++import { changeNowThread, useNowThreadsPolling, useNowThreadsStore } from "../../nowThreadsStore";
+ import { unpinThreadTab, usePinnedThreadTabsStore } from "../../pinnedThreadTabsStore";
+-import { useQuietThreadShell, useThreadShell } from "../../state/entities";
++import { useQuietThreadShell, useThreadRefs, useThreadShell } from "../../state/entities";
+ import { buildThreadRouteParams } from "../../threadRoutes";
+ import { useUiStateStore } from "../../uiStateStore";
+ import { resolveThreadLastVisitedAt } from "../Sidebar.logic";
+@@ -102,6 +111,122 @@ function PinnedThreadTabStatus({
+   );
+ }
+ 
++const NOW_TAB_CLASS = {
++  now: "bg-destructive/20 font-semibold text-destructive-foreground ring-1 ring-inset ring-destructive hover:bg-destructive/30",
++  soon: "bg-warning/15 font-medium text-warning-foreground ring-1 ring-inset ring-warning/70 hover:bg-warning/25",
++  later: "bg-muted/50 text-muted-foreground ring-1 ring-inset ring-border hover:bg-accent/70",
++} as const;
++
++const CLOCK_STEP_MS = 15_000;
++const readClock = () => Math.floor(Date.now() / CLOCK_STEP_MS) * CLOCK_STEP_MS;
++
++function subscribeClock(onTick: () => void) {
++  const timer = setInterval(onTick, CLOCK_STEP_MS);
++  return () => clearInterval(timer);
++}
++
++/** Right-click on a "Now" tab: take the thread out. */
++async function showNowTabMenu(event: ReactMouseEvent, threadId: string, label: string) {
++  event.preventDefault();
++  event.stopPropagation();
++  const api = readLocalApi();
++  if (!api) return;
++  const clicked = await api.contextMenu.show([{ id: "unmark-now", label }], {
++    x: event.clientX,
++    y: event.clientY,
++  });
++  if (clicked === "unmark-now") changeNowThread("remove", threadId);
++}
++
++/** A settled or deleted thread has nothing left to hurry for. */
++function NowThreadWatcher({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
++  const shell = useQuietThreadShell(threadRef);
++  const settledOrDeleted =
++    shell !== null && (shell.settledOverride === "settled" || shell.deletedAt != null);
++  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- drops a thread from Now once it is settled or deleted
++  useEffect(() => {
++    if (settledOrDeleted) changeNowThread("done", threadRef.threadId);
++  }, [settledOrDeleted, threadRef.threadId]);
++  return null;
++}
++
++function NowThreadTabButton({
++  threadRef,
++  entry,
++  time,
++  active,
++  onActivate,
++}: {
++  readonly threadRef: ScopedThreadRef;
++  readonly entry: NowEntry;
++  readonly time: number;
++  readonly active: boolean;
++  readonly onActivate: () => void;
++}) {
++  const title = useThreadTitle(threadRef);
++  const gt = useGT();
++  const { level, label } = nowBadge(entry.until, time);
++  const removeLabel = gt`Remove from Now`;
++  return (
++    <div
++      className="group/pinned-tab relative flex h-4 min-w-0 items-center [-webkit-app-region:no-drag]"
++      data-active={active ? "true" : undefined}
++      data-now-thread-tab={level}
++    >
++      <SharedTooltipTrigger
++        render={
++          <button
++            type="button"
++            aria-current={active ? "page" : undefined}
++            aria-label={gt`Open Now thread: ${title}`}
++            className={cn(
++              "flex h-full w-full min-w-0 cursor-pointer items-center gap-1 rounded-sm px-1.5 text-left text-3xs leading-none outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring",
++              NOW_TAB_CLASS[level],
++            )}
++            onClick={onActivate}
++            onContextMenu={(event) => void showNowTabMenu(event, entry.threadId, removeLabel)}
++          />
++        }
++        label={entry.reason ? `${title} · ${entry.reason}` : title}
++        side="bottom"
++      >
++        <ZapIcon className="size-2.5 shrink-0" />
++        <span className="min-w-0 truncate">{title}</span>
++        <span className="ml-auto shrink-0 pl-1 font-semibold tabular-nums">{label}</span>
++        <PinnedThreadTabStatus threadRef={threadRef} className="ml-0" />
++      </SharedTooltipTrigger>
++    </div>
++  );
++}
++
++function NowThreadTabMenuItem({
++  threadRef,
++  entry,
++  time,
++  onActivate,
++}: {
++  readonly threadRef: ScopedThreadRef;
++  readonly entry: NowEntry;
++  readonly time: number;
++  readonly onActivate: () => void;
++}) {
++  const title = useThreadTitle(threadRef);
++  const gt = useGT();
++  const removeLabel = gt`Remove from Now`;
++  return (
++    <MenuItem
++      onClick={onActivate}
++      onContextMenu={(event) => void showNowTabMenu(event, entry.threadId, removeLabel)}
++    >
++      <ZapIcon className="size-3.5 shrink-0 text-destructive" />
++      <span className="min-w-0 flex-1 truncate">{title}</span>
++      <span className="shrink-0 text-destructive-foreground">
++        {nowBadge(entry.until, time).label}
++      </span>
++    </MenuItem>
++  );
++}
++
+ /** Automatically unpins a tab when its thread is settled or deleted. */
+ function PinnedThreadTabWatcher({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
+   const shell = useQuietThreadShell(threadRef);
+@@ -233,15 +358,30 @@ export function PinnedThreadTabs({ onBackdrop }: { readonly onBackdrop: boolean
+       ? scopeThreadRef(EnvironmentId.make(params.environmentId), ThreadId.make(params.threadId))
+       : null;
+   const currentKey = currentThreadRef ? scopedThreadKey(currentThreadRef) : null;
++  useNowThreadsPolling();
++  const nowEntries = useNowThreadsStore((state) => state.entries);
++  const threadRefs = useThreadRefs(nowEntries.length > 0);
++  // The clock the countdowns follow.
++  const time = useSyncExternalStore(subscribeClock, readClock);
+   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears the return target once the user leaves the pinned tab they jumped to
+   useEffect(() => {
+     if (returnTargetRef.current && currentKey !== returnTargetRef.current.forKey) {
+       returnTargetRef.current = null;
+     }
+   }, [currentKey]);
+-  if (tabs.length === 0) return null;
+-  const { cols, rows, visible } = layoutTabs(tabs.length, size.width, size.height);
+-  const rest = tabs.slice(visible);
++  const nowTabs = sortNowEntries(nowEntries).flatMap((entry) => {
++    const threadRef = threadRefs.find((ref) => ref.threadId === entry.threadId);
++    return threadRef ? [{ key: scopedThreadKey(threadRef), threadRef, entry }] : [];
++  });
++  // "Now" comes first, and a pinned thread that is also "Now" shows only there.
++  const allTabs: ReadonlyArray<{
++    readonly key: string;
++    readonly threadRef: ScopedThreadRef;
++    readonly entry?: NowEntry;
++  }> = [...nowTabs, ...tabs.filter((tab) => !nowTabs.some((now) => now.key === tab.key))];
++  if (allTabs.length === 0) return null;
++  const { cols, rows, visible } = layoutTabs(allTabs.length, size.width, size.height);
++  const rest = allTabs.slice(visible);
+   const menuLabel = visible === 0 ? gt`Pinned tabs` : gt`More pinned tabs`;
+   const isActive = (threadRef: ScopedThreadRef) =>
+     params.environmentId === threadRef.environmentId && params.threadId === threadRef.threadId;
+@@ -293,14 +433,24 @@ export function PinnedThreadTabs({ onBackdrop }: { readonly onBackdrop: boolean
+           {visible === 0 ? rest.length : `+${rest.length}`}
+         </SharedTooltipTrigger>
+         <MenuPopup align="start" className="max-w-80">
+-          {rest.map(({ key, threadRef }) => (
+-            <PinnedThreadTabMenuItem
+-              key={key}
+-              threadRef={threadRef}
+-              active={isActive(threadRef)}
+-              onActivate={() => activateTab(key, threadRef)}
+-            />
+-          ))}
++          {rest.map(({ key, threadRef, entry }) =>
++            entry ? (
++              <NowThreadTabMenuItem
++                key={key}
++                threadRef={threadRef}
++                entry={entry}
++                time={time}
++                onActivate={() => activateTab(key, threadRef)}
++              />
++            ) : (
++              <PinnedThreadTabMenuItem
++                key={key}
++                threadRef={threadRef}
++                active={isActive(threadRef)}
++                onActivate={() => activateTab(key, threadRef)}
++              />
++            ),
++          )}
+         </MenuPopup>
+       </Menu>
+     ) : null;
+@@ -318,6 +468,9 @@ export function PinnedThreadTabs({ onBackdrop }: { readonly onBackdrop: boolean
+       {tabs.map(({ key, threadRef }) => (
+         <PinnedThreadTabWatcher key={key} threadRef={threadRef} />
+       ))}
++      {nowTabs.map(({ key, threadRef }) => (
++        <NowThreadWatcher key={key} threadRef={threadRef} />
++      ))}
+       {visible > 0 ? (
+         <div
+           className="grid min-w-0 flex-1 grid-flow-col gap-0.5"
+@@ -326,15 +479,28 @@ export function PinnedThreadTabs({ onBackdrop }: { readonly onBackdrop: boolean
+             gridTemplateRows: `repeat(${rows}, ${TAB_HEIGHT}px)`,
+           }}
+         >
+-          {tabs.slice(0, visible).map(({ key, threadRef }, index) => (
+-            <PinnedThreadTabButton
+-              key={key}
+-              threadRef={threadRef}
+-              active={isActive(threadRef)}
+-              onBackdrop={onBackdropAt(index)}
+-              onActivate={() => activateTab(key, threadRef)}
+-            />
+-          ))}
++          {allTabs
++            .slice(0, visible)
++            .map(({ key, threadRef, entry }, index) =>
++              entry ? (
++                <NowThreadTabButton
++                  key={key}
++                  threadRef={threadRef}
++                  entry={entry}
++                  time={time}
++                  active={isActive(threadRef)}
++                  onActivate={() => activateTab(key, threadRef)}
++                />
++              ) : (
++                <PinnedThreadTabButton
++                  key={key}
++                  threadRef={threadRef}
++                  active={isActive(threadRef)}
++                  onBackdrop={onBackdropAt(index)}
++                  onActivate={() => activateTab(key, threadRef)}
++                />
++              ),
++            )}
+           {menu}
+         </div>
+       ) : (
+diff --git a/apps/web/src/components/sidebar/SidebarChrome.tsx b/apps/web/src/components/sidebar/SidebarChrome.tsx
+index fc5337df74..8cb34bad31 100644
+--- a/apps/web/src/components/sidebar/SidebarChrome.tsx
++++ b/apps/web/src/components/sidebar/SidebarChrome.tsx
+@@ -9,7 +9,6 @@ import type { ReactNode } from "react";
+ import { T, useGT } from "gt-react";
+ import { memo } from "react";
+ import { Link, useLocation, useNavigate, useRouter } from "@tanstack/react-router";
+-import { PinnedThreadTabs } from "./PinnedThreadTabs";
+ 
+ import { useAtomValue } from "@effect/atom-react";
+ import { useEnvironmentIdentificationMode } from "../../hooks/useSettings";
+@@ -81,7 +80,7 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
+   return (
+     <div
+       className={cn(
+-        // Brand + history on the left, thread actions on the right; pinned tabs fill the space between.
++        // Brand + history on the left, thread actions on the right.
+         "relative grid shrink-0 grid-cols-[auto_minmax(0,1fr)] grid-rows-[var(--workspace-topbar-height)_auto] gap-x-2 pr-3 pb-1",
+         isElectron && "drag-region",
+       )}
+@@ -123,12 +122,6 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
+           {actions}
+         </div>
+       ) : null}
+-      {/* Absolute so the tabs fill both rows without growing them. */}
+-      <div className="relative z-10 col-start-2 row-span-2 row-start-1 min-w-0">
+-        <div className="absolute inset-x-0 top-[calc((var(--workspace-topbar-height)-2rem)/2)] bottom-0 flex">
+-          <PinnedThreadTabs onBackdrop={onBackdrop} />
+-        </div>
+-      </div>
+     </div>
+   );
+ });
+diff --git a/apps/web/src/components/sidebar/SidebarThreadHeader.tsx b/apps/web/src/components/sidebar/SidebarThreadHeader.tsx
+index f3fd4120d0..c8a37011bc 100644
+--- a/apps/web/src/components/sidebar/SidebarThreadHeader.tsx
++++ b/apps/web/src/components/sidebar/SidebarThreadHeader.tsx
+@@ -10,8 +10,11 @@ import {
+ import { useStore } from "zustand";
+ 
+ import { cn } from "~/lib/utils";
++import { useNowThreadsStore } from "../../nowThreadsStore";
++import { usePinnedThreadTabsStore } from "../../pinnedThreadTabsStore";
+ import { SidebarUsage } from "../chat/RunUsageLine";
+ import { Button } from "../ui/button";
++import { PinnedThreadTabs } from "./PinnedThreadTabs";
+ import { SidebarInput, SidebarMenuButton } from "../ui/sidebar";
+ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+ import { textDirection } from "~/textDirection";
+@@ -48,6 +51,9 @@ export function SidebarThreadHeader({
+   onClearSearch,
+ }: SidebarThreadHeaderProps) {
+   const gt = useGT();
++  const pinnedCount = usePinnedThreadTabsStore((state) => state.tabs.length);
++  const nowCount = useNowThreadsStore((state) => state.entries.length);
++  const hasTabs = pinnedCount + nowCount > 0;
+   return (
+     <>
+       {searchOpen ? (
+@@ -82,7 +88,21 @@ export function SidebarThreadHeader({
+           </div>
+         </div>
+       ) : null}
+-      <SidebarUsage />
++      {/* Provider limits hug the left edge; "Now" and pinned tabs take the room beside them. */}
++      <div className="flex items-stretch gap-1.5">
++        <div className="min-w-0 shrink empty:hidden">
++          <SidebarUsage />
++        </div>
++        {/* Absolute so the tabs fill the rows' height without growing it. */}
++        <div
++          className={cn("relative min-w-24 flex-1", hasTabs && "mt-1.5 min-h-[34px]")}
++          data-sidebar-header-tabs
++        >
++          <div className="absolute inset-0 flex">
++            <PinnedThreadTabs onBackdrop={false} />
++          </div>
++        </div>
++      </div>
+     </>
+   );
+ }
+diff --git a/apps/web/src/components/threadActionMenu.logic.ts b/apps/web/src/components/threadActionMenu.logic.ts
+index 31672286dd..916fd2b4af 100644
+--- a/apps/web/src/components/threadActionMenu.logic.ts
++++ b/apps/web/src/components/threadActionMenu.logic.ts
+@@ -16,6 +16,8 @@ export type ThreadActionMenuId =
+   | "unpin"
+   | "pin-tab"
+   | "unpin-tab"
++  | "mark-now"
++  | "unmark-now"
+   | "settle"
+   | "unsettle"
+   | "auto-settle"
+@@ -134,6 +136,7 @@ export interface ThreadActionMenuState {
+   readonly branch: string | null;
+   readonly isPinned: boolean;
+   readonly isTabPinned?: boolean;
++  readonly isNow?: boolean;
+   readonly isSettled: boolean;
+   readonly autoSettleEnabled: boolean;
+   readonly isSnoozed: boolean;
+@@ -189,6 +192,8 @@ export function threadActionRequiresOperate(action: ThreadActionMenuId): boolean
+     "popout",
+     "pin-tab",
+     "unpin-tab",
++    "mark-now",
++    "unmark-now",
+     "use-generated-title",
+     "new-thread-on-branch",
+     "project-settings",
+@@ -437,6 +442,13 @@ export function buildSidebarThreadMenuItems(
+             : { id: "pin" as const, label: resolve(msg({ context: "verb, pin the thread" })`Pin`) },
+         ]
+       : []),
++    ...(state.isNow !== undefined && (state.isNow || !state.isSettled)
++      ? [
++          state.isNow
++            ? { id: "unmark-now" as const, label: resolve(msg("Remove from Now")) }
++            : { id: "mark-now" as const, label: resolve(msg("Mark as Now")) },
++        ]
++      : []),
+     ...(state.isTabPinned !== undefined && (state.isTabPinned || !state.isSettled)
+       ? [
+           state.isTabPinned
+@@ -651,6 +663,13 @@ export function buildThreadActionMenuItems(
+             : { id: "pin" as const, label: resolve(msg("Pin thread")), icon: "pin" },
+         ]
+       : []),
++    ...(state.isNow !== undefined && (state.isNow || !state.isSettled)
++      ? [
++          state.isNow
++            ? { id: "unmark-now" as const, label: resolve(msg("Remove from Now")), icon: "zap-off" }
++            : { id: "mark-now" as const, label: resolve(msg("Mark as Now")), icon: "zap" },
++        ]
++      : []),
+     ...(state.isTabPinned !== undefined && (state.isTabPinned || !state.isSettled)
+       ? [
+           state.isTabPinned
+diff --git a/apps/web/src/hooks/useThreadActionMenu.ts b/apps/web/src/hooks/useThreadActionMenu.ts
+index 3dd7431ea6..921fbb085a 100644
+--- a/apps/web/src/hooks/useThreadActionMenu.ts
++++ b/apps/web/src/hooks/useThreadActionMenu.ts
+@@ -38,6 +38,7 @@ import { copyThreadReference } from "../lib/copyThreadReference";
+ import { popOutThread } from "../threadPopoutActions";
+ import { closeThreadPopout, isThreadPoppedOut, threadPopoutsSupported } from "../threadPopoutStore";
+ import { isThreadTabPinned, pinThreadTab, unpinThreadTab } from "../pinnedThreadTabsStore";
++import { changeNowThread, isNowThread } from "../nowThreadsStore";
+ import {
+   hasManualThreadTitle,
+   unlockManualThreadTitle,
+@@ -169,10 +170,13 @@ export function useThreadActionMenu(input: {
+         branch: thread.branch ?? null,
+         isPinned: thread.pinnedAt != null,
+         isTabPinned: isThreadTabPinned(threadRef),
++        isNow: isNowThread(threadRef.threadId),
+         isSettled: supports.settlement && thread.settledOverride === "settled",
+         autoSettleEnabled: thread.autoSettleDisabledAt == null,
+         isSnoozed:
+-          supports.snooze && thread.archivedAt == null && effectiveSnoozed(thread, { now: now.toISOString() }),
++          supports.snooze &&
++          thread.archivedAt == null &&
++          effectiveSnoozed(thread, { now: now.toISOString() }),
+         canSnoozeNow: thread.archivedAt == null && canSnooze(thread, { now: now.toISOString() }),
+         isRegeneratingTitle,
+         hasManualTitle: hasManualThreadTitle(threadRef.environmentId, threadRef.threadId),
+@@ -318,6 +322,12 @@ export function useThreadActionMenu(input: {
+           );
+           return;
+         }
++        case "mark-now":
++          changeNowThread("add", threadRef.threadId);
++          return;
++        case "unmark-now":
++          changeNowThread("remove", threadRef.threadId);
++          return;
+         case "pin-tab":
+           pinThreadTab(threadRef);
+           return;
+diff --git a/apps/web/src/nowThreads.logic.test.ts b/apps/web/src/nowThreads.logic.test.ts
+new file mode 100644
+index 0000000000..64a5b57c38
+--- /dev/null
++++ b/apps/web/src/nowThreads.logic.test.ts
+@@ -0,0 +1,30 @@
++import { describe, expect, it } from "vite-plus/test";
++
++import { nowBadge, sortNowEntries } from "./nowThreads.logic";
++
++const now = Date.parse("2026-12-26T20:00:00Z");
++const at = (minutes: number) => new Date(now + minutes * 60_000).toISOString();
++
++describe("nowBadge", () => {
++  it("escalates as the window closes", () => {
++    expect(nowBadge(at(180), now)).toEqual({ level: "later", label: "3h" });
++    expect(nowBadge(at(40), now)).toEqual({ level: "soon", label: "40m" });
++    expect(nowBadge(at(12), now)).toEqual({ level: "now", label: "12m" });
++    expect(nowBadge(at(0), now)).toEqual({ level: "now", label: "now" });
++    expect(nowBadge(at(-12), now)).toEqual({ level: "now", label: "12m late" });
++    expect(nowBadge(null, now)).toEqual({ level: "now", label: "now" });
++  });
++});
++
++describe("sortNowEntries", () => {
++  it("puts undated entries first, then the earliest window", () => {
++    const entry = (threadId: string, until: string | null) => ({
++      threadId,
++      until,
++      reason: "",
++      addedAt: at(0),
++    });
++    const sorted = sortNowEntries([entry("b", at(60)), entry("a", at(5)), entry("c", null)]);
++    expect(sorted.map((item) => item.threadId)).toEqual(["c", "a", "b"]);
++  });
++});
+diff --git a/apps/web/src/nowThreads.logic.ts b/apps/web/src/nowThreads.logic.ts
+new file mode 100644
+index 0000000000..f3ad93d81a
+--- /dev/null
++++ b/apps/web/src/nowThreads.logic.ts
+@@ -0,0 +1,31 @@
++/** How close a "Now" thread's window is to closing, and the short text on its tab. */
++export type NowLevel = "later" | "soon" | "now";
++
++/* oxlint-disable t3code/no-untranslated-copy -- short English countdowns, like other local patches */
++export function nowBadge(
++  until: string | null,
++  nowMs: number,
++): { readonly level: NowLevel; readonly label: string } {
++  if (until === null) return { level: "now", label: "now" };
++  const minutes = Math.ceil((Date.parse(until) - nowMs) / 60_000);
++  if (minutes < 0) return { level: "now", label: `${-minutes}m late` };
++  if (minutes === 0) return { level: "now", label: "now" };
++  if (minutes <= 15) return { level: "now", label: `${minutes}m` };
++  if (minutes <= 60) return { level: "soon", label: `${minutes}m` };
++  return { level: "later", label: `${Math.floor(minutes / 60)}h` };
++}
++
++export interface NowEntry {
++  readonly threadId: string;
++  readonly until: string | null;
++  readonly reason: string;
++  readonly addedAt: string;
++}
++
++/* oxlint-enable t3code/no-untranslated-copy */
++
++/** Undated first (they mean "right now"), then the window that closes first. */
++export function sortNowEntries(entries: ReadonlyArray<NowEntry>): ReadonlyArray<NowEntry> {
++  const rank = (entry: NowEntry) => (entry.until === null ? 0 : Date.parse(entry.until));
++  return entries.toSorted((a, b) => rank(a) - rank(b) || a.addedAt.localeCompare(b.addedAt));
++}
+diff --git a/apps/web/src/nowThreadsStore.ts b/apps/web/src/nowThreadsStore.ts
+new file mode 100644
+index 0000000000..141d8cdabd
+--- /dev/null
++++ b/apps/web/src/nowThreadsStore.ts
+@@ -0,0 +1,58 @@
++import { useEffect } from "react";
++import { create } from "zustand";
++
++import type { NowEntry } from "./nowThreads.logic";
++
++/** The local Now Threads service. It owns the list, so agents and this app see the same one. */
++export const NOW_THREADS_URL = "http://127.0.0.1:47618/now";
++const POLL_MS = 3_000;
++
++export const useNowThreadsStore = create<{ readonly entries: ReadonlyArray<NowEntry> }>(() => ({
++  entries: [],
++}));
++
++export function isNowThread(threadId: string): boolean {
++  return useNowThreadsStore.getState().entries.some((entry) => entry.threadId === threadId);
++}
++
++function apply(body: unknown): void {
++  const entries = (body as { readonly entries?: unknown } | null)?.entries;
++  if (!Array.isArray(entries)) return;
++  // Most polls change nothing; keep the same array so nothing renders again.
++  if (JSON.stringify(entries) === JSON.stringify(useNowThreadsStore.getState().entries)) return;
++  useNowThreadsStore.setState({ entries: entries as ReadonlyArray<NowEntry> });
++}
++
++async function request(init?: RequestInit): Promise<void> {
++  try {
++    const response = await fetch(NOW_THREADS_URL, { ...init, signal: AbortSignal.timeout(2_000) });
++    if (response.ok) apply(await response.json());
++  } catch {
++    // Without the service there is no list to show; the next poll tries again.
++  }
++}
++
++/**
++ * "add" and "remove" are the user's word: a removal keeps agents from adding the thread again.
++ * "done" only drops it, for a thread that was settled or deleted.
++ */
++export function changeNowThread(action: "add" | "remove" | "done", threadId: string): void {
++  const { entries } = useNowThreadsStore.getState();
++  if (action !== "add") {
++    apply({ entries: entries.filter((entry) => entry.threadId !== threadId) });
++  }
++  void request({
++    method: "POST",
++    headers: { "Content-Type": "application/json" },
++    body: JSON.stringify({ action, threadId }),
++  });
++}
++
++export function useNowThreadsPolling(): void {
++  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- polls the local Now Threads service while mounted
++  useEffect(() => {
++    void request();
++    const timer = setInterval(() => void request(), POLL_MS);
++    return () => clearInterval(timer);
++  }, []);
++}

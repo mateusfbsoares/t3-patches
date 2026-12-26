@@ -1,0 +1,6 @@
+[Unit]
+Description=Serve the "Now" list of time-sensitive T3 Code threads
+
+[Service]
+Restart=on-failure
+RestartSec=5

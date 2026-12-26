@@ -1,0 +1,21 @@
+# Now Threads
+
+Threads whose window of opportunity is closing stay in sight as tinted tabs with a countdown, so they are not lost among the others.
+
+- The provider usage rows sit at the left edge of the sidebar. **Now** threads and pinned tabs fill the room beside them, instead of the top of the sidebar.
+- A **Now** tab is grey while its window is more than an hour away, amber within the hour, and red within 15 minutes, with no time set, or once it is late. The window that closes first comes first.
+- Right-click any thread in the sidebar (or open its header menu) and choose **Mark as Now** or **Remove from Now**. Right-click a **Now** tab to remove it.
+- A thread leaves by itself an hour after its time, after 24 hours if it has none, or when it is settled or deleted.
+- Agents can add and remove their own threads with the `t3-now` command of the [Now Threads service](../../../services/now-threads), which also keeps the list. A thread you removed is not added again by an agent.
+- New text appears in English in every language.
+
+Requires [Pinned Thread Tabs](../pinned-thread-tabs) and [Response Usage](../response-usage), and applies after every other patch, hence the folder's name. Install the service too:
+
+```bash
+services/now-threads/install.sh
+./install.sh
+```
+
+Then [activate the frontend](../../../README.md#activate-once). Without the service, nothing is marked.
+
+**Retire when** upstream keeps time-sensitive threads in view.
