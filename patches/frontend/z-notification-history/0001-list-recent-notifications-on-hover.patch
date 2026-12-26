@@ -1,0 +1,466 @@
+diff --git a/apps/web/src/components/ThreadNotificationCoordinator.tsx b/apps/web/src/components/ThreadNotificationCoordinator.tsx
+index d2c29b52d2..ad12cc5895 100644
+--- a/apps/web/src/components/ThreadNotificationCoordinator.tsx
++++ b/apps/web/src/components/ThreadNotificationCoordinator.tsx
+@@ -51,6 +51,7 @@ import {
+ import { isThreadPoppedOut, isThreadPopoutFocused, revealThreadPopout } from "../threadPopoutStore";
+ import { toastManager } from "./ui/toast";
+ import { headerThreadNotices } from "../headerThreadNotices";
++import { headerNoticeHistory } from "../headerNoticeHistory";
+ import { threadSettledByUser } from "../threadSettledByUser";
+ import { selectProjectGroupingSettings } from "@t3tools/client-runtime/state/project-grouping";
+ import {
+@@ -337,6 +338,15 @@ export function startThreadNotifications(
+     const threadRef = { environmentId, threadId: thread.id };
+     // A thread watched in its own focused window needs no toast or OS notification.
+     if (isThreadPopoutFocused(threadRef)) return;
++    // Kept however it is delivered: header, toast or system notification.
++    if (!isViewing(environmentId, thread)) {
++      headerNoticeHistory.record({
++        title,
++        description: thread.title,
++        tone: kind === "completion" ? "success" : status === "failed" ? "error" : "warning",
++        threadRef,
++      });
++    }
+     const openThread = () =>
+       void router.navigate({
+         to: "/$environmentId/$threadId",
+diff --git a/apps/web/src/components/chat/HeaderNoticeHistory.tsx b/apps/web/src/components/chat/HeaderNoticeHistory.tsx
+new file mode 100644
+index 0000000000..69345f851c
+--- /dev/null
++++ b/apps/web/src/components/chat/HeaderNoticeHistory.tsx
+@@ -0,0 +1,153 @@
++import { useRouter } from "@tanstack/react-router";
++import { useGT } from "gt-react";
++import { CircleAlertIcon, CircleCheckIcon, HistoryIcon, InfoIcon } from "lucide-react";
++import { useState } from "react";
++
++import { useThreadLines } from "~/components/sidebar/threadSummaryStore";
++import { useHeaderNoticeHistory, type NoticeHistoryEntry } from "~/headerNoticeHistory";
++import { resolveThreadOpenRoute } from "~/lib/sideChatPane";
++import { cn } from "~/lib/utils";
++import { useThreadShell } from "~/state/entities";
++import { revealThreadPopout } from "~/threadPopoutStore";
++
++const toneIcon = {
++  success: <CircleCheckIcon aria-hidden className="size-3.5 text-success-foreground" />,
++  warning: <CircleAlertIcon aria-hidden className="size-3.5 text-warning-foreground" />,
++  error: <CircleAlertIcon aria-hidden className="size-3.5 text-destructive-foreground" />,
++  info: <InfoIcon aria-hidden className="size-3.5 text-info-foreground" />,
++};
++
++/** The time alone for today, with the day for anything older. */
++const when = (at: number) => {
++  const date = new Date(at);
++  const time = date.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
++  return date.toDateString() === new Date().toDateString()
++    ? time
++    : `${date.toLocaleDateString(undefined, { day: "numeric", month: "short" })} ${time}`;
++};
++
++const rowClass = "flex w-full min-w-0 items-start gap-2 rounded-md px-2 py-1.5 text-left text-xs";
++
++function RowContent(props: { entry: NoticeHistoryEntry; description: string }) {
++  return (
++    <>
++      <span className="mt-px shrink-0">{toneIcon[props.entry.tone]}</span>
++      <span className="flex min-w-0 flex-1 flex-col">
++        <span className="truncate font-medium text-foreground">{props.entry.title}</span>
++        {props.description ? (
++          <span className="truncate text-muted-foreground">{props.description}</span>
++        ) : null}
++      </span>
++      <span className="shrink-0 text-muted-foreground/70 tabular-nums">{when(props.entry.at)}</span>
++    </>
++  );
++}
++
++function ThreadRow(props: {
++  entry: NoticeHistoryEntry;
++  threadRef: NonNullable<NoticeHistoryEntry["threadRef"]>;
++  onOpened: () => void;
++}) {
++  const { entry, threadRef } = props;
++  const router = useRouter();
++  const shell = useThreadShell(threadRef);
++  // A deleted or disconnected thread has nothing to open.
++  if (!shell) {
++    return (
++      <div className={rowClass}>
++        <RowContent entry={entry} description={entry.description} />
++      </div>
++    );
++  }
++  return <OpenableRow {...props} shell={shell} router={router} />;
++}
++
++function OpenableRow(props: {
++  entry: NoticeHistoryEntry;
++  threadRef: NonNullable<NoticeHistoryEntry["threadRef"]>;
++  onOpened: () => void;
++  shell: NonNullable<ReturnType<typeof useThreadShell>>;
++  router: ReturnType<typeof useRouter>;
++}) {
++  const { entry, threadRef, shell } = props;
++  const { title } = useThreadLines(shell);
++  // Notices that name the thread follow its current generated title.
++  const description =
++    entry.description === shell.title ? (title ?? shell.title) : entry.description;
++  return (
++    <button
++      type="button"
++      className={cn(rowClass, "cursor-pointer hover:bg-foreground/8")}
++      onClick={() => {
++        props.onOpened();
++        if (revealThreadPopout(threadRef)) return;
++        void props.router.navigate({
++          to: "/$environmentId/$threadId",
++          params: resolveThreadOpenRoute(threadRef, shell, false),
++        });
++      }}
++    >
++      <RowContent entry={entry} description={description} />
++    </button>
++  );
++}
++
++/** A header button that lists the latest notifications on hover, whether or not one is up. */
++export function HeaderNoticeHistory(props: { className?: string }) {
++  const gt = useGT();
++  const entries = useHeaderNoticeHistory();
++  const [open, setOpen] = useState(false);
++  const close = () => setOpen(false);
++  return (
++    <div
++      data-slot="header-notice-history"
++      className={cn("relative shrink-0 [-webkit-app-region:no-drag]", props.className)}
++      onPointerEnter={() => setOpen(true)}
++      onPointerLeave={close}
++      onBlur={(event) => {
++        if (!event.currentTarget.contains(event.relatedTarget)) close();
++      }}
++      onKeyDown={(event) => {
++        if (event.key !== "Escape" || !open) return;
++        event.stopPropagation();
++        close();
++      }}
++    >
++      <button
++        type="button"
++        className="flex size-6 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-foreground/6 hover:text-foreground"
++        aria-label={gt`Notification history`}
++        aria-expanded={open}
++        onClick={() => setOpen(true)}
++      >
++        <HistoryIcon aria-hidden className="size-3.5" />
++      </button>
++      {open ? (
++        <div className="absolute top-full right-0 z-50 pt-1">
++          <div className="dropdown-glass flex max-h-[min(32rem,70vh)] w-96 max-w-[80vw] flex-col gap-0.5 overflow-y-auto rounded-lg p-1.5 text-popover-foreground shadow-[0_16px_40px_-18px_rgb(0_0_0/55%)] dark:shadow-[0_18px_44px_-18px_rgb(0_0_0/80%)]">
++            {entries.length === 0 ? (
++              <span className="px-2 py-1.5 text-muted-foreground text-xs">
++                {gt`No notifications yet`}
++              </span>
++            ) : (
++              entries.map((entry) =>
++                entry.threadRef ? (
++                  <ThreadRow
++                    key={`${entry.at}:${entry.threadRef.threadId}`}
++                    entry={entry}
++                    threadRef={entry.threadRef}
++                    onOpened={close}
++                  />
++                ) : (
++                  <div key={`${entry.at}:${entry.title}`} className={rowClass}>
++                    <RowContent entry={entry} description={entry.description} />
++                  </div>
++                ),
++              )
++            )}
++          </div>
++        </div>
++      ) : null}
++    </div>
++  );
++}
+diff --git a/apps/web/src/components/chat/HeaderThreadNotices.tsx b/apps/web/src/components/chat/HeaderThreadNotices.tsx
+index 4e2bbd1c34..08578e3d32 100644
+--- a/apps/web/src/components/chat/HeaderThreadNotices.tsx
++++ b/apps/web/src/components/chat/HeaderThreadNotices.tsx
+@@ -2,6 +2,7 @@ import { useGT } from "gt-react";
+ import { CheckCheckIcon, ChevronDownIcon, XIcon } from "lucide-react";
+ import { useEffect, useState } from "react";
+ 
++import { HeaderNoticeHistory } from "~/components/chat/HeaderNoticeHistory";
+ import { useThreadLines } from "~/components/sidebar/threadSummaryStore";
+ import { ThreadHoverCard, ThreadHoverCardTrigger } from "~/components/ThreadHoverCard";
+ import { Button } from "~/components/ui/button";
+@@ -141,17 +142,18 @@ export function HeaderThreadNotices(props: { className?: string }) {
+   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- counts mounted headers so the coordinator falls back to toasts when none can show notices
+   useEffect(() => headerThreadNotices.registerHost(), []);
+   const [newest, ...older] = notices;
+-  if (!newest) return null;
++  // One tree with or without a notice, so the history stays open when one arrives or goes.
+   return (
+     <div
+-      data-slot="header-thread-notices"
++      data-slot={newest ? "header-thread-notices" : undefined}
+       className={cn(
++        "relative flex items-center gap-1 [-webkit-app-region:no-drag]",
+         // Everything the title leaves free, and never squeezed out by a long one.
+-        "relative flex min-w-[min(16rem,35%)] flex-1 items-center gap-1 [-webkit-app-region:no-drag]",
++        newest ? "min-w-[min(16rem,35%)] flex-1" : "shrink-0",
+         props.className,
+       )}
+     >
+-      <NoticeRow notice={newest} className="flex-1" />
++      {newest ? <NoticeRow notice={newest} className="flex-1" /> : null}
+       {older.length > 0 ? (
+         <div
+           className="relative shrink-0"
+@@ -191,6 +193,7 @@ export function HeaderThreadNotices(props: { className?: string }) {
+           ) : null}
+         </div>
+       ) : null}
++      <HeaderNoticeHistory />
+     </div>
+   );
+ }
+diff --git a/apps/web/src/components/chat/headerNoticeHistory.browser.test.tsx b/apps/web/src/components/chat/headerNoticeHistory.browser.test.tsx
+new file mode 100644
+index 0000000000..8d4acfc5b4
+--- /dev/null
++++ b/apps/web/src/components/chat/headerNoticeHistory.browser.test.tsx
+@@ -0,0 +1,108 @@
++import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
++import { page } from "vite-plus/test/browser";
++import { expect, it, vi } from "vite-plus/test";
++
++import "~/index.css";
++import { headerNoticeHistory } from "~/headerNoticeHistory";
++import { headerThreadNotices } from "~/headerThreadNotices";
++import { render } from "../../../test/render";
++import { ToastProvider, toastManager } from "../ui/toast";
++import { HeaderThreadNotices } from "./HeaderThreadNotices";
++
++const navigate = vi.fn();
++
++vi.mock(import("@tanstack/react-router"), async (importOriginal) => ({
++  ...(await importOriginal()),
++  useRouter: () => ({ navigate }) as never,
++}));
++
++vi.mock(import("~/state/entities"), async (importOriginal) => {
++  const actual = await importOriginal();
++  return {
++    ...actual,
++    useThreadShell: (ref) =>
++      ref?.threadId === "live"
++        ? ({
++            id: ref.threadId,
++            environmentId: ref.environmentId,
++            title: "A live thread",
++            lineage: {},
++            itemCount: 0,
++            visibleItemCount: 0,
++          } as unknown as ReturnType<typeof actual.useThreadShell>)
++        : null,
++  };
++});
++
++const header = () => (
++  <div style={{ width: 900 }} className="flex h-12 items-center">
++    <HeaderThreadNotices className="ml-auto" />
++  </div>
++);
++
++const history = () => page.getByRole("button", { name: "Notification history" });
++const reset = {
++  [Symbol.dispose]: () => {
++    headerThreadNotices.closeAll();
++    headerNoticeHistory.clear();
++  },
++};
++
++it("lists the latest ten notifications on hover with no notice showing", async () => {
++  await page.viewport(1000, 700);
++  headerNoticeHistory.clear();
++  using _reset = reset;
++  await using screen = await render(header());
++  await history().hover();
++  await expect.element(page.getByText("No notifications yet")).toBeVisible();
++  for (let index = 1; index <= 12; index += 1) {
++    headerNoticeHistory.record({
++      title: "Thread completed",
++      description: `Thread ${index}`,
++      tone: "success",
++    });
++  }
++  await expect.element(page.getByText("Thread 12", { exact: true })).toBeVisible();
++  await expect.element(page.getByText("Thread 3", { exact: true })).toBeVisible();
++  expect(page.getByText("Thread 2", { exact: true }).query()).toBeNull();
++  expect(screen.container.querySelector("[data-slot=header-thread-notices]")).toBeNull();
++});
++
++it("keeps one entry per event, and opens its thread after the notice is gone", async () => {
++  await page.viewport(1000, 700);
++  headerNoticeHistory.clear();
++  navigate.mockClear();
++  using _reset = reset;
++  const entry = {
++    title: "Input needed",
++    description: "A live thread",
++    tone: "warning" as const,
++    threadRef: {
++      environmentId: EnvironmentId.make("environment"),
++      threadId: ThreadId.make("live"),
++    },
++  };
++  headerNoticeHistory.record(entry);
++  headerNoticeHistory.record(entry);
++  await using _screen = await render(header());
++  await history().hover();
++  await page.getByRole("button", { name: /Input needed/ }).click();
++  expect(navigate).toHaveBeenCalledOnce();
++});
++
++it("remembers header feedback next to a notice that is still up", async () => {
++  await page.viewport(1000, 700);
++  headerNoticeHistory.clear();
++  using _reset = reset;
++  await using _screen = await render(<ToastProvider>{header()}</ToastProvider>);
++  const toastId = toastManager.add({
++    type: "success",
++    title: "Default model set",
++    description: "For new threads.",
++    data: { placement: "chat-header" },
++  });
++  await history().hover();
++  await expect.poll(() => page.getByText("Default model set").elements().length).toBe(2);
++  toastManager.close(toastId);
++  await expect.poll(() => page.getByText("Default model set").elements().length).toBe(1);
++});
+diff --git a/apps/web/src/components/chat/headerThreadNotices.browser.test.tsx b/apps/web/src/components/chat/headerThreadNotices.browser.test.tsx
+index de7854e912..a7f09fbb77 100644
+--- a/apps/web/src/components/chat/headerThreadNotices.browser.test.tsx
++++ b/apps/web/src/components/chat/headerThreadNotices.browser.test.tsx
+@@ -255,5 +255,9 @@ it("gives the notice all the room the title leaves free", async () => {
+     Number.parseFloat(style.columnGap);
+   expect(notice.getBoundingClientRect().width).toBeCloseTo(free, 0);
+   const pill = notice.querySelector("[data-header-thread-notice]")!;
+-  expect(pill.getBoundingClientRect().width).toBeCloseTo(free, 0);
++  // The history button keeps its place after the notice.
++  const history = notice.querySelector('[data-slot="header-notice-history"]')!;
++  const taken =
++    history.getBoundingClientRect().width + Number.parseFloat(getComputedStyle(notice).columnGap);
++  expect(pill.getBoundingClientRect().width).toBeCloseTo(free - taken, 0);
+ });
+diff --git a/apps/web/src/components/ui/toast.tsx b/apps/web/src/components/ui/toast.tsx
+index 9b8780c057..8812659916 100644
+--- a/apps/web/src/components/ui/toast.tsx
++++ b/apps/web/src/components/ui/toast.tsx
+@@ -26,6 +26,7 @@ import {
+ 
+ import { cn } from "~/lib/utils";
+ import { headerThreadNotices } from "~/headerThreadNotices";
++import { headerNoticeHistory } from "~/headerNoticeHistory";
+ import { Button, buttonVariants } from "~/components/ui/button";
+ import { useComposerDraftStore } from "~/composerDraftStore";
+ import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
+@@ -119,6 +120,14 @@ const headerToastIds = new Map<ToastId, number>();
+ const toastManager: BaseToastManager = {
+   ...bufferedToastManager,
+   add(options) {
++    if (options.data?.placement === "chat-header" && typeof options.title === "string") {
++      headerNoticeHistory.record({
++        title: options.title,
++        description: typeof options.description === "string" ? options.description : "",
++        tone: options.type === "success" ? "success" : "warning",
++        ...(options.data.threadRef ? { threadRef: options.data.threadRef } : {}),
++      });
++    }
+     if (
+       options.data?.placement !== "chat-header" ||
+       options.type !== "success" ||
+diff --git a/apps/web/src/headerNoticeHistory.ts b/apps/web/src/headerNoticeHistory.ts
+new file mode 100644
+index 0000000000..8ba5764def
+--- /dev/null
++++ b/apps/web/src/headerNoticeHistory.ts
+@@ -0,0 +1,74 @@
++import type { ScopedThreadRef } from "@t3tools/contracts/environment";
++import { useSyncExternalStore } from "react";
++
++import type { HeaderThreadNoticeTone } from "./headerThreadNotices";
++
++export type NoticeHistoryEntry = {
++  title: string;
++  description: string;
++  tone: HeaderThreadNoticeTone;
++  threadRef?: ScopedThreadRef;
++  at: number;
++};
++
++const STORAGE_KEY = "t3code:notification-history:v1";
++const LIMIT = 10;
++// Every window announces the same event, so a repeat this close is the same notification.
++const SAME_EVENT_MS = 10_000;
++const EMPTY: ReadonlyArray<NoticeHistoryEntry> = [];
++
++let cachedRaw: string | null = null;
++let cached = EMPTY;
++const listeners = new Set<() => void>();
++
++const read = (): ReadonlyArray<NoticeHistoryEntry> => {
++  try {
++    const raw = window.localStorage.getItem(STORAGE_KEY);
++    if (raw !== cachedRaw) {
++      cachedRaw = raw;
++      const parsed: unknown = raw === null ? [] : JSON.parse(raw);
++      cached = Array.isArray(parsed) ? (parsed as NoticeHistoryEntry[]) : EMPTY;
++    }
++  } catch {
++    cached = EMPTY;
++  }
++  return cached;
++};
++
++const isSameEvent = (a: NoticeHistoryEntry, b: NoticeHistoryEntry) =>
++  a.title === b.title &&
++  a.description === b.description &&
++  a.threadRef?.threadId === b.threadRef?.threadId &&
++  Math.abs(a.at - b.at) < SAME_EVENT_MS;
++
++/** The latest notifications, newest first, kept across restarts and shared by every window. */
++export const headerNoticeHistory = {
++  record(notice: Omit<NoticeHistoryEntry, "at">) {
++    const entry = { ...notice, at: Date.now() };
++    const next = [entry, ...read().filter((other) => !isSameEvent(entry, other))].slice(0, LIMIT);
++    try {
++      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
++    } catch {
++      // History is a convenience; a full or blocked storage must not break the notification.
++      return;
++    }
++    for (const listener of listeners) listener();
++  },
++  clear() {
++    window.localStorage.removeItem(STORAGE_KEY);
++    for (const listener of listeners) listener();
++  },
++};
++
++const subscribe = (listener: () => void) => {
++  listeners.add(listener);
++  window.addEventListener("storage", listener);
++  return () => {
++    listeners.delete(listener);
++    window.removeEventListener("storage", listener);
++  };
++};
++
++export function useHeaderNoticeHistory(): ReadonlyArray<NoticeHistoryEntry> {
++  return useSyncExternalStore(subscribe, read, () => EMPTY);
++}
