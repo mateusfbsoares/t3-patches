@@ -1,0 +1,65 @@
+diff --git a/apps/web/src/components/Sidebar.tabs.browser.test.tsx b/apps/web/src/components/Sidebar.tabs.browser.test.tsx
+index 6feea3cce7..97be7f5fb8 100644
+--- a/apps/web/src/components/Sidebar.tabs.browser.test.tsx
++++ b/apps/web/src/components/Sidebar.tabs.browser.test.tsx
+@@ -646,10 +646,11 @@ it("shows the group of the hovered thread below the tabs and in its card, else o
+     await userEvent.hover(row("Open member"));
+     await expect.element(line).toHaveTextContent("Path group \u203a Path subgroup");
+     await expect
+-      .poll(() =>
+-        [...document.querySelectorAll("[data-thread-group-path]")].filter(
+-          (path) => !line.element().contains(path),
+-        ).length,
++      .poll(
++        () =>
++          [...document.querySelectorAll("[data-thread-group-path]")].filter(
++            (path) => !line.element().contains(path),
++          ).length,
+       )
+       .toBe(1);
+ 
+@@ -661,3 +662,15 @@ it("shows the group of the hovered thread below the tabs and in its card, else o
+     assignSubgroupIn([open], group.id, null);
+   }
+ });
++
++it("closes the thread preview while a preview row's snooze picker is open", async () => {
++  setup();
++  await page.viewport(1753, 957);
++  vi.mocked(useQuietThreadShells).mockReturnValue(threads);
++  await using screen = await render(ui(304));
++  await screen.getByRole("tab", { name: "Snoozed 1" }).hover();
++  const preview = page.getByTestId("sidebar-tab-preview");
++  await preview.getByRole("button", { name: "Change snooze duration" }).hover();
++  await expect.element(page.getByTestId("snooze-hover-picker")).toBeVisible();
++  await expect.element(page.getByTestId("sidebar-thread-hover-preview")).not.toBeInTheDocument();
++});
+diff --git a/apps/web/src/components/sidebar/SidebarThreadTabs.tsx b/apps/web/src/components/sidebar/SidebarThreadTabs.tsx
+index d0e24aabf4..d461dc088c 100644
+--- a/apps/web/src/components/sidebar/SidebarThreadTabs.tsx
++++ b/apps/web/src/components/sidebar/SidebarThreadTabs.tsx
+@@ -433,7 +433,11 @@ export function PreviewThread({
+             timestampFormat={timestampFormat}
+             onSnooze={onSnooze}
+             onUnsnooze={onUnsnooze}
+-            onOpenChange={onSnoozePickerOpenChange}
++            onOpenChange={(open) => {
++              // The picker opens where the thread preview would sit.
++              if (open) closeSidebarThreadHoverPreview();
++              onSnoozePickerOpenChange?.(open);
++            }}
+             side="right"
+             align="start"
+             sideOffset={10}
+@@ -462,7 +466,10 @@ export function PreviewThread({
+             providerEntryByInstanceId={providerEntryByInstanceId}
+             testId="sidebar-tab-preview-model"
+             className="ml-auto text-2xs text-muted-foreground/80"
+-            onOpenChange={onModelPickerOpenChange}
++            onOpenChange={(open) => {
++              if (open) closeSidebarThreadHoverPreview();
++              onModelPickerOpenChange?.(open);
++            }}
+           >
+             <SidebarProviderStack
+               thread={thread}

@@ -46,6 +46,8 @@ Unofficial patches for the T3 Code desktop app. This project is independent of T
 | [Side Chat Shortcut](patches/frontend/side-chat-shortcut) | Press Ctrl+Alt+C to ask about the selected text in a side chat. |
 | [Side Chats from Side Chats](patches/frontend/side-chats-from-side-chats) | Type `/side` or `/btw` inside a side chat to start another side chat of the same main thread. Requires Side Chats in Pop-outs. |
 | [Sidebar Tabs](patches/frontend/sidebar-tabs) | Inbox, Working, Snoozed, Archived and Settled as tabs above the thread list, with live counts. |
+| [Group Hover Preview](patches/frontend/zz-group-hover-preview) | Hover a thread group heading to see its threads beside it. Requires Thread Subgroups and the sidebar preview patches. |
+| [No Preview Under Pickers](patches/frontend/zz-close-preview-under-picker) | The thread preview no longer overlaps the snooze or model picker in sidebar popups. |
 | [Snoozed Order](patches/frontend/snoozed-order) | Order snoozed threads closest-wake on top, indefinite on the bottom, with ties sorted most recently snoozed first. |
 | [Thread Highlights](patches/frontend/thread-highlights) | Highlight any text in a thread with pastel yellow (hold or tap Shift+Alt), attach inline margin comments with faint connecting lines (or a compact hover icon in narrow views), and list every highlight and standalone thread note behind a tab under the header. |
 | [Thread Notices in Header](patches/frontend/thread-notices-in-header) | "Thread completed" and other thread notices show as a pill that fills the empty part of the header beside the thread title, instead of a toast over the window. A **Settled** label marks threads that are already settled. Click it to open the thread. |
