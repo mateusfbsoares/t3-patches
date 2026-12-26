@@ -66,7 +66,8 @@ Unofficial patches for the T3 Code desktop app. This project is independent of T
 | [Navigation History List](patches/frontend/workspace-z-navigation-history-list) | Keep holding Shift after going Back or Forward with the keyboard to see the whole history in a wide panel, with your place in it highlighted. Requires Thread Snippet and Visible Thread Model. |
 | [Promote Side Chat](patches/frontend/workspace-z-promote-side-chat) | Move a side chat into its own thread, also while it and its main thread are working. Kept on this device, and deleting or archiving the original thread asks first. |
 | [Thread Path](patches/frontend/workspace-z-thread-path) | See a thread's group and subgroup above its title in the chat header, in its sidebar hover card, and below the sidebar tabs for the hovered or open thread. Requires Sidebar Tabs, Thread Subgroups and Locate Thread in Sidebar. |
-| [Title Without Arrow](patches/frontend/z-title-without-chevron) | No arrow or empty gap beside the open thread's title. |
+| [Title Without Arrow](patches/frontend/z-title-without-chevron) | No arrow or empty gap beside the open thread's title, whose card closes as soon as you leave it. |
+| [No Hover Delays](patches/frontend/z-zero-hover-delays) | Everything shown on hover appears and vanishes at once. |
 
 The Linux patcher builds a custom frontend from the [upstream source](https://github.com/pingdotgg/t3code) at the installed desktop version. It reapplies your selection after desktop updates. It leaves the bundled app intact. [Patch catalog and maintenance](PATCHES.md) · [MIT license](LICENSE)
 

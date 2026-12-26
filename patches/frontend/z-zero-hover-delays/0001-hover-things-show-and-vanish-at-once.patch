@@ -1,0 +1,568 @@
+diff --git a/apps/web/src/components/ThreadPopoutHost.tsx b/apps/web/src/components/ThreadPopoutHost.tsx
+index 25196a01d2..d13f6f8d0e 100644
+--- a/apps/web/src/components/ThreadPopoutHost.tsx
++++ b/apps/web/src/components/ThreadPopoutHost.tsx
+@@ -53,6 +53,7 @@ import { Empty, EmptyContent, EmptyHeader, EmptyTitle } from "./ui/empty";
+ import { dispatchPreviewAction } from "./preview/previewActionBus";
+ import { PortalContainerContext } from "./ui/portal-container";
+ import { SharedTooltipProvider } from "./ui/shared-tooltip";
++import { installInstantTitles } from "~/lib/instantTitles";
+ 
+ /**
+  * The router as a pop-out's chat uses it. The app has one router, and its location is what the
+@@ -123,6 +124,7 @@ function startPopoutWindow(view: Window): () => void {
+     ),
+     registerOpenFavoriteEditorCommand(view),
+     startShiftSelection(view),
++    installInstantTitles(view.document),
+   ];
+   return () => {
+     for (const stop of stops) stop();
+diff --git a/apps/web/src/components/settings/ThemeEditorPanel.tsx b/apps/web/src/components/settings/ThemeEditorPanel.tsx
+index 79a4521d18..9d24697128 100644
+--- a/apps/web/src/components/settings/ThemeEditorPanel.tsx
++++ b/apps/web/src/components/settings/ThemeEditorPanel.tsx
+@@ -696,7 +696,7 @@ export function ThemeEditorPanel({
+         if (hoverTarget !== target || !target.isConnected) return;
+         const inspection = inspectThemeRoleAtElement(target);
+         if (inspection) showInspection(inspection);
+-      }, 140);
++      }, 0);
+     };
+     const handlePointerOut = (event: PointerEvent) => {
+       if (event.relatedTarget === null) clearHover();
+diff --git a/apps/web/src/components/sidebar/SidebarThreadHoverPreview.tsx b/apps/web/src/components/sidebar/SidebarThreadHoverPreview.tsx
+index 46d96b72a0..b842c91139 100644
+--- a/apps/web/src/components/sidebar/SidebarThreadHoverPreview.tsx
++++ b/apps/web/src/components/sidebar/SidebarThreadHoverPreview.tsx
+@@ -8,10 +8,11 @@ import { DEFAULT_INTERACTION_MODE, DEFAULT_RUNTIME_MODE } from "../../types";
+ import * as Option from "effect/Option";
+ import { T, useGT, useMessages } from "gt-react";
+ import { SendHorizontalIcon } from "lucide-react";
+-import { type ReactNode, useEffect, useRef, useState } from "react";
++import { type PointerEvent, type ReactNode, useEffect, useRef, useState } from "react";
+ import { createPortal } from "react-dom";
+ import { create } from "zustand";
+ 
++import { trackSafePolygon } from "~/lib/safePolygon";
+ import { cn, newMessageId } from "~/lib/utils";
+ import { useQuietThreadShell } from "~/state/entities";
+ import { readEnvironmentScope } from "~/state/session";
+@@ -40,17 +41,16 @@ const useSidebarThreadHoverPreviewStore = create<SidebarThreadHoverPreviewState>
+   pointerInside: false,
+ }));
+ 
+-let closeTimer: ReturnType<typeof setTimeout> | null = null;
++let pathGuard: { stop: () => void } | null = null;
++let lastRow: HTMLElement | null = null;
+ 
+-function cancelCloseTimer() {
+-  if (closeTimer !== null) {
+-    clearTimeout(closeTimer);
+-    closeTimer = null;
+-  }
++function stopPathGuard() {
++  pathGuard?.stop();
++  pathGuard = null;
+ }
+ 
+ export function openSidebarThreadHoverPreview(entry: SidebarThreadHoverPreviewEntry) {
+-  cancelCloseTimer();
++  stopPathGuard();
+   const prev = useSidebarThreadHoverPreviewStore.getState().active;
+   if (prev?.keepTabOpen && prev.keepTabOpen !== entry.keepTabOpen) {
+     prev.keepTabOpen(false);
+@@ -62,19 +62,43 @@ export function openSidebarThreadHoverPreview(entry: SidebarThreadHoverPreviewEn
+   useSidebarThreadHoverPreviewStore.setState({ active: entry });
+ }
+ 
+-export function scheduleCloseSidebarThreadHoverPreview(delayMs = 160) {
+-  cancelCloseTimer();
+-  closeTimer = setTimeout(() => {
+-    closeTimer = null;
+-    const state = useSidebarThreadHoverPreviewStore.getState();
+-    if (state.pointerInside) return;
+-    state.active?.keepTabOpen?.(false);
+-    useSidebarThreadHoverPreviewStore.setState({ active: null });
+-  }, delayMs);
++/** Closes at once, unless the pointer is on its way from a row to the preview or back. */
++export function leaveSidebarThreadHoverPreview(
++  event: PointerEvent<HTMLElement>,
++  from: "row" | "preview" = "row",
++) {
++  stopPathGuard();
++  if (from === "row") lastRow = event.currentTarget;
++  const preview = document.querySelector<HTMLElement>(
++    "[data-testid='sidebar-thread-hover-preview']",
++  );
++  const floating = from === "row" ? preview : lastRow;
++  if (!floating?.isConnected) return closeSidebarThreadHoverPreview();
++  const tracker = trackSafePolygon({
++    reference: event.currentTarget,
++    floating,
++    side: from === "row" ? "right" : "left",
++    origin: { x: event.clientX, y: event.clientY },
++    leaveEvent: {
++      type: event.type,
++      clientX: event.clientX,
++      clientY: event.clientY,
++      target: event.target,
++      relatedTarget: event.relatedTarget,
++    },
++    onLand: () => {
++      pathGuard = null;
++    },
++    onClose: () => {
++      pathGuard = null;
++      closeSidebarThreadHoverPreview();
++    },
++  });
++  if (tracker.active) pathGuard = tracker;
+ }
+ 
+ export function closeSidebarThreadHoverPreview() {
+-  cancelCloseTimer();
++  stopPathGuard();
+   const state = useSidebarThreadHoverPreviewStore.getState();
+   state.active?.keepTabOpen?.(false);
+   useSidebarThreadHoverPreviewStore.setState({ active: null, pointerInside: false });
+@@ -283,14 +307,13 @@ export function SidebarThreadHoverPreviewPortal() {
+       data-testid="sidebar-thread-hover-preview"
+       style={{ position: "fixed", left, top, width, height }}
+       onPointerEnter={() => {
+-        cancelCloseTimer();
++        stopPathGuard();
+         useSidebarThreadHoverPreviewStore.setState({ pointerInside: true });
+         active.keepTabOpen?.(true);
+       }}
+-      onPointerLeave={() => {
++      onPointerLeave={(event) => {
+         useSidebarThreadHoverPreviewStore.setState({ pointerInside: false });
+-        active.keepTabOpen?.(false);
+-        scheduleCloseSidebarThreadHoverPreview(120);
++        leaveSidebarThreadHoverPreview(event, "preview");
+       }}
+       className="z-50 flex overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-2xl"
+     >
+diff --git a/apps/web/src/components/sidebar/SidebarThreadRow.tsx b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
+index 417407d62e..80092cedf7 100644
+--- a/apps/web/src/components/sidebar/SidebarThreadRow.tsx
++++ b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
+@@ -8,7 +8,7 @@ import { ThreadHoverCard, ThreadHoverCardTrigger } from "../ThreadHoverCard";
+ import {
+   closeSidebarThreadHoverPreview,
+   openSidebarThreadHoverPreview,
+-  scheduleCloseSidebarThreadHoverPreview,
++  leaveSidebarThreadHoverPreview,
+   useIsSidebarHoverPreviewActive,
+ } from "./SidebarThreadHoverPreview";
+ import { SnoozeHoverPicker } from "./SnoozeHoverPicker";
+@@ -2501,9 +2501,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+       metadataCard: detailsTooltip,
+     });
+   };
+-  const handleRowPointerLeave = () => {
++  const handleRowPointerLeave = (event: ReactPointerEvent<HTMLDivElement>) => {
+     intentPrefetch.onPointerLeave?.();
+-    scheduleCloseSidebarThreadHoverPreview(160);
++    leaveSidebarThreadHoverPreview(event);
+   };
+ 
+   if (variant !== "card") {
+diff --git a/apps/web/src/components/sidebar/SidebarThreadTabs.tsx b/apps/web/src/components/sidebar/SidebarThreadTabs.tsx
+index b9509dae93..d0e24aabf4 100644
+--- a/apps/web/src/components/sidebar/SidebarThreadTabs.tsx
++++ b/apps/web/src/components/sidebar/SidebarThreadTabs.tsx
+@@ -25,7 +25,7 @@ import { ThreadHoverCard } from "../ThreadHoverCard";
+ import {
+   closeSidebarThreadHoverPreview,
+   openSidebarThreadHoverPreview,
+-  scheduleCloseSidebarThreadHoverPreview,
++  leaveSidebarThreadHoverPreview,
+ } from "./SidebarThreadHoverPreview";
+ import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+ import {
+@@ -408,9 +408,7 @@ export function PreviewThread({
+           ),
+         });
+       }}
+-      onPointerLeave={() => {
+-        scheduleCloseSidebarThreadHoverPreview(160);
+-      }}
++      onPointerLeave={leaveSidebarThreadHoverPreview}
+       onKeyDown={(event) => {
+         if (event.key === "Enter" || event.key === " ") {
+           event.preventDefault();
+diff --git a/apps/web/src/components/ui/menu.tsx b/apps/web/src/components/ui/menu.tsx
+index c1b8f9cc7e..3990c77328 100644
+--- a/apps/web/src/components/ui/menu.tsx
++++ b/apps/web/src/components/ui/menu.tsx
+@@ -21,7 +21,7 @@ function Menu<Payload>(props: MenuPrimitive.Root.Props<Payload>) {
+ 
+ function MenuTrigger({ className, children, ...props }: MenuPrimitive.Trigger.Props) {
+   return (
+-    <MenuPrimitive.Trigger className={className} data-slot="menu-trigger" {...props}>
++    <MenuPrimitive.Trigger className={className} data-slot="menu-trigger" {...props} delay={0} closeDelay={0}>
+       {children}
+     </MenuPrimitive.Trigger>
+   );
+@@ -389,6 +389,8 @@ function MenuSubTrigger({
+       data-inset={inset}
+       data-slot="menu-sub-trigger"
+       {...props}
++      delay={0}
++      closeDelay={0}
+     >
+       {children}
+       <ChevronRightIcon className="-me-0.5 ms-auto opacity-80" />
+diff --git a/apps/web/src/components/ui/popover.tsx b/apps/web/src/components/ui/popover.tsx
+index 851b0f5bf8..b68dd7ffad 100644
+--- a/apps/web/src/components/ui/popover.tsx
++++ b/apps/web/src/components/ui/popover.tsx
+@@ -19,7 +19,7 @@ function Popover<Payload = unknown>(props: PopoverPrimitive.Root.Props<Payload>)
+ 
+ function PopoverTrigger({ className, children, ...props }: PopoverPrimitive.Trigger.Props) {
+   return (
+-    <PopoverPrimitive.Trigger className={className} data-slot="popover-trigger" {...props}>
++    <PopoverPrimitive.Trigger className={className} data-slot="popover-trigger" {...props} delay={0} closeDelay={0}>
+       {children}
+     </PopoverPrimitive.Trigger>
+   );
+diff --git a/apps/web/src/components/ui/preview-card.tsx b/apps/web/src/components/ui/preview-card.tsx
+index 53b100a749..94d2b38a7e 100644
+--- a/apps/web/src/components/ui/preview-card.tsx
++++ b/apps/web/src/components/ui/preview-card.tsx
+@@ -6,7 +6,12 @@ import { usePortalContainer } from "./portal-container";
+ const PreviewCard = PreviewCardPrimitive.Root;
+ 
+ function PreviewCardTrigger(props: PreviewCardPrimitive.Trigger.Props) {
+-  return <PreviewCardPrimitive.Trigger data-slot="preview-card-trigger" {...props} />;
++  return <PreviewCardPrimitive.Trigger
++      data-slot="preview-card-trigger"
++      {...props}
++      delay={0}
++      closeDelay={0}
++    />;
+ }
+ 
+ function PreviewCardPopup({
+diff --git a/apps/web/src/components/ui/shared-tooltip.tsx b/apps/web/src/components/ui/shared-tooltip.tsx
+index 046f99b82a..17093664b9 100644
+--- a/apps/web/src/components/ui/shared-tooltip.tsx
++++ b/apps/web/src/components/ui/shared-tooltip.tsx
+@@ -32,12 +32,6 @@ import {
+   useTooltipScrollTracker,
+ } from "./tooltip";
+ 
+-// Base UI's tooltip timing: open after a rest, reopen at once right after another closed.
+-const OPEN_DELAY_MS = 600;
+-const REOPEN_WINDOW_MS = 400;
+-// Time to travel from the trigger into a hoverable popup.
+-const CLOSE_GRACE_MS = 100;
+-
+ interface SharedTooltipContent {
+   readonly render: () => ReactNode;
+   /** Comparable key that changes whenever `render()` output changes while open. */
+@@ -78,7 +72,7 @@ interface SafePolygonGuard {
+ interface SharedTooltipApi {
+   hover(anchor: HTMLElement, content: SharedTooltipContent, onHover: () => void): void;
+   leave(anchor: HTMLElement, event: SafePolygonLeaveEvent): void;
+-  show(anchor: HTMLElement, content: SharedTooltipContent, immediate: boolean): void;
++  show(anchor: HTMLElement, content: SharedTooltipContent): void;
+   refresh(anchor: HTMLElement, content: SharedTooltipContent): void;
+   hide(anchor: HTMLElement): void;
+   blur(anchor: HTMLElement, next: EventTarget | null): void;
+@@ -131,9 +125,6 @@ const SharedTooltipContext = createContext<SharedTooltipApi | null>(null);
+ export function SharedTooltipProvider({ children }: { children: ReactNode }) {
+   const popupId = useId();
+   const [state, setState] = useState<SharedTooltipState | null>(null);
+-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+-  const pending = useRef<SharedTooltipState | null>(null);
+-  const lastClosedAt = useRef(0);
+   const current = useRef<SharedTooltipState | null>(null);
+   const hovered = useRef<WeakMap<HTMLElement, HoveredTrigger>>(new WeakMap());
+   const popupRef = useRef<HTMLDivElement | null>(null);
+@@ -143,11 +134,6 @@ export function SharedTooltipProvider({ children }: { children: ReactNode }) {
+     current.current = next;
+     setState(next);
+   };
+-  const clearTimer = () => {
+-    if (timer.current !== null) clearTimeout(timer.current);
+-    timer.current = null;
+-    pending.current = null;
+-  };
+   const stopSafePolygon = () => {
+     const active = safePolygon.current;
+     if (!active) return;
+@@ -162,10 +148,8 @@ export function SharedTooltipProvider({ children }: { children: ReactNode }) {
+     return selection?.isCollapsed === false && popup?.contains(selection.anchorNode) === true;
+   };
+   const closeNow = (anchor: HTMLElement) => {
+-    clearTimer();
+     if (holdsSelection()) return;
+     if (current.current?.anchor !== anchor || !current.current.open) return;
+-    lastClosedAt.current = performance.now();
+     current.current.positionAnchor?.freeze();
+     commit({ ...current.current, open: false });
+   };
+@@ -183,9 +167,8 @@ export function SharedTooltipProvider({ children }: { children: ReactNode }) {
+     return null;
+   };
+   const [api] = useState<SharedTooltipApi>(() => {
+-    const show: SharedTooltipApi["show"] = (anchor, content, immediate) => {
++    const show: SharedTooltipApi["show"] = (anchor, content) => {
+       stopSafePolygon();
+-      clearTimer();
+       const active = current.current?.open ? current.current : null;
+       const next = {
+         ...content,
+@@ -196,18 +179,7 @@ export function SharedTooltipProvider({ children }: { children: ReactNode }) {
+       };
+       // A Root that mounts open skips Base UI's mount transition, so the popup would slide in from (0,0).
+       if (!current.current) flushSync(() => commit({ ...next, open: false }));
+-      const open = current.current?.open === true && !holdsSelection();
+-      const reopen = performance.now() - lastClosedAt.current < REOPEN_WINDOW_MS;
+-      if (immediate || content.delay === 0 || open || reopen) {
+-        commit(next);
+-        return;
+-      }
+-      pending.current = next;
+-      timer.current = setTimeout(() => {
+-        const next = pending.current;
+-        pending.current = null;
+-        if (next) commit(next);
+-      }, content.delay ?? OPEN_DELAY_MS);
++      commit(next);
+     };
+     const hover: SharedTooltipApi["hover"] = (anchor, content, onHover) => {
+       hovered.current.set(anchor, { content, onHover });
+@@ -215,7 +187,6 @@ export function SharedTooltipProvider({ children }: { children: ReactNode }) {
+       if (guard) {
+         if (guard.anchor === anchor) {
+           stopSafePolygon();
+-          clearTimer();
+           current.current?.positionAnchor?.resume();
+           onHover();
+           return;
+@@ -223,24 +194,16 @@ export function SharedTooltipProvider({ children }: { children: ReactNode }) {
+         guard.pending = anchor;
+         return;
+       }
+-      show(anchor, content, false);
++      show(anchor, content);
+       onHover();
+     };
+     const hide: SharedTooltipApi["hide"] = (anchor) => {
+       if (safePolygon.current?.anchor === anchor) stopSafePolygon();
+-      if (pending.current?.anchor === anchor) {
+-        clearTimer();
+-        return;
+-      }
+       if (current.current?.anchor !== anchor || !current.current.open) return;
+       // Hover-only triggers can move as soon as the pointer leaves, during the close grace period.
+       current.current.positionAnchor?.freeze();
+-      clearTimer();
+-      timer.current = setTimeout(() => {
+-        if (holdsSelection()) return;
+-        if (current.current?.open) lastClosedAt.current = performance.now();
+-        if (current.current) commit({ ...current.current, open: false });
+-      }, CLOSE_GRACE_MS);
++      if (holdsSelection()) return;
++      commit({ ...current.current, open: false });
+     };
+     return {
+       hover,
+@@ -256,7 +219,6 @@ export function SharedTooltipProvider({ children }: { children: ReactNode }) {
+         }
+         const active = current.current;
+         const isOwnActive = active?.anchor === anchor && active.open;
+-        const isOwnPending = pending.current?.anchor === anchor;
+         if (isOwnActive && active.hoverable === false) {
+           closeNow(anchor);
+           return;
+@@ -303,7 +265,7 @@ export function SharedTooltipProvider({ children }: { children: ReactNode }) {
+           }
+           return;
+         }
+-        if (isOwnActive || isOwnPending) {
++        if (isOwnActive) {
+           // Moving back onto an enclosing trigger fires no pointerenter there, so restore it here.
+           const ancestor = findHoveredAncestor(event.relatedTarget);
+           if (ancestor) {
+@@ -318,9 +280,6 @@ export function SharedTooltipProvider({ children }: { children: ReactNode }) {
+       refresh(anchor, content) {
+         const existingHover = hovered.current.get(anchor);
+         if (existingHover) hovered.current.set(anchor, { ...existingHover, content });
+-        if (pending.current?.anchor === anchor) {
+-          pending.current = { ...pending.current, ...content };
+-        }
+         const active = current.current;
+         if (!active || active.anchor !== anchor) return;
+         if (
+@@ -352,18 +311,15 @@ export function SharedTooltipProvider({ children }: { children: ReactNode }) {
+         hide(anchor);
+       },
+       dismiss(anchor) {
+-        clearTimer();
+         if (safePolygon.current) {
+           stopSafePolygon();
+           if (current.current?.open) {
+-            lastClosedAt.current = 0;
+             current.current.positionAnchor?.freeze();
+             commit({ ...current.current, open: false });
+           }
+           return;
+         }
+         if (current.current?.anchor !== anchor) return;
+-        if (current.current.open) lastClosedAt.current = 0;
+         current.current.positionAnchor?.freeze();
+         commit({ ...current.current, open: false });
+       },
+@@ -371,7 +327,6 @@ export function SharedTooltipProvider({ children }: { children: ReactNode }) {
+         hovered.current.delete(anchor);
+         if (safePolygon.current?.anchor === anchor) stopSafePolygon();
+         else if (safePolygon.current?.pending === anchor) safePolygon.current.pending = null;
+-        if (pending.current?.anchor === anchor) clearTimer();
+         if (current.current?.anchor === anchor && current.current.open) {
+           current.current.positionAnchor?.freeze();
+           commit({ ...current.current, open: false });
+@@ -379,7 +334,6 @@ export function SharedTooltipProvider({ children }: { children: ReactNode }) {
+       },
+       holdOpen() {
+         stopSafePolygon();
+-        clearTimer();
+       },
+       stopSafePolygon,
+     };
+@@ -533,7 +487,7 @@ export function useSharedTooltip(
+       const focused = event.target instanceof Element ? event.target : event.currentTarget;
+       if (enabled && focused.matches(":focus-visible")) {
+         anchorRef.current = event.currentTarget;
+-        api.show(event.currentTarget, content, true);
++        api.show(event.currentTarget, content);
+       }
+     },
+     onBlur: (event) => api.blur(event.currentTarget, event.relatedTarget),
+diff --git a/apps/web/src/components/ui/tooltip.tsx b/apps/web/src/components/ui/tooltip.tsx
+index 48060f4677..a13dbb261e 100644
+--- a/apps/web/src/components/ui/tooltip.tsx
++++ b/apps/web/src/components/ui/tooltip.tsx
+@@ -117,12 +117,16 @@ function TooltipTrigger(props: TooltipPrimitive.Trigger.Props) {
+   const tracker = useTooltipScrollTracker();
+   const actionsRef = use(TooltipHoverContext);
+   if (!tracker || !actionsRef) {
+-    return <TooltipPrimitive.Trigger data-slot="tooltip-trigger" {...props} />;
++    return (
++      <TooltipPrimitive.Trigger data-slot="tooltip-trigger" {...props} delay={0} closeDelay={0} />
++    );
+   }
+   return (
+     <TooltipPrimitive.Trigger
+       data-slot="tooltip-trigger"
+       {...props}
++      delay={0}
++      closeDelay={0}
+       onMouseEnter={(event) => {
+         props.onMouseEnter?.(event);
+         // Base UI also cancels delayed hover opens through this action.
+diff --git a/apps/web/src/index.css b/apps/web/src/index.css
+index 1d4fbdac54..266cafb603 100644
+--- a/apps/web/src/index.css
++++ b/apps/web/src/index.css
+@@ -3050,3 +3050,11 @@ code {
+ .messages-timeline-scroll:focus-visible {
+   outline: none;
+ }
++
++/* Nothing fades or waits on the way in or out of a hover. */
++:is([class*="hover:"], [class*="group-hover"], [class*="peer-hover"]),
++:is([data-slot="tooltip-positioner"], [data-slot="tooltip-popup"], [data-slot="popover-popup"]),
++:is([data-slot="preview-card-popup"], [data-slot="scroll-area-scrollbar"]) {
++  transition-duration: 0s !important;
++  transition-delay: 0s !important;
++}
+diff --git a/apps/web/src/lib/instantTitles.ts b/apps/web/src/lib/instantTitles.ts
+new file mode 100644
+index 0000000000..dfd37c5757
+--- /dev/null
++++ b/apps/web/src/lib/instantTitles.ts
+@@ -0,0 +1,63 @@
++// The browser waits before showing a `title`, with no setting to change that, so draw it ourselves.
++export function installInstantTitles(doc: Document = document) {
++  let target: Element | null = null;
++  let text = "";
++  let addedLabel = false;
++  let popup: HTMLDivElement | null = null;
++
++  const hide = () => {
++    popup?.remove();
++    popup = null;
++    if (!target) return;
++    // A render may have set a new title meanwhile.
++    if (!target.hasAttribute("title")) target.setAttribute("title", text);
++    if (addedLabel) target.removeAttribute("aria-label");
++    target = null;
++  };
++
++  const show = (event: PointerEvent) => {
++    if (event.pointerType === "touch" || !(event.target instanceof Element)) return;
++    if (target?.contains(event.target) && !event.target.closest("[title]:not(iframe)")) return;
++    const next = event.target.closest("[title]:not(iframe)");
++    hide();
++    const title = next?.getAttribute("title");
++    if (!next || !title) return;
++    target = next;
++    text = title;
++    addedLabel = !next.hasAttribute("aria-label") && !next.textContent?.trim();
++    if (addedLabel) next.setAttribute("aria-label", title);
++    next.removeAttribute("title");
++
++    popup = doc.createElement("div");
++    popup.setAttribute("aria-hidden", "true");
++    popup.className =
++      "dropdown-glass pointer-events-none fixed z-[200] max-w-80 rounded-md px-2 py-1 text-xs break-words whitespace-pre-line text-popover-foreground shadow-md/5";
++    popup.textContent = title;
++    (next.closest("dialog") ?? doc.body).append(popup);
++    const rect = next.getBoundingClientRect();
++    const view = doc.documentElement;
++    const { offsetWidth: width, offsetHeight: height } = popup;
++    const left = rect.left + (rect.width - width) / 2;
++    const above = rect.top - height - 4;
++    popup.style.left = `${Math.max(4, Math.min(left, view.clientWidth - width - 4))}px`;
++    popup.style.top = `${above >= 4 ? above : rect.bottom + 4}px`;
++  };
++
++  const leaveWindow = (event: PointerEvent) => {
++    if (event.relatedTarget === null) hide();
++  };
++
++  doc.addEventListener("pointerover", show, true);
++  doc.addEventListener("pointerout", leaveWindow, true);
++  doc.addEventListener("pointerdown", hide, true);
++  doc.addEventListener("keydown", hide, true);
++  doc.addEventListener("scroll", hide, true);
++  return () => {
++    hide();
++    doc.removeEventListener("pointerover", show, true);
++    doc.removeEventListener("pointerout", leaveWindow, true);
++    doc.removeEventListener("pointerdown", hide, true);
++    doc.removeEventListener("keydown", hide, true);
++    doc.removeEventListener("scroll", hide, true);
++  };
++}
+diff --git a/apps/web/src/main.tsx b/apps/web/src/main.tsx
+index 1009c57f93..20f6692e4e 100644
+--- a/apps/web/src/main.tsx
++++ b/apps/web/src/main.tsx
+@@ -13,8 +13,11 @@ import { AppRoot } from "./AppRoot";
+ import { preloadConnectOnboardingDialog } from "./components/cloud/ConnectOnboardingDialogHost";
+ import { whenLocaleReady } from "./i18n/runtime";
+ import { chunkLoadState } from "./lib/chunkReloadGuard";
++import { installInstantTitles } from "./lib/instantTitles";
+ import "./patchReport";
+ 
++const stopInstantTitles = installInstantTitles();
++import.meta.hot?.dispose(stopInstantTitles);
+ const stopTrackingKeyboardLayout = trackKeyboardLayout();
+ import.meta.hot?.dispose(stopTrackingKeyboardLayout);
+ 
