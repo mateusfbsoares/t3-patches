@@ -1,0 +1,37 @@
+diff --git a/apps/web/src/components/ThreadHoverCard.tsx b/apps/web/src/components/ThreadHoverCard.tsx
+--- a/apps/web/src/components/ThreadHoverCard.tsx
++++ b/apps/web/src/components/ThreadHoverCard.tsx
+@@ -6,7 +6,8 @@
+ import { cn } from "~/lib/utils";
+ import { textDirection } from "~/textDirection";
+ 
+-const HOVER_CARD_CLASS_NAME = "max-w-80 text-left whitespace-normal";
++const HOVER_CARD_CLASS_NAME =
++  "max-h-[var(--available-height,100dvh)] max-w-80 overflow-y-auto overscroll-contain text-left whitespace-normal";
+ 
+ export function ThreadHoverCardPopup({ className, ...props }: ComponentProps<typeof TooltipPopup>) {
+   return (
+@@ -53,7 +54,7 @@
+   return (
+     <div className="flex min-w-0 max-w-80 flex-col gap-2 px-1 py-2">
+       <div
+-        className="min-w-0 text-xs leading-tight font-medium wrap-break-word text-foreground"
++        className="min-w-0 text-xs leading-tight font-medium wrap-anywhere whitespace-normal text-foreground"
+         dir={textDirection(title)}
+       >
+         {title}
+diff --git a/apps/web/src/components/ThreadTitleHistory.tsx b/apps/web/src/components/ThreadTitleHistory.tsx
+--- a/apps/web/src/components/ThreadTitleHistory.tsx
++++ b/apps/web/src/components/ThreadTitleHistory.tsx
+@@ -20,9 +20,9 @@
+       <div className="mb-1 font-medium text-foreground">
+         <T>Previous titles</T>
+       </div>
+-      <ul className="max-h-[min(12rem,30vh)] list-disc space-y-1 overflow-y-auto overscroll-contain ps-4">
++      <ul className="list-disc space-y-1 ps-4">
+         {previous.map((title, index) => (
+-          <li className="wrap-break-word" key={history.length - index}>
++          <li className="wrap-anywhere whitespace-normal" key={history.length - index}>
+             <bdi dir={textDirection(title)}>{title}</bdi>
+           </li>
+         ))}

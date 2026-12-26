@@ -2,7 +2,7 @@
 
 A small local service that writes a fresh title and description for [Thread Snippet](../../patches/frontend/thread-snippet) to show on every thread:
 
-- **Title:** the thread's main topic, followed by an arrow and the current focus when it adds useful context. At least three subsequent user prompts are needed before the model can move the title to a sustained new topic. Existing summaries adopt this format on their next normal refresh.
+- **Title:** the thread's main topic, followed by `>` and the current focus when it adds useful context. At least three subsequent user prompts are needed before the model can move the title to a sustained new topic.
 - **Description:** one sentence on what is being done, was just done, or how the thread ended.
 - **Title history:** reads earlier native titles from T3 Code's local event log and keeps each generated title change on disk. Older versions saved only the latest generated title. Backfilling native titles and saving generated titles require no extra model calls.
 
