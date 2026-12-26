@@ -114,7 +114,7 @@ Also review all changed entries for this version in $STATE/upstream.json. Check 
 3. Commit and push t3-patches.
 4. If the official app now does what a patch did, don't delete the patch: tell Mateus and let him decide.
 5. Never choose View → Restore Bundled Frontend, and never post anything upstream.
-6. Settle silently if no action or acknowledgement is needed. Keep public pushes open for acknowledgement. Otherwise end with a short reply for Mateus: what broke, what you changed, whether it is deployed, and anything he has to decide.
+6. Settle silently once deployed and pushed if no decision or blocker needs Mateus. Otherwise end with a short reply for Mateus: what broke, what you changed, whether it is deployed, and anything he has to decide.
 EOF
 )
 args=(thread start "$project" - --title "Fix T3 patches for $version" --json)

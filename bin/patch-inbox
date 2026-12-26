@@ -55,8 +55,8 @@ Investigate changed official code against the local patches. Check current state
 If still needed, refresh reviewed fingerprints for those features only. Never remove patches
 or publish upstream without permission. Follow local patch rules. For a merged or closed PR,
 explain the outcome and what still works. For a blocked repair, identify the actual decision
-or action required. Never ask the user to relay a prompt. Leave this thread open for a
-decision or meaningful acknowledgement (including public pushes and PR outcomes).
+or action required. Never ask the user to relay a prompt. Leave this thread open only for a
+real decision, blocker, or PR outcome (routine fixes and fingerprint pushes to t3-patches settle silently).
 Otherwise settle this thread silently. No desktop notification.
 """ + json.dumps(list(pending.values()), ensure_ascii=False)
     args = [cli, "thread", "start", os.path.expanduser(settings["project"]), "-", "--title", title, "--json"]
