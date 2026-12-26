@@ -1,0 +1,15 @@
+diff --git a/packages/shared/src/keybindings.ts b/packages/shared/src/keybindings.ts
+index a6fd3d22cd..589e312f10 100644
+--- a/packages/shared/src/keybindings.ts
++++ b/packages/shared/src/keybindings.ts
+@@ -173,8 +173,8 @@ export const DEFAULT_KEYBINDINGS: ReadonlyArray<KeybindingRule> = [
+     command: "thread.previous",
+     when: "isDesktop && threadSidebarOpen && !rightPanelFocus",
+   },
+-  { key: "mod+shift+h", command: "chat.focusMain" },
+-  { key: "mod+shift+l", command: "rightPanel.focus" },
++  { key: "mod+shift+h", command: "chat.focusMain", when: "!modelPickerOpen" },
++  { key: "mod+shift+l", command: "rightPanel.focus", when: "!modelPickerOpen" },
+   { key: "ctrl+tab", command: "rightPanel.nextTab", when: "isDesktop && rightPanelFocus" },
+   {
+     key: "ctrl+shift+tab",

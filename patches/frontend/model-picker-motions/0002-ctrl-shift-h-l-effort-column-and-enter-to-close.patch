@@ -1,0 +1,307 @@
+diff --git a/apps/web/src/components/chat/ModelPickerContent.tsx b/apps/web/src/components/chat/ModelPickerContent.tsx
+index c83bbede28..a4dedb3f44 100644
+--- a/apps/web/src/components/chat/ModelPickerContent.tsx
++++ b/apps/web/src/components/chat/ModelPickerContent.tsx
+@@ -48,7 +48,7 @@ import {
+ } from "../ui/combobox";
+ import { ModelEsque } from "./providerIconUtils";
+ import { isCommandPaletteOpen } from "../../commandPaletteBus";
+-import { useOwnerWindow } from "../../lib/ownerWindow";
++import { isElementOfAnyWindow, useOwnerWindow } from "../../lib/ownerWindow";
+ import { registerModelPickerContent } from "../../modelPickerVisibility";
+ import { primaryServerKeybindingsAtom } from "../../state/server";
+ import {
+@@ -333,13 +333,17 @@ function ModelPickerList({
+   );
+ }
+ 
+-// Ctrl+Shift+J and Ctrl+Shift+K move through the shown model list, by key position so any
+-// layout works.
+-function modelPickerMotionKey(event: KeyboardEvent): "ArrowDown" | "ArrowUp" | null {
++// Ctrl+Shift+J/K/H/L move through the model list and docked effort column, by key position so
++// any keyboard layout works.
++function modelPickerMotionKey(
++  event: KeyboardEvent,
++): "ArrowDown" | "ArrowUp" | "ArrowLeft" | "ArrowRight" | null {
+   if (!event.ctrlKey || !event.shiftKey || event.metaKey || event.altKey) return null;
+   if (event.isComposing || event.keyCode === 229) return null;
+   if (event.code === "KeyJ") return "ArrowDown";
+   if (event.code === "KeyK") return "ArrowUp";
++  if (event.code === "KeyH") return "ArrowLeft";
++  if (event.code === "KeyL") return "ArrowRight";
+   return null;
+ }
+ 
+@@ -928,21 +932,75 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
+   const onWindowKeyDown = (event: globalThis.KeyboardEvent) => {
+     const motion = modelPickerMotionKey(event);
+     if (motion !== null && !event.defaultPrevented && !isCommandPaletteOpen(view)) {
++      const activeElement = isElementOfAnyWindow(view.document.activeElement)
++        ? view.document.activeElement
++        : null;
++      const inEffortColumn = activeElement?.closest("[data-model-picker-effort]") !== null && activeElement !== null;
++      const inOptionMenu =
++        activeElement?.closest("[data-model-picker-option-menu]") !== null && activeElement !== null;
++      const dispatchArrow = (target: Element, key: "ArrowDown" | "ArrowUp" | "ArrowLeft" | "ArrowRight") => {
++        const TargetKeyboardEvent = target.ownerDocument.defaultView?.KeyboardEvent ?? KeyboardEvent;
++        target.dispatchEvent(
++          new TargetKeyboardEvent("keydown", {
++            key,
++            code: key,
++            bubbles: true,
++            cancelable: true,
++          }),
++        );
++      };
++
++      if (motion === "ArrowRight") {
++        if (inOptionMenu) {
++          event.preventDefault();
++          event.stopPropagation();
++          return;
++        }
++        if (inEffortColumn) {
++          event.preventDefault();
++          event.stopPropagation();
++          dispatchArrow(activeElement, "ArrowRight");
++          return;
++        }
++        if (!props.onFocusEffort) return;
++        event.preventDefault();
++        event.stopPropagation();
++        const highlighted = highlightedModelKeyRef.current
++          ? parseModelPickerModelKey(highlightedModelKeyRef.current)
++          : null;
++        const pickedNew =
++          highlighted !== null &&
++          highlightedModelKeyRef.current !== activeModelKey &&
++          handleModelSelect(highlighted.slug, highlighted.instanceId) !== null;
++        if (!pickedNew) props.onFocusEffort();
++        return;
++      }
++
++      if (motion === "ArrowLeft") {
++        if (inOptionMenu) {
++          event.preventDefault();
++          event.stopPropagation();
++          dispatchArrow(activeElement, "ArrowLeft");
++          return;
++        }
++        if (!inEffortColumn && !props.onFocusEffort) return;
++        event.preventDefault();
++        event.stopPropagation();
++        searchInputRef.current?.focus({ preventScroll: true });
++        return;
++      }
++
+       event.preventDefault();
+       event.stopPropagation();
++      if (inEffortColumn || inOptionMenu) {
++        dispatchArrow(activeElement, motion);
++        return;
++      }
+       const input = searchInputRef.current;
+       if (!input) return;
+       if (input.ownerDocument.activeElement !== input) input.focus({ preventScroll: true });
+       // The combobox owns highlighting and virtual scrolling, so the motion replays its arrow key.
+-      const InputKeyboardEvent = input.ownerDocument.defaultView?.KeyboardEvent ?? KeyboardEvent;
+-      input.dispatchEvent(
+-        new InputKeyboardEvent("keydown", {
+-          key: motion,
+-          code: motion,
+-          bubbles: true,
+-          cancelable: true,
+-        }),
+-      );
++      dispatchArrow(input, motion);
+       return;
+     }
+     if (
+diff --git a/apps/web/src/components/chat/ProviderModelPicker.composition.browser.test.tsx b/apps/web/src/components/chat/ProviderModelPicker.composition.browser.test.tsx
+index 82b9e1be0c..1765252de5 100644
+--- a/apps/web/src/components/chat/ProviderModelPicker.composition.browser.test.tsx
++++ b/apps/web/src/components/chat/ProviderModelPicker.composition.browser.test.tsx
+@@ -1,5 +1,8 @@
+ import type { ResolvedKeybindingsConfig } from "@t3tools/contracts/keybindings";
++import type { ProviderOptionSelection } from "@t3tools/contracts/model";
+ import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
++import type { ServerProviderModel } from "@t3tools/contracts/server";
++import { createModelCapabilities } from "@t3tools/shared/model";
+ import { useState } from "react";
+ import { createPortal } from "react-dom";
+ import { expect, it, vi } from "vite-plus/test";
+@@ -9,6 +12,7 @@ import { OwnerWindowContext } from "../../lib/ownerWindow";
+ import { act, render } from "../../../test/render";
+ import { deriveProviderInstanceEntries } from "../../providerInstances";
+ import { PortalContainerContext } from "../ui/portal-container";
++import { ComposerEffortColumn } from "./ComposerModelEffort";
+ import { ProviderModelPicker } from "./ProviderModelPicker";
+ 
+ const instanceId = ProviderInstanceId.make("codex");
+@@ -108,6 +112,133 @@ it("moves through the models with Ctrl+Shift+J and Ctrl+Shift+K", async () => {
+     .toHaveTextContent("target");
+ });
+ 
++const dockedModels: ReadonlyArray<ServerProviderModel> = [
++  {
++    slug: "original",
++    name: "Original model",
++    isCustom: false,
++    capabilities: createModelCapabilities({
++      optionDescriptors: [
++        {
++          id: "reasoning_effort",
++          label: "Effort",
++          type: "select",
++          role: "reasoning",
++          currentValue: "medium",
++          options: [
++            { id: "low", label: "Low" },
++            { id: "medium", label: "Medium" },
++            { id: "high", label: "High" },
++          ],
++        },
++      ],
++    }),
++  },
++  {
++    slug: "target",
++    name: "Target model",
++    isCustom: false,
++    capabilities: createModelCapabilities({
++      optionDescriptors: [
++        {
++          id: "reasoning_effort",
++          label: "Effort",
++          type: "select",
++          role: "reasoning",
++          currentValue: "medium",
++          options: [
++            { id: "low", label: "Low" },
++            { id: "medium", label: "Medium" },
++            { id: "high", label: "High" },
++          ],
++        },
++      ],
++    }),
++  },
++];
++
++function DockedPicker() {
++  const [model, setModel] = useState("original");
++  const [options, setOptions] = useState<ReadonlyArray<ProviderOptionSelection>>([]);
++  const effort = options.find((option) => option.id === "reasoning_effort")?.value ?? "medium";
++  return (
++    <>
++      <output aria-label="Selected model">{model}</output>
++      <output aria-label="Selected effort">{String(effort)}</output>
++      <ProviderModelPicker
++        environmentId={null}
++        activeInstanceId={instanceId}
++        model={model}
++        lockedProvider={null}
++        instanceEntries={deriveProviderInstanceEntries([
++          {
++            instanceId,
++            driver: ProviderDriverKind.make("codex"),
++            enabled: true,
++            installed: true,
++            version: null,
++            status: "ready",
++            auth: { status: "authenticated" },
++            checkedAt: "2026-01-01T00:00:00.000Z",
++            models: dockedModels,
++            slashCommands: [],
++            skills: [],
++          },
++        ])}
++        keybindings={[]}
++        modelOptionsByInstance={new Map([[instanceId, dockedModels]])}
++        triggerAriaLabel="Choose model"
++        onInstanceModelChange={(_, selected) => setModel(selected)}
++        effortColumn={
++          <ComposerEffortColumn
++            traits={{
++              provider: ProviderDriverKind.make("codex"),
++              instanceId,
++              models: dockedModels,
++              model,
++              modelOptions: options,
++              onModelOptionsChange: (next) => setOptions(next ?? []),
++            }}
++          />
++        }
++      />
++    </>
++  );
++}
++
++it("moves between models and effort with Ctrl+Shift+H/J/K/L and closes on Enter in effort", async () => {
++  await using screen = await render(<DockedPicker />);
++  await page.getByRole("button", { name: "Choose model" }).click();
++  const search = page.getByPlaceholder("Search models...");
++  await expect.element(search).toBeVisible();
++
++  // Enter on a model selects it without closing the docked picker.
++  await userEvent.keyboard("{Control>}{Shift>}J{/Shift}{/Control}{Enter}");
++  await expect
++    .element(screen.getByRole("status", { name: "Selected model" }))
++    .toHaveTextContent("target");
++  await expect.element(search).toBeVisible();
++  await expect.element(page.getByRole("radio", { name: "Medium" })).toHaveFocus();
++
++  // Ctrl+Shift+H returns focus to the model list; Ctrl+Shift+L moves back to effort.
++  await userEvent.keyboard("{Control>}{Shift>}H{/Shift}{/Control}");
++  await expect.element(search).toHaveFocus();
++  await userEvent.keyboard("{Control>}{Shift>}L{/Shift}{/Control}");
++  await expect.element(page.getByRole("radio", { name: "Medium" })).toHaveFocus();
++
++  // Ctrl+Shift+J/K move through effort levels, and Enter picks the level and closes the picker.
++  await userEvent.keyboard("{Control>}{Shift>}J{/Shift}{/Control}");
++  await expect.element(page.getByRole("radio", { name: "High" })).toHaveFocus();
++  await userEvent.keyboard("{Control>}{Shift>}K{/Shift}{/Control}");
++  await expect.element(page.getByRole("radio", { name: "Medium" })).toHaveFocus();
++  await userEvent.keyboard("{Control>}{Shift>}J{/Shift}{/Control}{Enter}");
++
++  await expect
++    .element(screen.getByRole("status", { name: "Selected effort" }))
++    .toHaveTextContent("high");
++  await expect.element(search).not.toBeInTheDocument();
++});
++
+ it("locks background scroll on the owning pop-out window instead of the main window", async () => {
+   const popout = window.open("about:blank", "", "popup,width=640,height=480");
+   if (popout === null) throw new Error("expected pop-out window to open");
+diff --git a/apps/web/src/components/chat/ProviderModelPicker.tsx b/apps/web/src/components/chat/ProviderModelPicker.tsx
+index 58a4b7608c..87242abc19 100644
+--- a/apps/web/src/components/chat/ProviderModelPicker.tsx
++++ b/apps/web/src/components/chat/ProviderModelPicker.tsx
+@@ -513,6 +513,28 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
+                   data-model-picker-effort
+                   className="flex min-h-0 w-48 flex-col sm:shrink-0 border-l border-border/70 bg-muted/40 max-sm:h-64 max-sm:w-full max-sm:border-t max-sm:border-l-0"
+                   onKeyDown={(event) => {
++                    if (
++                      event.key === "Enter" &&
++                      !event.altKey &&
++                      !event.ctrlKey &&
++                      !event.metaKey &&
++                      !event.shiftKey &&
++                      !event.nativeEvent.isComposing &&
++                      event.keyCode !== 229
++                    ) {
++                      const target = isElementOfAnyWindow(event.target)
++                        ? event.target.closest<HTMLButtonElement>(
++                            "[data-effort-level]:not(:disabled)",
++                          )
++                        : null;
++                      if (target) {
++                        event.preventDefault();
++                        event.stopPropagation();
++                        target.click();
++                        setIsMenuOpen(false);
++                        return;
++                      }
++                    }
+                     if (event.key !== "ArrowLeft" || event.altKey || event.ctrlKey || event.metaKey)
+                       return;
+                     event.preventDefault();
