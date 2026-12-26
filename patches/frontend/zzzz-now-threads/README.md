@@ -19,3 +19,5 @@ services/now-threads/install.sh
 Then [activate the frontend](../../../README.md#activate-once). Without the service, nothing is marked.
 
 **Retire when** upstream keeps time-sensitive threads in view.
+
+[Fork branch](https://github.com/mateusfbsoares/t3code/tree/zzzz-now-threads)
