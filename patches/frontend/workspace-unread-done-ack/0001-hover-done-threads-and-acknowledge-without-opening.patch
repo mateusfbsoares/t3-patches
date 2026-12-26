@@ -1,0 +1,884 @@
+diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
+index 1338884161f..443c5b7a471 100644
+--- a/apps/web/src/components/Sidebar.tsx
++++ b/apps/web/src/components/Sidebar.tsx
+@@ -4938,6 +4938,21 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+                                 });
+                             }}
+                             hasWorkingThreads={workingGroups?.has(outline.group.id)}
++                            projectNameOf={(thread) =>
++                              projectDisplayNameByKey.get(
++                                `${thread.environmentId}:${thread.projectId}`,
++                              ) ?? null
++                            }
++                            environmentLabelOf={(thread) =>
++                              environmentLabelById.get(thread.environmentId) ?? null
++                            }
++                            providerEntriesOf={(thread) =>
++                              providerEntriesByEnvironment.get(thread.environmentId) ??
++                              EMPTY_PROVIDER_ENTRIES
++                            }
++                            onOpenThread={(thread) =>
++                              void navigateToThread(scopeThreadRef(thread.environmentId, thread.id))
++                            }
+                           />,
+                         );
+                         continue;
+@@ -4978,6 +4993,21 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+                             tint={
+                               groupTintEnabled ? groupIconColor(sub.outline.group.icon) : undefined
+                             }
++                            projectNameOf={(thread) =>
++                              projectDisplayNameByKey.get(
++                                `${thread.environmentId}:${thread.projectId}`,
++                              ) ?? null
++                            }
++                            environmentLabelOf={(thread) =>
++                              environmentLabelById.get(thread.environmentId) ?? null
++                            }
++                            providerEntriesOf={(thread) =>
++                              providerEntriesByEnvironment.get(thread.environmentId) ??
++                              EMPTY_PROVIDER_ENTRIES
++                            }
++                            onOpenThread={(thread) =>
++                              void navigateToThread(scopeThreadRef(thread.environmentId, thread.id))
++                            }
+                           />,
+                         );
+                         continue;
+diff --git a/apps/web/src/components/sidebar/SidebarDoneHoverPreview.browser.test.tsx b/apps/web/src/components/sidebar/SidebarDoneHoverPreview.browser.test.tsx
+new file mode 100644
+index 00000000000..39c98424ddc
+--- /dev/null
++++ b/apps/web/src/components/sidebar/SidebarDoneHoverPreview.browser.test.tsx
+@@ -0,0 +1,169 @@
++import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
++import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
++import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
++import { useState } from "react";
++import { expect, it, vi } from "vite-plus/test";
++import { page } from "vite-plus/test/browser";
++
++import "~/index.css";
++import { render } from "../../../test/render";
++import {
++  SidebarDoneHoverPreview,
++  resolveCompletionVisitedAt,
++  unacknowledgedDoneThreads,
++} from "./SidebarDoneHoverPreview";
++
++function makeDoneThread(overrides: {
++  id: string;
++  title: string;
++  completedAt: string;
++  lastVisitedAt?: string | null;
++}): EnvironmentThreadShell {
++  return {
++    environmentId: EnvironmentId.make("local"),
++    id: ThreadId.make(overrides.id),
++    projectId: ProjectId.make("proj-1"),
++    title: overrides.title,
++    createdAt: "2026-12-26T08:00:00.000Z",
++    updatedAt: overrides.completedAt,
++    archivedAt: null,
++    settledAt: null,
++    settledOverride: null,
++    snoozedAt: null,
++    snoozedUntil: null,
++    pinnedAt: null,
++    lastVisitedAt:
++      overrides.lastVisitedAt === undefined
++        ? "2026-12-26T08:30:00.000Z"
++        : overrides.lastVisitedAt,
++    latestUserMessageAt: "2026-12-26T08:40:00.000Z",
++    branch: null,
++    worktreePath: null,
++    group: { id: "grp-1", name: "Todo" },
++    goal: null,
++    lineage: { sideChat: false },
++    modelSelection: {
++      instanceId: ProviderInstanceId.make("codex"),
++      model: "gpt-5.4",
++    },
++    providerInstanceHistory: [],
++    runtimeMode: "full-access",
++    interactionMode: "default",
++    latestRun: {
++      status: "completed",
++      startedAt: "2026-12-26T08:40:00.000Z",
++      completedAt: overrides.completedAt,
++    },
++    runtime: null,
++    hasPendingApprovals: false,
++    hasPendingUserInput: false,
++    pendingSubagentRequest: null,
++    pendingBackgroundTasks: [],
++    linkedPullRequest: null,
++    branchPullRequest: null,
++    pullRequests: [],
++    issues: [],
++    workingSideChats: [],
++    titleRegeneration: null,
++    source: {},
++  } as unknown as EnvironmentThreadShell;
++}
++
++it("filters and orders unacknowledged finished threads and computes visitedAt", () => {
++  const older = makeDoneThread({
++    id: "t-old",
++    title: "Older finished",
++    completedAt: "2026-12-26T09:00:00.000Z",
++  });
++  const newer = makeDoneThread({
++    id: "t-new",
++    title: "Newer finished",
++    completedAt: "2026-12-26T09:15:00.000Z",
++  });
++  const alreadyRead = makeDoneThread({
++    id: "t-read",
++    title: "Already read",
++    completedAt: "2026-12-26T09:05:00.000Z",
++    lastVisitedAt: "2026-12-26T09:10:00.000Z",
++  });
++
++  const done = unacknowledgedDoneThreads([older, alreadyRead, newer], {});
++  expect(done.map((t) => t.id)).toEqual(["t-new", "t-old"]);
++  expect(resolveCompletionVisitedAt(newer)).toBe("2026-12-26T09:15:00.000Z");
++});
++
++it("lists finished threads on hover and supports per-thread and global acknowledgement without toggling parent", async () => {
++  const onParentToggle = vi.fn();
++  const onOpenThread = vi.fn();
++  const initialThreads = [
++    makeDoneThread({
++      id: "t-1",
++      title: "First finished thread",
++      completedAt: "2026-12-26T09:20:00.000Z",
++    }),
++    makeDoneThread({
++      id: "t-2",
++      title: "Second finished thread",
++      completedAt: "2026-12-26T09:10:00.000Z",
++    }),
++    makeDoneThread({
++      id: "t-3",
++      title: "Third finished thread",
++      completedAt: "2026-12-26T09:05:00.000Z",
++    }),
++  ];
++
++  function Harness() {
++    const [threads, setThreads] = useState(initialThreads);
++    return (
++      <button type="button" onClick={onParentToggle} className="p-4">
++        <span>Todo</span>
++        {threads.length > 0 ? (
++          <SidebarDoneHoverPreview
++            groupName="Todo"
++            threads={threads}
++            projectNameOf={() => "No project"}
++            onOpenThread={onOpenThread}
++            onAcknowledgeThread={(target) =>
++              setThreads((prev) => prev.filter((t) => t.id !== target.id))
++            }
++            onAcknowledgeAll={() => setThreads([])}
++          >
++            <span>Done</span>
++          </SidebarDoneHoverPreview>
++        ) : null}
++      </button>
++    );
++  }
++
++  await using screen = await render(<Harness />);
++
++  await screen.getByTestId("sidebar-group-done-trigger").hover();
++  const preview = page.getByTestId("sidebar-done-preview");
++  await expect.element(preview).toBeVisible();
++  await expect.element(preview.getByText("First finished thread")).toBeVisible();
++  await expect.element(preview.getByText("Second finished thread")).toBeVisible();
++  await expect.element(preview.getByText("Third finished thread")).toBeVisible();
++
++  // Per-thread acknowledge removes just that thread without opening it or toggling the group.
++  await preview.getByTestId("sidebar-done-preview-ack").first().click();
++  await expect.element(preview.getByText("First finished thread")).not.toBeInTheDocument();
++  await expect.element(preview.getByText("Second finished thread")).toBeVisible();
++  expect(onOpenThread).not.toHaveBeenCalled();
++  expect(onParentToggle).not.toHaveBeenCalled();
++
++  // Clicking a thread opens it without toggling the group.
++  await preview.getByText("Second finished thread").click();
++  expect(onOpenThread).toHaveBeenCalledTimes(1);
++  expect(onOpenThread.mock.calls[0]?.[0]?.id).toBe("t-2");
++  expect(onParentToggle).not.toHaveBeenCalled();
++  await expect.element(preview).not.toBeInTheDocument();
++
++  // Re-hover and acknowledge all remaining threads; trigger and modal both disappear.
++  await screen.getByTestId("sidebar-group-done-trigger").hover();
++  await expect.element(page.getByTestId("sidebar-done-preview")).toBeVisible();
++  await page.getByTestId("sidebar-done-preview-ack-all").click();
++  await expect.element(page.getByTestId("sidebar-done-preview")).not.toBeInTheDocument();
++  await expect.element(screen.getByTestId("sidebar-group-done-trigger")).not.toBeInTheDocument();
++  expect(onParentToggle).not.toHaveBeenCalled();
++});
+diff --git a/apps/web/src/components/sidebar/SidebarDoneHoverPreview.tsx b/apps/web/src/components/sidebar/SidebarDoneHoverPreview.tsx
+new file mode 100644
+index 00000000000..d12432d1ed0
+--- /dev/null
++++ b/apps/web/src/components/sidebar/SidebarDoneHoverPreview.tsx
+@@ -0,0 +1,335 @@
++import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
++import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
++import {
++  hasUnseenCompletion,
++  resolveThreadListRowStatus,
++} from "@t3tools/client-runtime/state/thread-status";
++import { T, useGT } from "gt-react";
++import { CheckCheckIcon } from "lucide-react";
++import { type ReactNode, useState } from "react";
++
++import { cn } from "~/lib/utils";
++import { textDirection } from "~/textDirection";
++import { resolveThreadLastVisitedAt } from "../Sidebar.logic";
++import { PreviewCard, PreviewCardPopup, PreviewCardTrigger } from "../ui/preview-card";
++import { SidebarThreadModelControls } from "./SidebarThreadModelPicker";
++import {
++  SidebarProviderSingleIcon,
++  SidebarProviderStack,
++  TopStatusIcon,
++  useSidebarThreadModel,
++  type SidebarProviderEntry,
++} from "./SidebarThreadRow";
++import { useThreadLines } from "./threadSummaryStore";
++
++const OPEN_DELAY_MS = 200;
++const CLOSE_DELAY_MS = 200;
++const EMPTY_PROVIDER_ENTRIES: ReadonlyMap<string, SidebarProviderEntry> = new Map();
++
++/** Timestamp at or after a thread's latest completion so marking it visited clears its Done state. */
++export function resolveCompletionVisitedAt(
++  thread: Pick<EnvironmentThreadShell, "latestRun" | "updatedAt" | "source">,
++): string {
++  const candidates = [
++    thread.latestRun?.completedAt,
++    thread.source?.latestRunQuiet === true && thread.source.lastResultAt
++      ? new Date(thread.source.lastResultAt.epochMilliseconds).toISOString()
++      : undefined,
++    thread.updatedAt,
++  ];
++  let best: string | null = null;
++  let bestMs = -Infinity;
++  for (const candidate of candidates) {
++    if (!candidate) continue;
++    const ms = Date.parse(candidate);
++    if (!Number.isNaN(ms) && ms > bestMs) {
++      bestMs = ms;
++      best = candidate;
++    }
++  }
++  return best ?? new Date().toISOString();
++}
++
++function completionTimestampMs(
++  thread: Pick<EnvironmentThreadShell, "latestRun" | "updatedAt" | "source">,
++): number {
++  if (thread.source?.latestRunQuiet === true && thread.source.lastResultAt) {
++    return thread.source.lastResultAt.epochMilliseconds;
++  }
++  const completedMs = Date.parse(thread.latestRun?.completedAt ?? "");
++  if (!Number.isNaN(completedMs)) return completedMs;
++  const updatedMs = Date.parse(thread.updatedAt);
++  return Number.isNaN(updatedMs) ? 0 : updatedMs;
++}
++
++/** True when a thread is ready and still carries an unseen completion (green check). */
++export function isUnacknowledgedDoneThread(
++  thread: EnvironmentThreadShell,
++  localLastVisitedAtById: Readonly<Record<string, string>>,
++): boolean {
++  const lastVisitedAt = resolveThreadLastVisitedAt(
++    thread.lastVisitedAt,
++    localLastVisitedAtById[scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id))],
++  );
++  const row = { ...thread, lastVisitedAt };
++  return resolveThreadListRowStatus(row) === "ready" && hasUnseenCompletion(row);
++}
++
++/** Unacknowledged finished threads from `members`, newest completion first. */
++export function unacknowledgedDoneThreads(
++  members: readonly EnvironmentThreadShell[],
++  localLastVisitedAtById: Readonly<Record<string, string>>,
++): EnvironmentThreadShell[] {
++  return members
++    .filter((thread) => isUnacknowledgedDoneThread(thread, localLastVisitedAtById))
++    .toSorted((a, b) => completionTimestampMs(b) - completionTimestampMs(a));
++}
++
++export function SidebarDoneHoverPreview({
++  groupName,
++  threads,
++  projectNameOf,
++  environmentLabelOf,
++  providerEntriesOf,
++  onOpenThread,
++  onAcknowledgeThread,
++  onAcknowledgeAll,
++  triggerClassName,
++  children,
++}: {
++  groupName: string;
++  threads: readonly EnvironmentThreadShell[];
++  projectNameOf?: ((thread: EnvironmentThreadShell) => string | null) | undefined;
++  environmentLabelOf?: ((thread: EnvironmentThreadShell) => string | null) | undefined;
++  providerEntriesOf?:
++    | ((thread: EnvironmentThreadShell) => ReadonlyMap<string, SidebarProviderEntry>)
++    | undefined;
++  onOpenThread?: ((thread: EnvironmentThreadShell) => void) | undefined;
++  onAcknowledgeThread: (thread: EnvironmentThreadShell) => void;
++  onAcknowledgeAll: () => void;
++  triggerClassName?: string | undefined;
++  children: ReactNode;
++}) {
++  const gt = useGT();
++  const [open, setOpen] = useState(false);
++  const [modelPickerOpen, setModelPickerOpen] = useState(false);
++
++  const isOpen = threads.length > 0 && (open || modelPickerOpen);
++
++  return (
++    <PreviewCard
++      open={isOpen}
++      onOpenChange={(next) => {
++        if (!next && modelPickerOpen) return;
++        setOpen(next);
++      }}
++    >
++      <PreviewCardTrigger
++        delay={OPEN_DELAY_MS}
++        closeDelay={CLOSE_DELAY_MS}
++        render={
++          <span
++            data-testid="sidebar-group-done-trigger"
++            className={cn("inline-flex shrink-0 items-center", triggerClassName)}
++          />
++        }
++      >
++        {children}
++      </PreviewCardTrigger>
++      <PreviewCardPopup
++        side="right"
++        align="start"
++        sideOffset={8}
++        onPointerEnter={() => setOpen(true)}
++        onClick={(event) => event.stopPropagation()}
++        onPointerDown={(event) => event.stopPropagation()}
++        onKeyDown={(event) => event.stopPropagation()}
++        className="max-h-(--available-height) w-max max-w-[min(42rem,calc(100vw-2rem))] min-w-72 overflow-y-auto"
++      >
++        <div className="p-1">
++          <div className="flex items-center justify-between gap-3 px-2 py-1">
++            <p className="flex min-w-0 items-center gap-1.5 text-xs font-medium text-muted-foreground">
++              <span className="truncate text-foreground" dir={textDirection(groupName) ?? "auto"}>
++                {groupName}
++              </span>
++              <span aria-hidden>·</span>
++              <span className="shrink-0">
++                <T>Done</T> <span className="tabular-nums">{threads.length}</span>
++              </span>
++            </p>
++            <button
++              type="button"
++              data-testid="sidebar-done-preview-ack-all"
++              onClick={(event) => {
++                event.stopPropagation();
++                setModelPickerOpen(false);
++                setOpen(false);
++                onAcknowledgeAll();
++              }}
++              className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-sm px-1.5 py-0.5 text-xs font-medium text-success-foreground outline-hidden ring-ring transition-colors hover:bg-success/15 focus-visible:ring-2"
++            >
++              <CheckCheckIcon aria-hidden className="size-3.5" />
++              <T>Acknowledge all</T>
++            </button>
++          </div>
++          <ul aria-label={gt`Finished threads`} data-testid="sidebar-done-preview">
++            {threads.map((thread) => (
++              <li
++                key={`${thread.environmentId}:${thread.id}`}
++                className="flex items-start gap-1"
++              >
++                <DonePreviewThread
++                  thread={thread}
++                  projectName={projectNameOf?.(thread) ?? null}
++                  environmentLabel={environmentLabelOf?.(thread) ?? null}
++                  providerEntryByInstanceId={
++                    providerEntriesOf?.(thread) ?? EMPTY_PROVIDER_ENTRIES
++                  }
++                  onModelPickerOpenChange={setModelPickerOpen}
++                  onOpen={() => {
++                    setModelPickerOpen(false);
++                    setOpen(false);
++                    onOpenThread?.(thread);
++                  }}
++                />
++                <button
++                  type="button"
++                  data-testid="sidebar-done-preview-ack"
++                  aria-label={gt`Acknowledge`}
++                  title={gt`Acknowledge without opening`}
++                  onClick={(event) => {
++                    event.stopPropagation();
++                    if (threads.length <= 1) {
++                      setModelPickerOpen(false);
++                      setOpen(false);
++                    }
++                    onAcknowledgeThread(thread);
++                  }}
++                  className="mt-1 inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-sm text-success-foreground outline-hidden ring-ring transition-colors hover:bg-success/15 focus-visible:ring-2"
++                >
++                  <CheckCheckIcon aria-hidden className="size-3.5" />
++                </button>
++              </li>
++            ))}
++          </ul>
++        </div>
++      </PreviewCardPopup>
++    </PreviewCard>
++  );
++}
++
++function DonePreviewThread({
++  thread,
++  projectName,
++  environmentLabel,
++  providerEntryByInstanceId,
++  onModelPickerOpenChange,
++  onOpen,
++}: {
++  thread: EnvironmentThreadShell;
++  projectName: string | null;
++  environmentLabel: string | null;
++  providerEntryByInstanceId: ReadonlyMap<string, SidebarProviderEntry>;
++  onModelPickerOpenChange: (open: boolean) => void;
++  onOpen: () => void;
++}) {
++  const gt = useGT();
++  const lines = useThreadLines(thread);
++  const displayTitle = lines.title ?? thread.title;
++  const resolvedModel = useSidebarThreadModel(thread, providerEntryByInstanceId);
++  const hasProvider = providerEntryByInstanceId.has(resolvedModel.displayInstanceId);
++
++  return (
++    <div
++      role="button"
++      tabIndex={0}
++      onClick={onOpen}
++      onKeyDown={(event) => {
++        if (event.key === "Enter" || event.key === " ") {
++          event.preventDefault();
++          onOpen();
++        }
++      }}
++      className="flex min-w-0 flex-1 cursor-pointer flex-col gap-0.5 rounded-md px-2 py-1.5 text-left text-xs outline-hidden ring-ring hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset"
++    >
++      <span className="flex w-full items-start gap-2">
++        <span
++          role="img"
++          aria-label={gt({ context: "thread status" })`Done`}
++          className="text-success-foreground"
++        >
++          <TopStatusIcon icon="done" />
++        </span>
++        <span className="min-w-0 wrap-break-word" dir={textDirection(displayTitle) ?? "auto"}>
++          {displayTitle}
++        </span>
++        {environmentLabel ? (
++          <span
++            className="max-w-36 shrink-0 truncate text-muted-foreground/60"
++            dir={textDirection(environmentLabel) ?? "auto"}
++          >
++            {environmentLabel}
++          </span>
++        ) : null}
++        {projectName ? (
++          <span className="max-w-48 shrink-0 truncate text-muted-foreground">{projectName}</span>
++        ) : null}
++        {hasProvider || resolvedModel.label ? (
++          <SidebarThreadModelControls
++            thread={thread}
++            resolvedModel={resolvedModel}
++            providerEntryByInstanceId={providerEntryByInstanceId}
++            testId="sidebar-done-preview-model"
++            className="ml-auto text-2xs text-muted-foreground/80"
++            onOpenChange={onModelPickerOpenChange}
++          >
++            <SidebarProviderStack
++              thread={thread}
++              providerEntryByInstanceId={providerEntryByInstanceId}
++              overrideInstanceId={resolvedModel.displayInstanceId}
++            />
++            {resolvedModel.currentLabel ? (
++              <span className="max-w-36 truncate leading-none font-normal">
++                {resolvedModel.currentLabel}
++              </span>
++            ) : null}
++            {resolvedModel.currentEffort ? (
++              <span className="shrink-0 leading-none font-normal text-muted-foreground/60">
++                {resolvedModel.currentEffort}
++              </span>
++            ) : null}
++            {resolvedModel.nextLabel ? (
++              <>
++                <span className="shrink-0 leading-none text-muted-foreground/60">→</span>
++                {resolvedModel.nextInstanceId &&
++                resolvedModel.nextInstanceId !== resolvedModel.displayInstanceId ? (
++                  <SidebarProviderSingleIcon
++                    instanceId={resolvedModel.nextInstanceId}
++                    providerEntryByInstanceId={providerEntryByInstanceId}
++                  />
++                ) : null}
++                <span className="max-w-36 truncate leading-none font-normal">
++                  {resolvedModel.nextLabel}
++                </span>
++                {resolvedModel.nextEffort ? (
++                  <span className="shrink-0 leading-none font-normal text-muted-foreground/60">
++                    {resolvedModel.nextEffort}
++                  </span>
++                ) : null}
++              </>
++            ) : null}
++          </SidebarThreadModelControls>
++        ) : null}
++      </span>
++      {lines.description ? (
++        <span
++          data-testid="sidebar-done-preview-description"
++          className="w-full wrap-break-word text-muted-foreground/75"
++          dir={textDirection(lines.description) ?? "auto"}
++        >
++          {lines.description}
++        </span>
++      ) : null}
++    </div>
++  );
++}
+diff --git a/apps/web/src/components/sidebar/SidebarSubgroup.tsx b/apps/web/src/components/sidebar/SidebarSubgroup.tsx
+index 503a3d9ff30..0299af91776 100644
+--- a/apps/web/src/components/sidebar/SidebarSubgroup.tsx
++++ b/apps/web/src/components/sidebar/SidebarSubgroup.tsx
+@@ -78,7 +78,14 @@ import {
+   SIDEBAR_SORTABLE_DRAG_ENABLED,
+   TopStatusIcon,
+   resolveThreadStatusPresentation,
++  type SidebarProviderEntry,
+ } from "./SidebarThreadRow";
++import {
++  SidebarDoneHoverPreview,
++  resolveCompletionVisitedAt,
++  unacknowledgedDoneThreads,
++} from "./SidebarDoneHoverPreview";
++import { useMarkThreadVisited } from "../../hooks/useThreadActions";
+ 
+ function useCreateEmptyGroup() {
+   const gt = useGT();
+@@ -159,6 +166,12 @@ export function SidebarSubgroupHeading(props: {
+   draggable: boolean;
+   canEdit: boolean;
+   tint: ProjectIconColor | undefined;
++  projectNameOf?: ((thread: EnvironmentThreadShell) => string | null) | undefined;
++  environmentLabelOf?: ((thread: EnvironmentThreadShell) => string | null) | undefined;
++  providerEntriesOf?:
++    | ((thread: EnvironmentThreadShell) => ReadonlyMap<string, SidebarProviderEntry>)
++    | undefined;
++  onOpenThread?: ((thread: EnvironmentThreadShell) => void) | undefined;
+ }) {
+   const gt = useGT();
+   const { sortableId, groupId, name, collapsed, active, members } = props;
+@@ -171,9 +184,19 @@ export function SidebarSubgroupHeading(props: {
+   const localLastVisitedAtById = useUiStateStore((state) =>
+     collapsed ? state.threadLastVisitedAtById : null,
+   );
++  const markThreadVisited = useMarkThreadVisited();
+   const headingStatus = localLastVisitedAtById
+     ? resolveHeadingStatus(visibleMembers, localLastVisitedAtById)
+     : null;
++  const doneThreads = localLastVisitedAtById
++    ? unacknowledgedDoneThreads(visibleMembers, localLastVisitedAtById)
++    : [];
++  const acknowledgeDoneThread = (thread: EnvironmentThreadShell) => {
++    markThreadVisited(
++      scopeThreadRef(thread.environmentId, thread.id),
++      resolveCompletionVisitedAt(thread),
++    );
++  };
+   const status = headingStatus
+     ? resolveThreadStatusPresentation(gt, { ...headingStatus, woke: false })
+     : null;
+@@ -288,13 +311,32 @@ export function SidebarSubgroupHeading(props: {
+           {name}
+         </span>
+         {status ? (
+-          <span className="flex shrink-0 items-center">
+-            <TopStatusIcon
+-              icon={status.icon}
+-              className={status.icon === "waiting" ? "text-info-foreground" : status.className}
+-            />
+-            <span className="sr-only">{status.label}</span>
+-          </span>
++          status.icon === "done" && doneThreads.length > 0 ? (
++            <SidebarDoneHoverPreview
++              groupName={name}
++              threads={doneThreads}
++              projectNameOf={props.projectNameOf}
++              environmentLabelOf={props.environmentLabelOf}
++              providerEntriesOf={props.providerEntriesOf}
++              onOpenThread={props.onOpenThread}
++              onAcknowledgeThread={acknowledgeDoneThread}
++              onAcknowledgeAll={() => {
++                for (const thread of doneThreads) acknowledgeDoneThread(thread);
++              }}
++              triggerClassName="-m-0.5 rounded-sm p-0.5 hover:bg-success/15"
++            >
++              <TopStatusIcon icon={status.icon} className={status.className} />
++              <span className="sr-only">{status.label}</span>
++            </SidebarDoneHoverPreview>
++          ) : (
++            <span className="flex shrink-0 items-center">
++              <TopStatusIcon
++                icon={status.icon}
++                className={status.icon === "waiting" ? "text-info-foreground" : status.className}
++              />
++              <span className="sr-only">{status.label}</span>
++            </span>
++          )
+         ) : null}
+         <span className="flex min-w-3 justify-center text-xs font-normal text-secondary-label tabular-nums not-any-pointer-coarse:group-any-hover/thread-subgroup:opacity-0">
+           {visibleMembers.length}
+diff --git a/apps/web/src/components/sidebar/SidebarThreadGroup.tsx b/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
+index bf3eb2f7e59..d7a14bd7e65 100644
+--- a/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
++++ b/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
+@@ -68,7 +68,14 @@ import {
+   TopStatusIcon,
+   resolveSideChatsStatusPresentation,
+   resolveThreadStatusPresentation,
++  type SidebarProviderEntry,
+ } from "./SidebarThreadRow";
++import {
++  SidebarDoneHoverPreview,
++  resolveCompletionVisitedAt,
++  unacknowledgedDoneThreads,
++} from "./SidebarDoneHoverPreview";
++import { useMarkThreadVisited } from "../../hooks/useThreadActions";
+ import { Button } from "../ui/button";
+ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+ import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
+@@ -326,6 +333,10 @@ export function SidebarThreadGroup(props: {
+   newThreadDestinations: () => readonly ThreadGroupDestination[];
+   onNewThread: (projectRef: ScopedProjectRef) => void;
+   tint: ProjectIconColor | undefined;
++  projectNameOf?: ((thread: Thread) => string | null) | undefined;
++  environmentLabelOf?: ((thread: Thread) => string | null) | undefined;
++  providerEntriesOf?: ((thread: Thread) => ReadonlyMap<string, SidebarProviderEntry>) | undefined;
++  onOpenThread?: ((thread: Thread) => void) | undefined;
+ }) {
+   const gt = useGT();
+   const { group, active, collapsed, members, id, section } = props.outline;
+@@ -390,9 +401,19 @@ export function SidebarThreadGroup(props: {
+   const localLastVisitedAtById = useUiStateStore((state) =>
+     collapsed ? state.threadLastVisitedAtById : null,
+   );
++  const markThreadVisited = useMarkThreadVisited();
+   const headingStatus = localLastVisitedAtById
+     ? resolveHeadingStatus(visibleMembers, localLastVisitedAtById)
+     : null;
++  const doneThreads = localLastVisitedAtById
++    ? unacknowledgedDoneThreads(visibleMembers, localLastVisitedAtById)
++    : [];
++  const acknowledgeDoneThread = (thread: Thread) => {
++    markThreadVisited(
++      scopeThreadRef(thread.environmentId, thread.id),
++      resolveCompletionVisitedAt(thread),
++    );
++  };
+   const status = headingStatus
+     ? resolveThreadStatusPresentation(gt, { ...headingStatus, woke: false })
+     : collapsed
+@@ -517,13 +538,32 @@ export function SidebarThreadGroup(props: {
+           </span>
+         ) : null}
+         {status ? (
+-          <span className="flex shrink-0 items-center">
+-            <TopStatusIcon
+-              icon={status.icon}
+-              className={status.icon === "waiting" ? "text-info-foreground" : status.className}
+-            />
+-            <span className="sr-only">{status.label}</span>
+-          </span>
++          status.icon === "done" && doneThreads.length > 0 ? (
++            <SidebarDoneHoverPreview
++              groupName={group.name}
++              threads={doneThreads}
++              projectNameOf={props.projectNameOf}
++              environmentLabelOf={props.environmentLabelOf}
++              providerEntriesOf={props.providerEntriesOf}
++              onOpenThread={props.onOpenThread}
++              onAcknowledgeThread={acknowledgeDoneThread}
++              onAcknowledgeAll={() => {
++                for (const thread of doneThreads) acknowledgeDoneThread(thread);
++              }}
++              triggerClassName="-m-0.5 rounded-sm p-0.5 hover:bg-success/15"
++            >
++              <TopStatusIcon icon={status.icon} className={status.className} />
++              <span className="sr-only">{status.label}</span>
++            </SidebarDoneHoverPreview>
++          ) : (
++            <span className="flex shrink-0 items-center">
++              <TopStatusIcon
++                icon={status.icon}
++                className={status.icon === "waiting" ? "text-info-foreground" : status.className}
++              />
++              <span className="sr-only">{status.label}</span>
++            </span>
++          )
+         ) : null}
+         <span
+           className={cn(
+diff --git a/apps/web/src/components/sidebar/SidebarThreadRow.tsx b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
+index 62366179336..fbc80ca954f 100644
+--- a/apps/web/src/components/sidebar/SidebarThreadRow.tsx
++++ b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
+@@ -4,6 +4,7 @@ import { useAtomMount, useAtomValue } from "@effect/atom-react";
+ import { asLaunchingThread, isThreadRunWorking } from "@t3tools/client-runtime/state/thread-inbox";
+ import { ThreadHoverCard, ThreadHoverCardTrigger } from "../ThreadHoverCard";
+ import { SnoozeHoverPicker } from "./SnoozeHoverPicker";
++import { resolveCompletionVisitedAt } from "./SidebarDoneHoverPreview";
+ import { ThreadTerminalStatusButton } from "../ThreadStatusIndicators";
+ import { discardComposerDraft } from "../../lib/discardComposerDraft";
+ import { useComposerDraftModelState } from "../../composerDraftStore";
+@@ -50,6 +51,7 @@ import {
+   ArchiveIcon,
+   ArrowRightLeftIcon,
+   BotIcon,
++  CheckCheckIcon,
+   CheckIcon,
+   CircleAlertIcon,
+   CircleCheckIcon,
+@@ -1518,6 +1520,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+     isSelected,
+   });
+   const isWokeStatus = topStatus?.icon === "woke";
++  const isDoneUnread = topStatus?.icon === "done";
+ 
+   const branchMismatch = resolveLocalCheckoutBranchMismatch({
+     effectiveEnvMode: thread.worktreePath === null ? "local" : "worktree",
+@@ -1566,6 +1569,11 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+   };
+   const wokeAt = isWoke ? props.wokeAt : null;
+   const handleDismissWoke = wokeAt === null ? null : () => onAcknowledgeWoke(threadRef, wokeAt);
++  const handleAcknowledgeDone = (event: ReactMouseEvent) => {
++    event.preventDefault();
++    event.stopPropagation();
++    onAcknowledgeWoke(threadRef, resolveCompletionVisitedAt(thread));
++  };
+   const handleContextMenu = (event: ReactMouseEvent) => {
+     event.preventDefault();
+     onContextMenu(threadRef, { x: event.clientX, y: event.clientY }, contextMenuSourceOf(event));
+@@ -1685,7 +1693,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+     variantAction === "unsnooze" && props.snoozedUntil !== null && props.snoozeSupported;
+   if (snoozeHoverOpenRaw && !snoozeHoverSupported) setSnoozeHoverOpen(false);
+   const snoozeHoverOpen = snoozeHoverOpenRaw && snoozeHoverSupported;
+-  const hasStatusSlotControls = props.settlementSupported || showSnoozeButton || hasUnsentDraft;
++  const hasStatusSlotControls =
++    props.settlementSupported || showSnoozeButton || hasUnsentDraft || isDoneUnread;
+   const jumpHintLabel = snoozeMenuOpen ? null : props.jumpLabel;
+   const handlePrClick = (event: ReactMouseEvent<HTMLElement>, targetUrl?: string) => {
+     const url = targetUrl ?? pr?.url ?? currentLinkedPr?.url;
+@@ -2214,8 +2223,26 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+       case "time":
+         return (
+           // Inline, the status shrinks last rather than spilling, and its icon matches the line's text.
+-          <span className="min-w-0 shrink-[0.01] truncate text-secondary-label text-xs tabular-nums [&_svg]:size-3.5">
++          <span className="inline-flex min-w-0 shrink-[0.01] items-center gap-1 truncate text-secondary-label text-xs tabular-nums [&_svg]:size-3.5">
+             {statusNode ?? activityTime}
++            {isDoneUnread ? (
++              <SharedTooltipTrigger
++                side="right"
++                render={
++                  <button
++                    type="button"
++                    data-testid="sidebar-acknowledge-done-inline"
++                    aria-label={gt`Acknowledge finished thread`}
++                    onClick={handleAcknowledgeDone}
++                    onPointerDown={(event) => event.stopPropagation()}
++                    className="inline-flex cursor-pointer items-center rounded-sm bg-transparent px-0.5 text-success-foreground opacity-70 transition-opacity hover:bg-success/15 hover:opacity-100"
++                  />
++                }
++                label={<T>Acknowledge (mark as read)</T>}
++              >
++                <CheckCheckIcon className="size-3.5" />
++              </SharedTooltipTrigger>
++            ) : null}
+           </span>
+         );
+       case "title":
+@@ -2408,7 +2435,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+     const hoverControlRenders =
+       variantAction === "unsnooze"
+         ? props.snoozeSupported
+-        : props.settlementSupported || (variantAction !== "unsettle" && showSnoozeButton);
++        : props.settlementSupported ||
++          (variantAction !== "unsettle" && (showSnoozeButton || isDoneUnread));
+     return (
+       <li
+         data-thread-item={threadKey}
+@@ -2701,6 +2729,24 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+                       snoozeMenuOpen && "pointer-events-auto static opacity-100",
+                     )}
+                   >
++                    {isDoneUnread ? (
++                      <SharedTooltipTrigger
++                        side="right"
++                        render={
++                          <button
++                            type="button"
++                            data-testid="sidebar-acknowledge-done"
++                            aria-label={gt`Acknowledge finished thread`}
++                            onClick={handleAcknowledgeDone}
++                            onPointerDown={(event) => event.stopPropagation()}
++                            className="inline-flex cursor-pointer items-center rounded-md bg-transparent px-1 text-xs text-success-foreground hover:bg-success/15"
++                          />
++                        }
++                        label={<T>Acknowledge (mark as read)</T>}
++                      >
++                        <CheckCheckIcon className="size-3.5" />
++                      </SharedTooltipTrigger>
++                    ) : null}
+                     {showSnoozeButton ? (
+                       <SnoozeMenuButton
+                         open={snoozeMenuOpen}
+@@ -2905,6 +2951,24 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+                         <XIcon className="size-3.5" />
+                       </SharedTooltipTrigger>
+                     ) : null}
++                    {isDoneUnread ? (
++                      <SharedTooltipTrigger
++                        side="right"
++                        render={
++                          <button
++                            type="button"
++                            data-testid="sidebar-acknowledge-done"
++                            aria-label={gt`Acknowledge finished thread`}
++                            onClick={handleAcknowledgeDone}
++                            onPointerDown={(event) => event.stopPropagation()}
++                            className="inline-flex cursor-pointer items-center rounded-md bg-transparent px-1.5 text-xs text-success-foreground hover:bg-success/15"
++                          />
++                        }
++                        label={<T>Acknowledge (mark as read)</T>}
++                      >
++                        <CheckCheckIcon className="size-3.5" />
++                      </SharedTooltipTrigger>
++                    ) : null}
+                     {showSnoozeButton ? (
+                       <SnoozeMenuButton
+                         open={snoozeMenuOpen}
