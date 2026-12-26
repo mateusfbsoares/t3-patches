@@ -1,0 +1,5 @@
+# Title Without Arrow
+
+Removes the arrow that appeared beside the open thread's title on hover, and the space reserved for it, so the header buttons sit next to the title. Clicking the title still opens the thread actions, double-click still renames and hovering still shows the thread card.
+
+Apply it after Thread Snippet, Thread Title Actions and Locate Thread in Sidebar. It sorts last, so the full set does that already.
