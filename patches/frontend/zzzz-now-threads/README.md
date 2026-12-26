@@ -3,8 +3,15 @@
 Threads whose window of opportunity is closing stay in sight as tinted tabs with a countdown, so they are not lost among the others.
 
 - The provider usage rows sit at the left edge of the sidebar. **Now** threads and pinned tabs fill the room beside them, instead of the top of the sidebar.
-- Desk tasks with a deadline within 2 days, and urgent Inbox items, appear in the same space as red tabs with an inbox icon. Click to follow the item's link. See the [Desk integration](../../../services/now-threads#optional-desk-integration) for removal when migrating away from Desk.
-- A **Now** tab is grey while its window is more than an hour away, amber within the hour, and red within 15 minutes, with no time set, or once it is late. The window that closes first comes first.
+- Desk tasks with a deadline within 2 days, and urgent Inbox items, appear in the same space with an inbox icon, styled like the tabs below. Click to follow the item's link. See the [Desk integration](../../../services/now-threads#optional-desk-integration) for removal when migrating away from Desk.
+- A **Now** tab shows how close its window is. The window that closes first comes first.
+
+  | Tab | When | Looks like |
+  | --- | --- | --- |
+  | Late | past its time (a missed Desk deadline) | solid red, warning icon |
+  | Now | 30 minutes or less, or no time set | red, thick left bar, pulsing dot |
+  | Soon | over 30 minutes, under 3 days (a Desk item with a date not yet passed) | fainter red, thin border, bolt icon |
+  | Later | 3 days or more | not shown until it gets closer |
 - Right-click any thread in the sidebar (or open its header menu) and choose **Mark as Now** or **Remove from Now**. Right-click a **Now** tab to remove it.
 - A thread stays in **Now** until you or an agent remove it, or until it is settled or deleted (no automatic time expiry).
 - Agents can add and remove their own threads with the `t3-now` command of the [Now Threads service](../../../services/now-threads), which also keeps the list. A thread you removed is not added again by an agent.

@@ -169,6 +169,7 @@ def task_items(body, today):
                 "id": f"{prefix}-{row.get('id')}",
                 "title": f"{day:%d/%m} · {title}",
                 "url": f"{DESK_URL}/tasks#{prefix}-{row.get('id')}",
+                "level": "late" if day < today else "soon",
             }
             found.append((day, item))
     return [item for _, item in sorted(found, key=lambda pair: pair[0])]
@@ -180,12 +181,13 @@ def inbox_items(body, today):
     for row in rows_of(body, "items"):
         if row.get("done") is not False:
             continue
-        near = any(
-            due_soon(day, False, today)
+        days = [
+            day
             for _, day in deadlines(
                 row.get("detail"), r"(?P<kind>)deadline (?P<day>\d{4}-\d\d-\d\d)", "%Y-%m-%d"
             )
-        )
+        ]
+        near = any(due_soon(day, False, today) for day in days)
         if row.get("urgency") != "high" and not near:
             continue
         if not all(isinstance(row.get(key), str) and row[key] for key in ("id", "title", "url")):
@@ -197,7 +199,9 @@ def inbox_items(body, today):
                 url = f"{DESK_URL}/inbox"
         except ValueError:
             url = f"{DESK_URL}/inbox"
-        items.append({"id": row["id"], "title": row["title"], "url": url})
+        # Urgent with no date is "now"; a date makes it "soon", or "late" once it has passed.
+        level = "soon" if near else "late" if days and max(days) < today else "now"
+        items.append({"id": row["id"], "title": row["title"], "url": url, "level": level})
     return items
 
 

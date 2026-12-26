@@ -1,0 +1,286 @@
+diff --git a/apps/web/src/components/sidebar/PinnedThreadTabs.browser.test.tsx b/apps/web/src/components/sidebar/PinnedThreadTabs.browser.test.tsx
+index f77e46df4b..d0b994763a 100644
+--- a/apps/web/src/components/sidebar/PinnedThreadTabs.browser.test.tsx
++++ b/apps/web/src/components/sidebar/PinnedThreadTabs.browser.test.tsx
+@@ -172,6 +172,33 @@ it("shows Now threads first with their countdown, once each", async () => {
+     now.element().getBoundingClientRect().top,
+   );
+   await expect.element(now).toHaveTextContent("now");
++  const level = () =>
++    document.querySelector("[data-now-thread-tab]")?.getAttribute("data-now-thread-tab");
++  const epoch = Date.parse("2026-12-26T20:00:00Z");
++  vi.useFakeTimers({ toFake: ["Date"] });
++  vi.setSystemTime(epoch);
++  const due = (minutes: number) =>
++    useNowThreadsStore.setState({
++      entries: [
++        {
++          threadId: "thread-1",
++          until: new Date(epoch + minutes * 60_000).toISOString(),
++          reason: "",
++          addedAt: "2026-12-26T00:00:00Z",
++        },
++      ],
++    });
++  due(-90);
++  await vi.waitFor(() => expect(level()).toBe("late"));
++  due(5 * 60);
++  await vi.waitFor(() => expect(level()).toBe("soon"));
++  // Three days or more away: no Now tab, and the pinned tab is back.
++  due(4 * 1440);
++  await vi.waitFor(() => expect(level()).toBeUndefined());
++  expect(page.getByRole("button", { name: /^Open pinned tab/ }).elements()).toHaveLength(2);
++  due(10);
++  await vi.waitFor(() => expect(level()).toBe("now"));
++  vi.useRealTimers();
+   expect(page.getByRole("button", { name: /^Open pinned tab/ }).elements()).toHaveLength(1);
+   expect(now.element().getBoundingClientRect().top).toBeLessThan(
+     page
+diff --git a/apps/web/src/components/sidebar/PinnedThreadTabs.tsx b/apps/web/src/components/sidebar/PinnedThreadTabs.tsx
+index e0e47f27ec..fce37b2f6d 100644
+--- a/apps/web/src/components/sidebar/PinnedThreadTabs.tsx
++++ b/apps/web/src/components/sidebar/PinnedThreadTabs.tsx
+@@ -3,7 +3,7 @@ import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+ import { useParams, useRouter } from "@tanstack/react-router";
+ import { useGT } from "gt-react";
+-import { InboxIcon, PinIcon, XIcon, ZapIcon } from "lucide-react";
++import { InboxIcon, PinIcon, TriangleAlertIcon, XIcon, ZapIcon } from "lucide-react";
+ import {
+   type MouseEvent as ReactMouseEvent,
+   useEffect,
+@@ -15,7 +15,7 @@ import {
+ import { readLocalApi } from "~/localApi";
+ import { observeResize } from "~/lib/observeResize";
+ import { cn } from "~/lib/utils";
+-import { nowBadge, type NowEntry, sortNowEntries } from "../../nowThreads.logic";
++import { nowBadge, type NowEntry, type NowLevel, sortNowEntries } from "../../nowThreads.logic";
+ import {
+   changeNowThread,
+   type DeskNowItem,
+@@ -117,11 +117,21 @@ function PinnedThreadTabStatus({
+   );
+ }
+ 
+-const NOW_TAB_CLASS = {
+-  now: "bg-destructive/20 font-semibold text-destructive-foreground ring-1 ring-inset ring-destructive hover:bg-destructive/30",
+-  soon: "bg-warning/15 font-medium text-warning-foreground ring-1 ring-inset ring-warning/70 hover:bg-warning/25",
+-  later: "bg-muted/50 text-muted-foreground ring-1 ring-inset ring-border hover:bg-accent/70",
+-} as const;
++const NOW_TAB_CLASS: Record<Exclude<NowLevel, "later">, string> = {
++  late: "bg-destructive font-semibold text-white hover:bg-destructive/90",
++  now: "bg-destructive/20 font-semibold text-destructive-foreground ring-1 ring-inset ring-destructive inset-shadow-[3px_0_0_var(--destructive)] hover:bg-destructive/30",
++  soon: "bg-destructive/8 font-medium text-destructive-foreground/85 ring-1 ring-inset ring-destructive/40 hover:bg-destructive/15",
++};
++
++/** The dot that marks a window closing right now. */
++function NowDot() {
++  return (
++    <span
++      aria-hidden
++      className="size-1.5 shrink-0 animate-status-pulse rounded-full bg-destructive motion-reduce:animate-none"
++    />
++  );
++}
+ 
+ const CLOCK_STEP_MS = 15_000;
+ const readClock = () => Math.floor(Date.now() / CLOCK_STEP_MS) * CLOCK_STEP_MS;
+@@ -172,6 +182,7 @@ function NowThreadTabButton({
+   const title = useThreadTitle(threadRef);
+   const gt = useGT();
+   const { level, label } = nowBadge(entry.until, time);
++  if (level === "later") return null;
+   const removeLabel = gt`Remove from Now`;
+   return (
+     <div
+@@ -196,7 +207,13 @@ function NowThreadTabButton({
+         label={entry.reason ? `${title} · ${entry.reason}` : title}
+         side="bottom"
+       >
+-        <ZapIcon className="size-2.5 shrink-0" />
++        {level === "late" ? (
++          <TriangleAlertIcon aria-hidden className="size-2.5 shrink-0" />
++        ) : level === "now" ? (
++          <NowDot />
++        ) : (
++          <ZapIcon aria-hidden className="size-2.5 shrink-0" />
++        )}
+         <span className="min-w-0 truncate">{title}</span>
+         <span className="ml-auto shrink-0 pl-1 font-semibold tabular-nums">{label}</span>
+         <PinnedThreadTabStatus threadRef={threadRef} className="ml-0" />
+@@ -236,6 +253,7 @@ function NowThreadTabMenuItem({
+ function DeskNowTab({ item, inMenu = false }: { item: DeskNowItem; inMenu?: boolean }) {
+   const gt = useGT();
+   const title = item.title;
++  const level = item.level ?? "now";
+   const label = gt`Open urgent Desk item: ${{ title }}`;
+   const open = () => {
+     void readLocalApi()?.shell.openExternal(item.url).catch(console.error);
+@@ -256,14 +274,16 @@ function DeskNowTab({ item, inMenu = false }: { item: DeskNowItem; inMenu?: bool
+           aria-label={label}
+           className={cn(
+             "flex h-4 min-w-0 cursor-pointer items-center gap-1 rounded-sm px-1.5 text-left text-3xs leading-none outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring [-webkit-app-region:no-drag]",
+-            NOW_TAB_CLASS.now,
++            NOW_TAB_CLASS[level],
+           )}
++          data-desk-tab={level}
+           onClick={open}
+         />
+       }
+       label={label}
+       side="bottom"
+     >
++      {level === "now" ? <NowDot /> : null}
+       <InboxIcon aria-hidden className="size-2.5 shrink-0" />
+       <span className="min-w-0 truncate">{title}</span>
+     </SharedTooltipTrigger>
+@@ -417,20 +437,28 @@ export function PinnedThreadTabs({ onBackdrop }: { readonly onBackdrop: boolean
+     const threadRef = threadRefs.find((ref) => ref.threadId === entry.threadId);
+     return threadRef ? [{ key: scopedThreadKey(threadRef), threadRef, entry }] : [];
+   });
++  // A window three days or more away waits out of sight until it gets closer.
++  const shownNowTabs = nowTabs.filter(({ entry }) => nowBadge(entry.until, time).level !== "later");
+   // "Now" comes first, and a pinned thread that is also "Now" shows only there.
+   const threadTabs: ReadonlyArray<{
+     readonly key: string;
+     readonly threadRef: ScopedThreadRef;
+     readonly entry?: NowEntry;
+-  }> = [...nowTabs, ...tabs.filter((tab) => !nowTabs.some((now) => now.key === tab.key))];
++  }> = [...shownNowTabs, ...tabs.filter((tab) => !shownNowTabs.some((now) => now.key === tab.key))];
+   const allTabs = [
+     ...deskItems.map((item) => ({ key: `desk:${item.id}`, deskItem: item })),
+     ...threadTabs,
+   ];
+-  if (allTabs.length === 0) return null;
++  // With nothing to show, the watchers below still run.
++  if (allTabs.length === 0 && nowTabs.length === 0) return null;
+   const { cols, rows, visible } = layoutTabs(allTabs.length, size.width, size.height);
+   const rest = allTabs.slice(visible);
+-  const hasDeskOverflow = rest.some((tab) => "deskItem" in tab);
++  const hiddenDeskLevels = rest.flatMap((tab) =>
++    "deskItem" in tab ? [tab.deskItem.level ?? "now"] : [],
++  );
++  const hasDeskOverflow = hiddenDeskLevels.length > 0;
++  const deskOverflowLevel =
++    (["late", "now"] as const).find((level) => hiddenDeskLevels.includes(level)) ?? "soon";
+   const menuLabel = hasDeskOverflow
+     ? gt`More Now and pinned tabs`
+     : visible === 0
+@@ -472,7 +500,7 @@ export function PinnedThreadTabs({ onBackdrop }: { readonly onBackdrop: boolean
+                   className={cn(
+                     "flex h-4 min-w-6 cursor-pointer items-center justify-center gap-0.5 rounded-sm text-3xs leading-none transition-colors outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring [-webkit-app-region:no-drag]",
+                     hasDeskOverflow
+-                      ? NOW_TAB_CLASS.now
++                      ? NOW_TAB_CLASS[deskOverflowLevel]
+                       : onBackdropAt(visible)
+                         ? "bg-white/6 text-white/80 hover:bg-white/15 hover:text-white"
+                         : "bg-muted/50 text-muted-foreground hover:bg-accent/70 hover:text-foreground",
+diff --git a/apps/web/src/components/sidebar/SidebarThreadHeader.tsx b/apps/web/src/components/sidebar/SidebarThreadHeader.tsx
+index 6f5c783904..98979ebd72 100644
+--- a/apps/web/src/components/sidebar/SidebarThreadHeader.tsx
++++ b/apps/web/src/components/sidebar/SidebarThreadHeader.tsx
+@@ -10,6 +10,7 @@ import {
+ import { useStore } from "zustand";
+ 
+ import { cn } from "~/lib/utils";
++import { nowBadge } from "../../nowThreads.logic";
+ import { useDeskNowItems, useNowThreadsStore } from "../../nowThreadsStore";
+ import { usePinnedThreadTabsStore } from "../../pinnedThreadTabsStore";
+ import { SidebarUsage } from "../chat/RunUsageLine";
+@@ -52,7 +53,10 @@ export function SidebarThreadHeader({
+ }: SidebarThreadHeaderProps) {
+   const gt = useGT();
+   const pinnedCount = usePinnedThreadTabsStore((state) => state.tabs.length);
+-  const nowCount = useNowThreadsStore((state) => state.entries.length);
++  const nowCount = useNowThreadsStore(
++    (state) =>
++      state.entries.filter((entry) => nowBadge(entry.until, Date.now()).level !== "later").length,
++  );
+   const deskCount = useDeskNowItems((state) => state.items.length);
+   const hasTabs = pinnedCount + nowCount + deskCount > 0;
+   return (
+diff --git a/apps/web/src/nowThreads.logic.test.ts b/apps/web/src/nowThreads.logic.test.ts
+index 64a5b57c38..7cd949c9ea 100644
+--- a/apps/web/src/nowThreads.logic.test.ts
++++ b/apps/web/src/nowThreads.logic.test.ts
+@@ -7,11 +7,14 @@ const at = (minutes: number) => new Date(now + minutes * 60_000).toISOString();
+ 
+ describe("nowBadge", () => {
+   it("escalates as the window closes", () => {
+-    expect(nowBadge(at(180), now)).toEqual({ level: "later", label: "3h" });
+-    expect(nowBadge(at(40), now)).toEqual({ level: "soon", label: "40m" });
+-    expect(nowBadge(at(12), now)).toEqual({ level: "now", label: "12m" });
++    expect(nowBadge(at(3 * 1440), now)).toEqual({ level: "later", label: "3d" });
++    expect(nowBadge(at(3 * 1440 - 1), now)).toEqual({ level: "soon", label: "2d" });
++    expect(nowBadge(at(180), now)).toEqual({ level: "soon", label: "3h" });
++    expect(nowBadge(at(31), now)).toEqual({ level: "soon", label: "31m" });
++    expect(nowBadge(at(30), now)).toEqual({ level: "now", label: "30m" });
+     expect(nowBadge(at(0), now)).toEqual({ level: "now", label: "now" });
+-    expect(nowBadge(at(-12), now)).toEqual({ level: "now", label: "12m late" });
++    expect(nowBadge(at(-12), now)).toEqual({ level: "late", label: "12m late" });
++    expect(nowBadge(at(-200), now)).toEqual({ level: "late", label: "3h late" });
+     expect(nowBadge(null, now)).toEqual({ level: "now", label: "now" });
+   });
+ });
+diff --git a/apps/web/src/nowThreads.logic.ts b/apps/web/src/nowThreads.logic.ts
+index f3ad93d81a..599c54a756 100644
+--- a/apps/web/src/nowThreads.logic.ts
++++ b/apps/web/src/nowThreads.logic.ts
+@@ -1,18 +1,28 @@
+-/** How close a "Now" thread's window is to closing, and the short text on its tab. */
+-export type NowLevel = "later" | "soon" | "now";
++/**
++ * How close a "Now" thread's window is to closing, and the short text on its tab. "later" tabs
++ * are not shown.
++ */
++export type NowLevel = "late" | "now" | "soon" | "later";
++
++const NOW_MINUTES = 30;
++const LATER_MINUTES = 3 * 24 * 60;
++
++function span(minutes: number): string {
++  if (minutes <= 60) return `${minutes}m`;
++  if (minutes < 48 * 60) return `${Math.floor(minutes / 60)}h`;
++  return `${Math.floor(minutes / (24 * 60))}d`;
++}
+ 
+-/* oxlint-disable t3code/no-untranslated-copy -- short English countdowns, like other local patches */
+ export function nowBadge(
+   until: string | null,
+   nowMs: number,
+ ): { readonly level: NowLevel; readonly label: string } {
+   if (until === null) return { level: "now", label: "now" };
+   const minutes = Math.ceil((Date.parse(until) - nowMs) / 60_000);
+-  if (minutes < 0) return { level: "now", label: `${-minutes}m late` };
++  if (minutes < 0) return { level: "late", label: `${span(-minutes)} late` };
+   if (minutes === 0) return { level: "now", label: "now" };
+-  if (minutes <= 15) return { level: "now", label: `${minutes}m` };
+-  if (minutes <= 60) return { level: "soon", label: `${minutes}m` };
+-  return { level: "later", label: `${Math.floor(minutes / 60)}h` };
++  const level = minutes <= NOW_MINUTES ? "now" : minutes < LATER_MINUTES ? "soon" : "later";
++  return { level, label: span(minutes) };
+ }
+ 
+ export interface NowEntry {
+@@ -22,8 +32,6 @@ export interface NowEntry {
+   readonly addedAt: string;
+ }
+ 
+-/* oxlint-enable t3code/no-untranslated-copy */
+-
+ /** Undated first (they mean "right now"), then the window that closes first. */
+ export function sortNowEntries(entries: ReadonlyArray<NowEntry>): ReadonlyArray<NowEntry> {
+   const rank = (entry: NowEntry) => (entry.until === null ? 0 : Date.parse(entry.until));
+diff --git a/apps/web/src/nowThreadsStore.ts b/apps/web/src/nowThreadsStore.ts
+index 96f1679fa9..cb4368a756 100644
+--- a/apps/web/src/nowThreadsStore.ts
++++ b/apps/web/src/nowThreadsStore.ts
+@@ -12,6 +12,8 @@ export interface DeskNowItem {
+   readonly id: string;
+   readonly title: string;
+   readonly url: string;
++  /** Missing means "now": urgent with no date. */
++  readonly level?: "late" | "now" | "soon";
+ }
+ 
+ export const useDeskNowItems = create<{ readonly items: ReadonlyArray<DeskNowItem> }>(() => ({
