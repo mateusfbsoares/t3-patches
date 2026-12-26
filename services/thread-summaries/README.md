@@ -10,6 +10,12 @@ It never edits T3 Code's database. Without this service, rows keep T3 Code's own
 
 **This one uses AI.** Each time you send a prompt, an answer ends or a thread is settled, it sends the thread's title, the previous generated topic and focus, its last four prompts and the latest answer, all shortened, to the provider you choose, through that provider's own command-line tool and your existing login. That applies to every thread, including ones that ran on another provider. Nothing else in this repository calls a model.
 
+## Ctrl+K search
+
+While the service runs, a separate read-only loop checks for recent messages every second, including streamed text. Search works locally during model calls and retries. It uses the latest two human prompts and the final replies from the two most recent answered runs, plus visible text from the active run. It also keeps each distinct description starting with the one already on disk. Earlier overwritten descriptions are unavailable.
+
+The desktop reads two owner-only files in the custom frontend folder while the palette is open. `thread-search-base.json` contains the searchable titles, descriptions and recent message text. `thread-search.json` contains changed rows so a streaming update only rewrites a small file. Removing a thread from search rebuilds the base. Uninstalling removes both files. Search queries and indexing require no model calls.
+
 ## Use
 
 Needs Linux with systemd, Python 3 and a signed-in `claude` or `codex` command.

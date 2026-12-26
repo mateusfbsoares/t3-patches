@@ -20,6 +20,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -415,6 +416,7 @@ class Watcher:
                 thread_id: {
                     "title": entry.get("title") or entry.get("subtitle", ""),
                     "description": entry["description"],
+                    "descriptions": entry.get("descriptions", [entry["description"]]),
                 }
                 for thread_id, entry in self.saved.items()
                 if (entry.get("title") or entry.get("subtitle")) and entry.get("description")
@@ -442,11 +444,14 @@ class Watcher:
         title = labels["title"]
         if not history or history[-1][1] != title:
             history.append([timestamp(), title])
+        descriptions = previous.get("descriptions", [previous.get("description")])
+        descriptions = list(dict.fromkeys(filter(None, [labels["description"], *descriptions])))
         topic_prompt_at = previous.get("topicPromptAt")
         if labels["topic"] != previous.get("topic") or not topic_prompt_at:
             topic_prompt_at = state["prompts"][0][0]
         self.saved[thread_id] = {
             **labels, "key": state["key"], "titleHistory": history, "topicPromptAt": topic_prompt_at,
+            "descriptions": descriptions,
         }
 
     def step(self):
@@ -509,6 +514,11 @@ def main():
             pass
         return 1 if watcher.failures else 0
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    from palette_search import watch_search
+    environment = (USERDATA / "environment-id").read_text().strip()
+    threading.Thread(
+        target=watch_search, args=(connect, OUTPUT, write_json, environment, log), daemon=True,
+    ).start()
     publish_needed = True
     while True:
         more = False
