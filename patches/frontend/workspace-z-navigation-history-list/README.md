@@ -1,10 +1,12 @@
 # Navigation History List
 
-Go **Back** or **Forward** with a shortcut that uses Shift (for example `Shift+H` and `Shift+L`), then keep holding Shift after releasing the letter. A wide panel over the sidebar lists the navigation history, newest at the top, with each thread's title, latest description, project and model.
+With a **Back** or **Forward** shortcut that uses Shift (for example `Shift+J`/`Shift+H` and `Shift+K`/`Shift+L`), the thread opens only once both Shift and the letter are released. A quick tap goes one step at once.
 
-The highlighted row is where you are. Each further press moves it and the main chat together, and the rows marked `⇧H` and `⇧L` show where the next press goes. Release Shift or press `Esc` to close the list; you stay where you are. Clicking a row goes straight to it.
+Release the letter and keep holding Shift to see a wide panel over the sidebar listing the navigation history, newest at the top, with each thread's title, latest description, project and model. The chat stays where it is while you pick: each further press moves the highlight, **Current** marks the open page, and `⇧J` and `⇧K` mark the rows below and above. Release Shift to open the highlighted row, or press `Esc` to stay. Clicking a row opens it at once.
 
-A quick shortcut, with Shift released right away, does not show the list. Neither do the Back and Forward buttons, mouse buttons or the swipe gesture.
+Back and Forward through other shortcuts, the header buttons, mouse buttons and the swipe gesture navigate immediately, without the list.
+
+The hints name `Shift+J` and `Shift+K`. Those are not defaults: bind them to **Navigation: Back** and **Navigation: Forward** in **Settings → Keybindings**. Like any Shift shortcut there, they also fire while you type, so that capital letter cannot be typed.
 
 The list is the history of the current window. With [Persistent Navigation History](../persistent-navigation-history), up to 15 visits survive a restart.
 

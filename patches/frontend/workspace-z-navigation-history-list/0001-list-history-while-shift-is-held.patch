@@ -1,5 +1,5 @@
 diff --git a/apps/web/src/components/AppSidebarLayout.tsx b/apps/web/src/components/AppSidebarLayout.tsx
-index 4cbcbbe4b5f..1c30f4695ca 100644
+index 4cbcbbe4b5..16ad5e8fbf 100644
 --- a/apps/web/src/components/AppSidebarLayout.tsx
 +++ b/apps/web/src/components/AppSidebarLayout.tsx
 @@ -43,6 +43,10 @@ import {
@@ -8,26 +8,27 @@ index 4cbcbbe4b5f..1c30f4695ca 100644
  import { HistorySwipeNavigation } from "./HistorySwipeNavigation";
 +import {
 +  NavigationHistoryList,
-+  noteHistoryShortcut,
++  stepHistoryShortcut,
 +} from "./navigationHistory/NavigationHistoryList";
  import { RecentThreadSwitcher } from "./recentThreads/RecentThreadSwitcher";
  import ThreadSidebar from "./Sidebar";
  import {
-@@ -168,11 +172,13 @@ function registerNavigationHistoryCommands(router: AnyRouter): () => void {
+@@ -167,12 +171,12 @@ function registerNavigationHistoryCommands(router: AnyRouter): () => void {
+       "navigation.back": (event) => {
          event.preventDefault();
          event.stopPropagation();
-         window.history.back();
-+        noteHistoryShortcut(event);
+-        window.history.back();
++        if (!stepHistoryShortcut("back", event)) window.history.back();
        },
        "navigation.forward": (event) => {
          event.preventDefault();
          event.stopPropagation();
-         window.history.forward();
-+        noteHistoryShortcut(event);
+-        window.history.forward();
++        if (!stepHistoryShortcut("forward", event)) window.history.forward();
        },
      },
      {
-@@ -555,6 +561,7 @@ export function AppSidebarLayout({
+@@ -555,6 +559,7 @@ export function AppSidebarLayout({
          {children}
          <BackgroundThreadAnnouncer />
          <RecentThreadSwitcher />
@@ -37,10 +38,10 @@ index 4cbcbbe4b5f..1c30f4695ca 100644
        </SidebarProvider>
 diff --git a/apps/web/src/components/navigationHistory/NavigationHistoryList.browser.test.tsx b/apps/web/src/components/navigationHistory/NavigationHistoryList.browser.test.tsx
 new file mode 100644
-index 00000000000..d5c34e895f4
+index 0000000000..8dbdebc104
 --- /dev/null
 +++ b/apps/web/src/components/navigationHistory/NavigationHistoryList.browser.test.tsx
-@@ -0,0 +1,113 @@
+@@ -0,0 +1,122 @@
 +import {
 +  createHashHistory,
 +  createRootRoute,
@@ -56,11 +57,11 @@ index 00000000000..d5c34e895f4
 +import { act, render } from "../../../test/render";
 +import { registerCommands } from "~/shortcuts/dispatcher";
 +import { compileResolvedKeybindingsConfig } from "@t3tools/shared/keybindings";
-+import { NavigationHistoryList, noteHistoryShortcut } from "./NavigationHistoryList";
++import { NavigationHistoryList, stepHistoryShortcut } from "./NavigationHistoryList";
 +
 +const KEYBINDINGS = compileResolvedKeybindingsConfig([
-+  { key: "shift+h", command: "navigation.back" },
-+  { key: "shift+l", command: "navigation.forward" },
++  { key: "shift+j", command: "navigation.back" },
++  { key: "shift+k", command: "navigation.forward" },
 +]);
 +
 +const PAGES = ["/", "/usage", "/issues", "/workflows"] as const;
@@ -90,8 +91,7 @@ index 00000000000..d5c34e895f4
 +  await using stack = new AsyncDisposableStack();
 +  const go = (direction: "back" | "forward") => (event: KeyboardEvent) => {
 +    event.preventDefault();
-+    window.history[direction]();
-+    noteHistoryShortcut(event);
++    if (!stepHistoryShortcut(direction, event)) window.history[direction]();
 +  };
 +  stack.defer(
 +    registerCommands(
@@ -110,56 +110,66 @@ index 00000000000..d5c34e895f4
 +const list = () => page.getByRole("listbox", { name: "Navigation history" });
 +const selected = (name: string) => page.getByRole("option", { selected: true, name });
 +
-+it("lists the history while Shift is held after going back, and follows each step", async () => {
++it("picks a stop while Shift is held and opens it on release", async () => {
 +  const { app } = await renderHistory();
 +  await using _app = app;
 +
-+  await userEvent.keyboard("{Shift>}H");
-+  await expect.element(list()).toBeVisible();
++  await userEvent.keyboard("{Shift>}J");
 +  await expect.element(selected("Issues")).toBeVisible();
-+  await expect.element(page.getByRole("option", { name: "Workflows ⇧L" })).toBeVisible();
-+  await expect.element(page.getByRole("option", { name: "Usage ⇧H" })).toBeVisible();
++  await expect.element(page.getByRole("option", { name: "Workflows Current ⇧K" })).toBeVisible();
++  await expect.element(page.getByRole("option", { name: "Usage ⇧J" })).toBeVisible();
 +
-+  await userEvent.keyboard("H");
++  await userEvent.keyboard("J");
 +  await expect.element(selected("Usage")).toBeVisible();
-+  await userEvent.keyboard("L");
++  await userEvent.keyboard("K");
 +  await expect.element(selected("Issues")).toBeVisible();
++  await expect.element(page.getByText("Page /workflows")).toBeVisible();
 +
 +  await userEvent.keyboard("{/Shift}");
-+  await expect.element(list()).not.toBeInTheDocument();
 +  await expect.element(page.getByText("Page /issues")).toBeVisible();
++  await expect.element(list()).not.toBeInTheDocument();
 +});
 +
-+it("stays closed when Shift is released right away, and closes on Escape", async () => {
++it("navigates a quick tap once both keys are up, whichever is released first", async () => {
 +  const { app } = await renderHistory();
 +  await using _app = app;
 +
-+  await userEvent.keyboard("{Shift>}H{/Shift}");
++  await userEvent.keyboard("{Shift>}J{/Shift}");
 +  await expect.element(page.getByText("Page /issues")).toBeVisible();
 +  await expect.element(list()).not.toBeInTheDocument();
 +
-+  await userEvent.keyboard("{Shift>}H");
++  await userEvent.keyboard("{Shift>}{J>}{/Shift}");
++  await expect.element(page.getByText("Page /issues")).toBeVisible();
++  await userEvent.keyboard("{/J}");
++  await expect.element(page.getByText("Page /usage")).toBeVisible();
++});
++
++it("stays on the current page after Escape", async () => {
++  const { app } = await renderHistory();
++  await using _app = app;
++
++  await userEvent.keyboard("{Shift>}J");
 +  await expect.element(list()).toBeVisible();
-+  await userEvent.keyboard("{Escape}");
++  await userEvent.keyboard("{Escape}{/Shift}");
 +  await expect.element(list()).not.toBeInTheDocument();
-+  await userEvent.keyboard("{/Shift}");
++  await expect.element(page.getByText("Page /workflows")).toBeVisible();
 +});
 +
 +it("opens a clicked row", async () => {
 +  const { app } = await renderHistory();
 +  await using _app = app;
 +
-+  await userEvent.keyboard("{Shift>}H");
-+  await userEvent.click(page.getByRole("option", { name: "Usage ⇧H" }));
++  await userEvent.keyboard("{Shift>}J");
++  await userEvent.click(page.getByRole("option", { name: "Usage ⇧J" }));
 +  await expect.element(page.getByText("Page /usage")).toBeVisible();
 +  await userEvent.keyboard("{/Shift}");
 +});
 diff --git a/apps/web/src/components/navigationHistory/NavigationHistoryList.tsx b/apps/web/src/components/navigationHistory/NavigationHistoryList.tsx
 new file mode 100644
-index 00000000000..f2bbe1602ee
+index 0000000000..b53d07fc22
 --- /dev/null
 +++ b/apps/web/src/components/navigationHistory/NavigationHistoryList.tsx
-@@ -0,0 +1,356 @@
+@@ -0,0 +1,409 @@
 +import { useAtomValue } from "@effect/atom-react";
 +import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 +import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
@@ -168,10 +178,12 @@ index 00000000000..f2bbe1602ee
 +import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 +import { useRouter, type AnyRouter } from "@tanstack/react-router";
 +import { T, useGT } from "gt-react";
-+import { useEffect, useState } from "react";
++import { useEffect, useRef, useState } from "react";
 +
 +import { useComposerDraftStore } from "../../composerDraftStore";
 +import { cn } from "../../lib/utils";
++import type { HistoryDirection } from "../../navigationHistory";
++import { registerCommands } from "../../shortcuts/dispatcher";
 +import { useQuietThreadShell } from "../../state/entities";
 +import { resolveThreadRouteTarget } from "../../threadRoutes";
 +import { textDirection } from "~/textDirection";
@@ -204,15 +216,23 @@ index 00000000000..f2bbe1602ee
 +interface HistoryView {
 +  /** Newest first. */
 +  readonly stops: readonly HistoryStop[];
++  /** Where the chat is. */
 +  readonly current: number;
++  /** The row that opens on release. */
++  readonly selected: number;
 +  readonly now: string;
 +}
 +
-+let shortcutListener: ((event: KeyboardEvent) => void) | null = null;
++let stepListener: ((direction: HistoryDirection, code: string) => boolean) | null = null;
 +
-+/** Called by the Back and Forward commands, so that holding Shift afterwards shows the list. */
-+export function noteHistoryShortcut(event: KeyboardEvent): void {
-+  shortcutListener?.(event);
++/**
++ * Called by the Back and Forward commands. A Shift shortcut only moves the selection, and the
++ * thread opens once Shift and the letter are both released. False means navigate now.
++ */
++export function stepHistoryShortcut(direction: HistoryDirection, event: KeyboardEvent): boolean {
++  // Forwarded keys are synthetic, and their release never arrives here.
++  if (!event.shiftKey || !event.isTrusted) return false;
++  return stepListener?.(direction, event.code) ?? false;
 +}
 +
 +// Desktop routes live in the hash, web routes in the pathname.
@@ -235,73 +255,113 @@ index 00000000000..f2bbe1602ee
 +    else if (entry.index <= currentEntry.index) stops[stops.length - 1] = { key: entry.key, path };
 +    if (entry.index === currentEntry.index) current = stops.length - 1;
 +  }
++  current = stops.length - 1 - current;
 +  return {
 +    stops: stops.toReversed(),
-+    current: stops.length - 1 - current,
++    current,
++    selected: current,
 +    now: new Date().toISOString(),
 +  };
 +}
 +
-+/** Holding Shift after a Back or Forward shortcut lists the history around where you are. */
++/** Shift with Back or Forward picks a history stop, and releasing opens it. */
 +export function NavigationHistoryList() {
 +  const router = useRouter();
 +  const [view, setView] = useState<HistoryView | null>(null);
++  const cancelRef = useRef(() => {});
 +
 +  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- follows the window's keys and history
 +  useEffect(() => {
-+    let armedCode: string | null = null;
-+    let showTimer: ReturnType<typeof setTimeout> | undefined;
++    let pending: HistoryView | null = null;
++    let letter: string | null = null;
 +    let shown = false;
++    let showTimer: ReturnType<typeof setTimeout> | undefined;
++    let releaseKeys: (() => void) | null = null;
 +
-+    const close = () => {
-+      armedCode = null;
++    const cancel = () => {
++      pending = null;
++      letter = null;
 +      shown = false;
 +      clearTimeout(showTimer);
++      releaseKeys?.();
++      releaseKeys = null;
 +      setView(null);
 +    };
-+    const refresh = () => {
-+      if (shown) setView(readHistory());
++    const update = (next: HistoryView) => {
++      pending = next;
++      if (shown) setView(next);
 +    };
-+    shortcutListener = (event) => {
-+      if (event.shiftKey) armedCode = event.code;
++    const commit = () => {
++      const stop = pending?.stops[pending.selected];
++      const moved = pending !== null && pending.selected !== pending.current;
++      cancel();
++      if (stop && moved) window.navigation.traverseTo(stop.key);
++    };
++    stepListener = (direction, code) => {
++      const from = pending ?? readHistory();
++      if (!from) return false;
++      // Capture scopes run newest first, so Escape reaches this before the page's own.
++      releaseKeys ??= registerCommands(
++        {},
++        {
++          capture: true,
++          onKeyDown: (event) => {
++            if (event.key !== "Escape") return false;
++            event.preventDefault();
++            event.stopImmediatePropagation();
++            cancel();
++            return true;
++          },
++        },
++      );
++      letter = code;
++      // Stops are newest first, so Back moves down the list.
++      const selected = from.selected + (direction === "back" ? 1 : -1);
++      update({ ...from, selected: Math.max(0, Math.min(from.stops.length - 1, selected)) });
++      return true;
 +    };
 +    const onKeyUp = (event: KeyboardEvent) => {
-+      if (event.key === "Shift") return close();
-+      if (shown || event.code !== armedCode || !event.shiftKey) return;
++      if (!pending) return;
++      if (event.code === letter) letter = null;
++      if (!event.shiftKey && letter === null) return commit();
++      if (shown || letter !== null) return;
 +      clearTimeout(showTimer);
 +      showTimer = setTimeout(() => {
 +        shown = true;
-+        refresh();
++        setView(pending);
 +      }, SHOW_DELAY_MS);
 +    };
-+    const onKeyDown = (event: KeyboardEvent) => {
-+      if (!shown || event.key !== "Escape") return;
-+      event.preventDefault();
-+      event.stopImmediatePropagation();
-+      close();
++    // Something else navigated or changed the history while a stop was being picked.
++    const refresh = () => {
++      const next = pending && readHistory();
++      if (!pending || !next) return;
++      const key = pending.stops[pending.selected]?.key;
++      const selected = next.stops.findIndex((stop) => stop.key === key);
++      update({ ...next, selected: selected < 0 ? next.current : selected });
 +    };
 +    const onPointerDown = (event: PointerEvent) => {
 +      if ((event.target as Element | null)?.closest("[data-navigation-history]")) return;
-+      close();
++      cancel();
 +    };
 +
++    cancelRef.current = cancel;
 +    window.addEventListener("keyup", onKeyUp, true);
-+    window.addEventListener("keydown", onKeyDown, true);
 +    window.addEventListener("pointerdown", onPointerDown, true);
-+    window.addEventListener("blur", close);
++    window.addEventListener("blur", cancel);
 +    window.navigation?.addEventListener("currententrychange", refresh);
 +    return () => {
-+      shortcutListener = null;
-+      clearTimeout(showTimer);
++      stepListener = null;
++      cancel();
 +      window.removeEventListener("keyup", onKeyUp, true);
-+      window.removeEventListener("keydown", onKeyDown, true);
 +      window.removeEventListener("pointerdown", onPointerDown, true);
-+      window.removeEventListener("blur", close);
++      window.removeEventListener("blur", cancel);
 +      window.navigation?.removeEventListener("currententrychange", refresh);
 +    };
 +  }, []);
 +
-+  return view ? <HistoryPanel view={view} router={router} onChoose={() => setView(null)} /> : null;
++  return view ? (
++    <HistoryPanel view={view} router={router} onChoose={() => cancelRef.current()} />
++  ) : null;
 +}
 +
 +const scrollToMiddle = (node: HTMLElement | null) => node?.scrollIntoView({ block: "center" });
@@ -329,7 +389,7 @@ index 00000000000..f2bbe1602ee
 +          <T>Navigation history</T>
 +        </span>
 +        <span>
-+          <T>Release Shift to close</T>
++          <T>Release Shift to open · Esc to cancel</T>
 +        </span>
 +      </div>
 +      <div
@@ -342,9 +402,10 @@ index 00000000000..f2bbe1602ee
 +            key={stop.key}
 +            path={stop.path}
 +            router={props.router}
-+            selected={index === view.current}
-+            // The row each shortcut goes to next.
-+            hint={index === view.current - 1 ? "⇧L" : index === view.current + 1 ? "⇧H" : null}
++            selected={index === view.selected}
++            current={index === view.current}
++            // The row the next press selects.
++            hint={index === view.selected - 1 ? "⇧K" : index === view.selected + 1 ? "⇧J" : null}
 +            projectLookups={projectLookups}
 +            providerEntriesByEnvironment={providerEntriesByEnvironment}
 +            now={view.now}
@@ -361,6 +422,7 @@ index 00000000000..f2bbe1602ee
 +
 +interface RowFrameProps {
 +  readonly selected: boolean;
++  readonly current: boolean;
 +  readonly hint: string | null;
 +  readonly onChoose: () => void;
 +}
@@ -510,7 +572,8 @@ index 00000000000..f2bbe1602ee
 +      )}
 +    >
 +      {props.children}
-+      <span className="flex w-8 shrink-0 justify-end">
++      <span className="flex w-16 shrink-0 justify-end text-muted-foreground text-xs">
++        {props.current ? <T>Current</T> : null}
 +        {props.hint ? <Kbd>{props.hint}</Kbd> : null}
 +      </span>
 +    </div>
