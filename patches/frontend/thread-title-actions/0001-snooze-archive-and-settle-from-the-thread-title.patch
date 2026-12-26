@@ -1,0 +1,241 @@
+diff --git a/apps/web/src/components/chat/ChatHeader.browser.test.tsx b/apps/web/src/components/chat/ChatHeader.browser.test.tsx
+index 48568f2..60f7996 100644
+--- a/apps/web/src/components/chat/ChatHeader.browser.test.tsx
++++ b/apps/web/src/components/chat/ChatHeader.browser.test.tsx
+@@ -1,11 +1,26 @@
+ import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+-import { expect, it, vi } from "vite-plus/test";
++import { afterEach, expect, it, vi } from "vite-plus/test";
+ import { userEvent } from "vite-plus/test/browser";
+ 
+ const persisted = vi.hoisted(() => ({ title: "" }));
+-const openMenu = vi.hoisted(() => vi.fn());
++const { openMenu, readMenu, readLocalApi, threadShell } = vi.hoisted(() => ({
++  openMenu: vi.fn(),
++  readMenu: vi.fn(() => null as unknown),
++  readLocalApi: vi.fn(() => null as unknown),
++  threadShell: vi.fn(() => null as unknown),
++}));
++vi.mock(import("../../state/entities"), async (importOriginal) => ({
++  ...(await importOriginal()),
++  useThreadShell: () => threadShell() as never,
++  useServerConfigEnvironmentIds: () => new Set([EnvironmentId.make("environment")]),
++}));
++vi.mock(import("~/localApi"), async (importOriginal) => ({
++  ...(await importOriginal()),
++  readLocalApi: () => readLocalApi() as never,
++}));
+ vi.mock(import("../../state/session"), async (importOriginal) => ({
+   ...(await importOriginal()),
+   useEnvironmentScope: () => true,
++  useEnvironmentScopeDenied: () => false,
+   readEnvironmentScope: () => true,
+ }));
+@@ -22,5 +37,5 @@ vi.mock(import("~/hooks/useThreadActionMenu"), () => ({
+     openMenu: () => openMenu(threadRef?.threadId),
+     closeMenu: () => {},
+-    readMenu: () => null,
++    readMenu: () => readMenu() as never,
+   }),
+ }));
+@@ -120,2 +135,41 @@ it("does not open the current thread's menu when the parent is right-clicked", a
+   expect(openMenu).toHaveBeenLastCalledWith("thread");
+ });
++
++afterEach(() => {
++  readMenu.mockReset();
++  readLocalApi.mockReset();
++  threadShell.mockReset();
++});
++
++it("uses the open thread's actions and offers the existing snooze choices", async () => {
++  threadShell.mockReturnValue({ archivedAt: null, settledOverride: null });
++  const snoozeChoices = [{ id: "snooze:custom", label: "Custom…" }];
++  const show = vi.fn().mockResolvedValue("snooze:custom");
++  const run = vi.fn();
++  readLocalApi.mockReturnValue({ contextMenu: { show } });
++  readMenu.mockReturnValue({
++    items: [{ id: "snooze", children: snoozeChoices }, { id: "archive" }, { id: "settle" }],
++    run,
++  });
++  await using screen = await render(header("Triage this thread"));
++  await screen.getByRole("button", { name: "Snooze thread" }).click();
++  expect(show).toHaveBeenCalledWith(snoozeChoices, expect.any(Object), "mouse");
++  await screen.getByRole("button", { name: "Archive thread" }).click();
++  await screen.getByRole("button", { name: "Settle thread" }).click();
++  expect(run.mock.calls).toEqual([["snooze:custom"], ["archive"], ["settle"]]);
++
++  threadShell.mockReturnValue({ archivedAt: null, settledOverride: "settled" });
++  await screen.rerender(header("Settled thread"));
++  await expect
++    .element(screen.getByRole("button", { name: "Settle thread" }))
++    .not.toBeInTheDocument();
++
++  threadShell.mockReturnValue({ archivedAt: "2026-12-25T12:00:00Z" });
++  await screen.rerender(header("Archived thread"));
++  await expect
++    .element(screen.getByRole("button", { name: "Archive thread" }))
++    .not.toBeInTheDocument();
++  await expect
++    .element(screen.getByRole("button", { name: "Snooze thread" }))
++    .not.toBeInTheDocument();
++});
+diff --git a/apps/web/src/components/chat/ChatHeader.tsx b/apps/web/src/components/chat/ChatHeader.tsx
+index 5bbb6fe..1e88c09 100644
+--- a/apps/web/src/components/chat/ChatHeader.tsx
++++ b/apps/web/src/components/chat/ChatHeader.tsx
+@@ -12,9 +12,17 @@ import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
+ import {
+   isAtomCommandInterrupted,
++  settlePromise,
+   squashAtomCommandFailure,
+ } from "@t3tools/client-runtime/state/runtime";
+ import { T, useGT, useMessages, Var } from "gt-react";
+ import { scratchProjectDefaultLabel } from "@t3tools/client-runtime/state/scratch-project-title";
+-import { ChevronDownIcon } from "lucide-react";
++import { ArchiveIcon, CheckIcon, ChevronDownIcon, ClockIcon } from "lucide-react";
++import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
++import {
++  canSnooze,
++  effectiveSnoozed,
++  QUEUED_TURN_START_GRACE_MS,
++} from "@t3tools/client-runtime/state/thread-settled";
++import { useNowAfterDeadlines } from "../../hooks/useDeadline";
+ import {
+   memo,
+@@ -32,5 +40,5 @@ import { toastManager } from "../ui/toast";
+ import { useThreadActionMenu } from "~/hooks/useThreadActionMenu";
+ import { readLocalApi } from "~/localApi";
+-import { useProjects } from "../../state/entities";
++import { useProjects, useServerConfigEnvironmentIds, useThreadShell } from "../../state/entities";
+ import { useProjectIconFallbacks } from "../../state/projects";
+ import { threadEnvironment } from "../../state/threads";
+@@ -40,5 +48,9 @@ import { primaryServerKeybindingsAtom } from "../../state/server";
+ import { useAtomValue } from "@effect/atom-react";
+ import { useOrchestrationCommand } from "../../state/use-orchestration-command";
+-import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
++import {
++  readEnvironmentScope,
++  useEnvironmentScope,
++  useEnvironmentScopeDenied,
++} from "../../state/session";
+ import { ProjectFavicon } from "../ProjectFavicon";
+ import {
+@@ -122,4 +134,26 @@ export const ChatHeader = memo(function ChatHeader({
+     AuthOrchestrationOperateScope,
+   );
++  const canTriageThread = !useEnvironmentScopeDenied(
++    activeThreadEnvironmentId,
++    AuthOrchestrationOperateScope,
++  );
++  const thread = useThreadShell(isServerThread ? activeThreadRef : null);
++  const hasServerConfig = useServerConfigEnvironmentIds().has(activeThreadEnvironmentId);
++  const now = new Date(
++    useNowAfterDeadlines([
++      Date.parse(thread?.latestUserMessageAt ?? "") + QUEUED_TURN_START_GRACE_MS,
++      Date.parse(thread?.snoozedUntil ?? ""),
++    ]),
++  ).toISOString();
++  const isActiveThread = thread !== null && thread.archivedAt == null;
++  const showSnooze =
++    isActiveThread &&
++    canTriageThread &&
++    hasServerConfig &&
++    canSnooze(thread, { now }) &&
++    !effectiveSnoozed(thread, { now });
++  const showArchive = isActiveThread && canOperateThread && threadRuntimeCanArchive(thread.runtime);
++  const showSettle =
++    isActiveThread && canTriageThread && hasServerConfig && thread.settledOverride !== "settled";
+   const canShareWithGuest = useAtomValue(canShareWithGuestAtom(activeThreadEnvironmentId));
+   const originThreadRef =
+@@ -167,4 +201,6 @@ export const ChatHeader = memo(function ChatHeader({
+             total +
+             (item.firstElementChild?.getBoundingClientRect().width ?? 0) +
++            (item.querySelector("[data-header-triage-actions]")?.getBoundingClientRect().width ??
++              0) +
+             (label && getComputedStyle(label).maxWidth === "none"
+               ? label.scrollWidth - label.clientWidth
+@@ -193,4 +229,7 @@ export const ChatHeader = memo(function ChatHeader({
+     interfaceFont,
+     isRenamingTitle,
++    showSnooze,
++    showArchive,
++    showSettle,
+   ]);
+   const renameCommittedRef = useRef(false);
+@@ -239,5 +278,5 @@ export const ChatHeader = memo(function ChatHeader({
+     });
+   };
+-  const { openMenu, closeMenu } = useThreadActionMenu({
++  const { openMenu, closeMenu, readMenu } = useThreadActionMenu({
+     threadRef: isServerThread ? activeThreadRef : null,
+     projectCwd: activeProjectCwd,
+@@ -252,4 +291,27 @@ export const ChatHeader = memo(function ChatHeader({
+     canShareWithGuest: canShareOriginWithGuest,
+   });
++  const runQuickAction = async (
++    id: "snooze" | "archive" | "settle",
++    event: ReactMouseEvent<HTMLButtonElement>,
++  ) => {
++    const menu = readMenu();
++    const action = menu?.items.find((item) => item.id === id);
++    if (!menu || !action || action.disabled) return;
++    if (id !== "snooze") {
++      await menu.run(id);
++      return;
++    }
++    const api = readLocalApi();
++    if (!api || !action.children?.length) return;
++    const items = action.children;
++    const rect = event.currentTarget.getBoundingClientRect();
++    const source = contextMenuSourceOf(event);
++    const clicked = await settlePromise(() =>
++      api.contextMenu.show(items, { x: rect.left, y: rect.bottom + 4 }, source),
++    );
++    if (clicked._tag === "Success" && clicked.value !== null) {
++      await menu.run(clicked.value);
++    }
++  };
+   const handleOriginContextMenu = (event: ReactMouseEvent) => {
+     // The header's own handler opens the current thread's menu.
+@@ -468,4 +530,40 @@ export const ChatHeader = memo(function ChatHeader({
+             </SharedTooltipTrigger>
+           )}
++          {renamingTitle === null && (showSnooze || showArchive || showSettle) ? (
++            <div data-header-triage-actions className="flex shrink-0 items-center pl-1">
++              {(
++                [
++                  { id: "snooze", show: showSnooze, label: gt`Snooze thread`, Icon: ClockIcon },
++                  {
++                    id: "archive",
++                    show: showArchive,
++                    label: gt`Archive thread`,
++                    Icon: ArchiveIcon,
++                  },
++                  { id: "settle", show: showSettle, label: gt`Settle thread`, Icon: CheckIcon },
++                ] as const
++              ).map(({ id, show, label, Icon }) =>
++                show ? (
++                  <SharedTooltipTrigger
++                    key={id}
++                    delay={0}
++                    side="bottom"
++                    label={label}
++                    render={
++                      <button
++                        type="button"
++                        aria-label={label}
++                        aria-haspopup={id === "snooze" ? "menu" : undefined}
++                        className="inline-flex size-6 cursor-pointer items-center justify-center rounded-sm text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
++                        onClick={(event) => void runQuickAction(id, event)}
++                      />
++                    }
++                  >
++                    <Icon aria-hidden className="size-3.5" />
++                  </SharedTooltipTrigger>
++                ) : null,
++              )}
++            </div>
++          ) : null}
+           {renamingTitle === null && activeThreadLinkOrigin ? (
+             <SharedTooltipTrigger
