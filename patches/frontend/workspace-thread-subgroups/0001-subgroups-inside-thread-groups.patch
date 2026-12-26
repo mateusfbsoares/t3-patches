@@ -2170,7 +2170,7 @@ index b9e707b6c12..3c0a36ae668 100644
  }: {
    tab: SidebarTab;
    tabs: Readonly<Record<SidebarTab, SidebarTabContent>>;
-@@ -82,10 +85,12 @@ export function SidebarThreadTabs({
+@@ -82,11 +85,13 @@ export function SidebarThreadTabs({
      preset: Pick<SnoozePreset, "snoozedUntil">,
    ) => void;
    onUnsnoozeThread?: (thread: EnvironmentThreadShell) => void;
@@ -2180,6 +2180,7 @@ index b9e707b6c12..3c0a36ae668 100644
    const [previewed, setPreviewed] = useState<SidebarTab | null>(null);
    const [snoozePickerOpen, setSnoozePickerOpen] = useState(false);
 +  const [inboxMenuPoint, setInboxMenuPoint] = useState<{ x: number; y: number } | null>(null);
+   const [modelPickerTab, setModelPickerTab] = useState<SidebarTab | null>(null);
    // As the sidebar narrows, labels give way to icons one by one. Counts and Working always show.
    const entries = [
      {
