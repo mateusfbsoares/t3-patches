@@ -1,8 +1,8 @@
 # Navigation History List
 
-With a **Back** or **Forward** shortcut that uses Shift (for example `Shift+J`/`Shift+H` and `Shift+K`/`Shift+L`), the thread opens only once both Shift and the letter are released. A quick tap goes one step at once.
+With a **Back** or **Forward** shortcut that uses Shift (for example `Shift+J`/`Shift+H` and `Shift+K`/`Shift+L`), a quick tap that releases both keys goes one step. Nothing navigates while Shift is still held.
 
-Release the letter and keep holding Shift to see a wide panel over the sidebar listing the navigation history, newest at the top, with each thread's title, latest description, project and model. The chat stays where it is while you pick: each further press moves the highlight, **Current** marks the open page, and `⇧J` and `⇧K` mark the rows below and above. Release Shift to open the highlighted row, or press `Esc` to stay. Clicking a row opens it at once.
+Release the letter and keep holding Shift to see a wide panel over the sidebar listing the navigation history, newest at the top, with each thread's title, latest description, project and model. That first press moves nothing: the highlight starts on the open page, marked **Current**. Each further press moves the highlight, and `⇧J` and `⇧K` mark the rows below and above. Release Shift to open the highlighted row, or press `Esc` to stay. Clicking a row opens it at once. Releasing Shift within 200 ms of the first letter still counts as a tap, so the panel may flash during one.
 
 Back and Forward through other shortcuts, the header buttons, mouse buttons and the swipe gesture navigate immediately, without the list.
 
