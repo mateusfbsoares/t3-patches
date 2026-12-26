@@ -18,6 +18,10 @@ for name in "$@"; do
   done
   "$found" || { echo "Unknown patch: $name" >&2; exit 1; }
 done
+# The completion preview reuses the optional Thread Snippet store.
+if [[ -z ${selected[thread-snippet/0001-latest-message-snippet-below-title.patch]:-} ]]; then
+  unset 'selected[thread-notices-in-header/0005-preview-thread-completions-on-hover.patch]'
+fi
 for file in "${files[@]}"; do
   if [[ -n ${selected[$file]:-} ]]; then printf '%s\n' "$file"; fi
 done

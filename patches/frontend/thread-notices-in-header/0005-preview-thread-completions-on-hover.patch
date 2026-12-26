@@ -1,0 +1,164 @@
+diff --git a/apps/web/src/components/chat/HeaderThreadNotices.tsx b/apps/web/src/components/chat/HeaderThreadNotices.tsx
+--- a/apps/web/src/components/chat/HeaderThreadNotices.tsx
++++ b/apps/web/src/components/chat/HeaderThreadNotices.tsx
+@@ -2,6 +2,8 @@
+ import { CheckCheckIcon, ChevronDownIcon, XIcon } from "lucide-react";
+ import { useEffect, useState } from "react";
+ 
++import { useThreadLines } from "~/components/sidebar/threadSummaryStore";
++import { ThreadHoverCard, ThreadHoverCardTrigger } from "~/components/ThreadHoverCard";
+ import { Button } from "~/components/ui/button";
+ import {
+   headerThreadNotices,
+@@ -10,6 +12,7 @@
+ } from "~/headerThreadNotices";
+ import { useThreadShell } from "~/state/entities";
+ import { cn } from "~/lib/utils";
++import { textDirection } from "~/textDirection";
+ 
+ const toneClass: Record<HeaderThreadNotice["tone"], string> = {
+   success: "border-success/24 bg-success/8",
+@@ -17,6 +20,23 @@
+   error: "border-destructive/32 bg-destructive/8",
+   info: "border-info/24 bg-info/8",
+ };
++
++function CompletedThreadPreview({
++  thread,
++}: {
++  thread: NonNullable<ReturnType<typeof useThreadShell>>;
++}) {
++  const { title, description } = useThreadLines(thread);
++  return (
++    <ThreadHoverCard title={title ?? thread.title}>
++      {description ? (
++        <p className="min-w-0 wrap-anywhere whitespace-normal" dir={textDirection(description)}>
++          {description}
++        </p>
++      ) : null}
++    </ThreadHoverCard>
++  );
++}
+ 
+ function NoticeRow(props: { notice: HeaderThreadNotice; onOpened?: () => void }) {
+   const gt = useGT();
+@@ -44,6 +64,16 @@
+       ) : null}
+     </>
+   );
++  const openButton = notice.open ? (
++    <button
++      type="button"
++      className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden text-left"
++      aria-label={`${notice.title}${settled ? `, ${gt`Settled`}` : ""}: ${notice.description}`}
++      onClick={open}
++    >
++      {content}
++    </button>
++  ) : null;
+   return (
+     <div
+       data-header-thread-notice={notice.tone}
+@@ -52,15 +82,21 @@
+         toneClass[notice.tone],
+       )}
+     >
+-      {notice.open ? (
+-        <button
+-          type="button"
+-          className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden text-left"
+-          aria-label={`${notice.title}${settled ? `, ${gt`Settled`}` : ""}: ${notice.description}`}
+-          onClick={open}
+-        >
+-          {content}
+-        </button>
++      {openButton ? (
++        <ThreadHoverCardTrigger
++          render={openButton}
++          side="bottom"
++          align="end"
++          delay={0}
++          disabled={!notice.completedThread}
++          card={
++            shell ? (
++              <CompletedThreadPreview thread={shell} />
++            ) : (
++              <ThreadHoverCard title={notice.description} />
++            )
++          }
++        />
+       ) : (
+         <span
+           role="status"
+diff --git a/apps/web/src/components/chat/headerThreadNotices.browser.test.tsx b/apps/web/src/components/chat/headerThreadNotices.browser.test.tsx
+--- a/apps/web/src/components/chat/headerThreadNotices.browser.test.tsx
++++ b/apps/web/src/components/chat/headerThreadNotices.browser.test.tsx
+@@ -6,6 +6,7 @@
+ import "~/index.css";
+ import { headerThreadNotices } from "~/headerThreadNotices";
+ import { render } from "../../../test/render";
++import { SharedTooltipProvider } from "../ui/shared-tooltip";
+ import { stackedThreadToast, ToastProvider, toastManager } from "../ui/toast";
+ import { ChatHeader } from "./ChatHeader";
+ 
+@@ -18,7 +19,15 @@
+     useThreadShell: (ref) =>
+       ref?.threadId === "settled"
+         ? ({ settledOverride: "settled" } as ReturnType<typeof actual.useThreadShell>)
+-        : actual.useThreadShell(ref),
++        : ref?.threadId === "hover-completion"
++          ? ({
++              id: ref.threadId,
++              environmentId: ref.environmentId,
++              title: "Title before the latest answer",
++              itemCount: 0,
++              visibleItemCount: 0,
++            } as ReturnType<typeof actual.useThreadShell>)
++          : actual.useThreadShell(ref),
+   };
+ });
+ 
+@@ -165,3 +174,43 @@
+     .toBeVisible();
+   await expect.element(page.getByText("Settled", { exact: true })).toBeVisible();
+ });
++
++it("shows the complete title and refreshes the description while a completion notice is hovered", async () => {
++  await page.viewport(1200, 400);
++  using _notices = { [Symbol.dispose]: () => headerThreadNotices.closeAll() };
++  const title = "The complete title " + "with a detail ".repeat(10) + "at the end";
++  const summary = { title, description: "The first answer" };
++  const fetch = globalThis.fetch;
++  const fetchSummary = vi.spyOn(globalThis, "fetch").mockImplementation((input, options) =>
++    input === "/thread-summaries.json"
++      ? Promise.resolve(Response.json({ environmentId, threads: { "hover-completion": summary } }))
++      : fetch(input, options),
++  );
++  using _fetch = { [Symbol.dispose]: () => fetchSummary.mockRestore() };
++  await using _screen = await render(
++    <SharedTooltipProvider>
++      <Header />
++    </SharedTooltipProvider>,
++  );
++  const open = vi.fn();
++  headerThreadNotices.add({
++    tone: "success",
++    title: "Thread completed",
++    description: "Captured title",
++    icon: null,
++    open,
++    completedThread: { environmentId, threadId: ThreadId.make("hover-completion") },
++  });
++
++  const button = page.getByRole("button", { name: "Thread completed: Captured title" });
++  await button.hover();
++  const previewText = (text: string) => page.getByText(text, { exact: true });
++  await expect.element(previewText(title)).toBeVisible();
++  await expect.element(previewText(summary.description)).toBeVisible();
++
++  summary.description = "A later answer " + "with more detail ".repeat(16) + "through the end.";
++  document.dispatchEvent(new Event("visibilitychange"));
++  await expect.element(previewText(summary.description)).toBeVisible();
++  await button.click();
++  expect(open).toHaveBeenCalledOnce();
++});
