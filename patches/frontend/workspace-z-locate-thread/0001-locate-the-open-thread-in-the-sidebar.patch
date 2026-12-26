@@ -1,5 +1,5 @@
 diff --git a/apps/web/src/components/AppSidebarLayout.tsx b/apps/web/src/components/AppSidebarLayout.tsx
-index 53c52ab..b7bd958 100644
+index 53c52ab050a..b7bd958d1d7 100644
 --- a/apps/web/src/components/AppSidebarLayout.tsx
 +++ b/apps/web/src/components/AppSidebarLayout.tsx
 @@ -45,6 +45,7 @@ import { BackgroundThreadAnnouncer } from "./BackgroundThreadAnnouncer";
@@ -37,7 +37,7 @@ index 53c52ab..b7bd958 100644
    // once so re-renders never re-register them.
    const [appShellCommandsRef] = useState(
 diff --git a/apps/web/src/components/ChatView.tsx b/apps/web/src/components/ChatView.tsx
-index 007cc4a..3be3ab5 100644
+index 007cc4a3ff9..3be3ab5b03f 100644
 --- a/apps/web/src/components/ChatView.tsx
 +++ b/apps/web/src/components/ChatView.tsx
 @@ -4287,6 +4287,7 @@ export default function ChatView(props: ChatViewProps) {
@@ -49,7 +49,7 @@ index 007cc4a..3be3ab5 100644
                activeThreadLinkOrigin={
                  activeThreadShell?.linkOrigin == null
 diff --git a/apps/web/src/components/Sidebar.tabs.browser.test.tsx b/apps/web/src/components/Sidebar.tabs.browser.test.tsx
-index 13ec365..98edc73 100644
+index 13ec3654ca1..98edc73f3ce 100644
 --- a/apps/web/src/components/Sidebar.tabs.browser.test.tsx
 +++ b/apps/web/src/components/Sidebar.tabs.browser.test.tsx
 @@ -17,8 +17,10 @@ import {
@@ -137,7 +137,7 @@ index 13ec365..98edc73 100644
 +  }
 +});
 diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
-index 7609536..61dec20 100644
+index 7609536e09a..61dec20e563 100644
 --- a/apps/web/src/components/Sidebar.tsx
 +++ b/apps/web/src/components/Sidebar.tsx
 @@ -266,6 +266,7 @@ import {
@@ -301,8 +301,39 @@ index 7609536..61dec20 100644
                            isRouteThread={routeThreadKey === threadKey}
                            readOpensPullRequestsInRightPanel={readOpensPullRequestsInRightPanel}
                            jumpLabel={showJumpHints ? (jumpLabelByKey.get(threadKey) ?? null) : null}
+diff --git a/apps/web/src/components/chat/ChatHeader.browser.test.tsx b/apps/web/src/components/chat/ChatHeader.browser.test.tsx
+index 60f7996758d..999ee2deaac 100644
+--- a/apps/web/src/components/chat/ChatHeader.browser.test.tsx
++++ b/apps/web/src/components/chat/ChatHeader.browser.test.tsx
+@@ -173,3 +173,26 @@ it("uses the open thread's actions and offers the existing snooze choices", asyn
+     .element(screen.getByRole("button", { name: "Snooze thread" }))
+     .not.toBeInTheDocument();
+ });
++
++it("places the locate button to the left of snooze in the header actions", async () => {
++  threadShell.mockReturnValue({ archivedAt: null, settledOverride: null });
++  await using screen = await render(
++    <ChatHeader
++      activeThreadEnvironmentId={EnvironmentId.make("environment")}
++      activeThreadId={ThreadId.make("thread")}
++      activeThreadTitle="Locate me"
++      isServerThread
++      canLocateInSidebar
++      activeProject={null}
++      originTitle={null}
++      originDescription={null}
++      onOpenOrigin={() => {}}
++      rightPanelOpen={false}
++    />,
++  );
++  const actions = screen.container.querySelector("[data-header-triage-actions]");
++  const labels = [...(actions?.querySelectorAll("button") ?? [])].map((button) =>
++    button.getAttribute("aria-label"),
++  );
++  expect(labels.slice(0, 2)).toEqual(["Locate thread in sidebar", "Snooze thread"]);
++});
 diff --git a/apps/web/src/components/chat/ChatHeader.tsx b/apps/web/src/components/chat/ChatHeader.tsx
-index 479cc94..e2be001 100644
+index 479cc94d6fb..2b0814e2924 100644
 --- a/apps/web/src/components/chat/ChatHeader.tsx
 +++ b/apps/web/src/components/chat/ChatHeader.tsx
 @@ -16,7 +16,7 @@ import {
@@ -338,32 +369,44 @@ index 479cc94..e2be001 100644
    activeProject,
    originTitle,
    originDescription,
-@@ -594,6 +597,23 @@ export const ChatHeader = memo(function ChatHeader({
-           <div data-selection-actions-slot className="ml-2 shrink-0 empty:hidden" />
-         </WorkspaceBreadcrumbItem>
-       </WorkspaceBreadcrumb>
-+      {canLocateInSidebar ? (
-+        <SharedTooltipTrigger
-+          delay={0}
-+          side="bottom"
-+          label={gt`Locate thread in sidebar`}
-+          render={
-+            <button
-+              type="button"
-+              className="inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-sm text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring [-webkit-app-region:no-drag]"
-+              aria-label={gt`Locate thread in sidebar`}
-+              onClick={() => window.dispatchEvent(new Event(LOCATE_SIDEBAR_THREAD_EVENT))}
-+            />
-+          }
-+        >
-+          <LocateFixedIcon aria-hidden className="size-4" />
-+        </SharedTooltipTrigger>
-+      ) : null}
-       <HeaderThreadNotices className="ml-auto" />
-       {isServerThread ? <GuestShareIndicator threadRef={activeThreadRef} /> : null}
-     </div>
+@@ -233,6 +236,7 @@ export const ChatHeader = memo(function ChatHeader({
+     originTitle,
+     interfaceFont,
+     isRenamingTitle,
++    canLocateInSidebar,
+     showSnooze,
+     showArchive,
+     showSettle,
+@@ -538,8 +542,26 @@ export const ChatHeader = memo(function ChatHeader({
+               <WorkspaceBreadcrumbText>{displayThreadTitle}</WorkspaceBreadcrumbText>
+             </SharedTooltipTrigger>
+           )}
+-          {renamingTitle === null && (showSnooze || showArchive || showSettle) ? (
++          {renamingTitle === null &&
++          (canLocateInSidebar || showSnooze || showArchive || showSettle) ? (
+             <div data-header-triage-actions className="flex shrink-0 items-center pl-1">
++              {canLocateInSidebar ? (
++                <SharedTooltipTrigger
++                  delay={0}
++                  side="bottom"
++                  label={gt`Locate thread in sidebar`}
++                  render={
++                    <button
++                      type="button"
++                      aria-label={gt`Locate thread in sidebar`}
++                      className="inline-flex size-6 cursor-pointer items-center justify-center rounded-sm text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
++                      onClick={() => window.dispatchEvent(new Event(LOCATE_SIDEBAR_THREAD_EVENT))}
++                    />
++                  }
++                >
++                  <LocateFixedIcon aria-hidden className="size-3.5" />
++                </SharedTooltipTrigger>
++              ) : null}
+               {(
+                 [
+                   { id: "snooze", show: showSnooze, label: gt`Snooze thread`, Icon: ClockIcon },
 diff --git a/apps/web/src/components/sidebar/SidebarArchivedThreads.tsx b/apps/web/src/components/sidebar/SidebarArchivedThreads.tsx
-index 005f743..0ecbb90 100644
+index 005f7434d66..0ecbb903881 100644
 --- a/apps/web/src/components/sidebar/SidebarArchivedThreads.tsx
 +++ b/apps/web/src/components/sidebar/SidebarArchivedThreads.tsx
 @@ -1,3 +1,4 @@
@@ -381,7 +424,7 @@ index 005f743..0ecbb90 100644
        onClick={onOpen}
 diff --git a/apps/web/src/components/sidebar/locateThread.ts b/apps/web/src/components/sidebar/locateThread.ts
 new file mode 100644
-index 0000000..f77de7e
+index 00000000000..f77de7e4bc8
 --- /dev/null
 +++ b/apps/web/src/components/sidebar/locateThread.ts
 @@ -0,0 +1,52 @@

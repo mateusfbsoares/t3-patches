@@ -1,5 +1,5 @@
 diff --git a/apps/web/src/components/chat/ChatHeader.browser.test.tsx b/apps/web/src/components/chat/ChatHeader.browser.test.tsx
-index 60f7996758d..5e50a1063bf 100644
+index 999ee2deaac..7aef85ea510 100644
 --- a/apps/web/src/components/chat/ChatHeader.browser.test.tsx
 +++ b/apps/web/src/components/chat/ChatHeader.browser.test.tsx
 @@ -41,6 +41,7 @@ vi.mock(import("~/hooks/useThreadActionMenu"), () => ({
@@ -10,9 +10,9 @@ index 60f7996758d..5e50a1063bf 100644
  import { ChatHeader } from "./ChatHeader";
  
  function header(title: string) {
-@@ -173,3 +174,24 @@ it("uses the open thread's actions and offers the existing snooze choices", asyn
-     .element(screen.getByRole("button", { name: "Snooze thread" }))
-     .not.toBeInTheDocument();
+@@ -196,3 +197,24 @@ it("places the locate button to the left of snooze in the header actions", async
+   );
+   expect(labels.slice(0, 2)).toEqual(["Locate thread in sidebar", "Snooze thread"]);
  });
 +
 +it("shows the group and subgroup above the thread name, only for grouped threads", async () => {
@@ -36,7 +36,7 @@ index 60f7996758d..5e50a1063bf 100644
 +  await expect.element(screen.getByText("To settle")).not.toBeInTheDocument();
 +});
 diff --git a/apps/web/src/components/chat/ChatHeader.tsx b/apps/web/src/components/chat/ChatHeader.tsx
-index e2be00182da..6002b9fc2bb 100644
+index 2b0814e2924..294138f4567 100644
 --- a/apps/web/src/components/chat/ChatHeader.tsx
 +++ b/apps/web/src/components/chat/ChatHeader.tsx
 @@ -42,6 +42,7 @@ import { toastManager } from "../ui/toast";
@@ -67,7 +67,7 @@ index e2be00182da..6002b9fc2bb 100644
    const hasServerConfig = useServerConfigEnvironmentIds().has(activeThreadEnvironmentId);
    const now = new Date(
      useNowAfterDeadlines([
-@@ -399,11 +406,21 @@ export const ChatHeader = memo(function ChatHeader({
+@@ -400,11 +407,21 @@ export const ChatHeader = memo(function ChatHeader({
        )}
        onContextMenu={handleHeaderContextMenu}
      >
@@ -91,11 +91,11 @@ index e2be00182da..6002b9fc2bb 100644
            <>
              <WorkspaceBreadcrumbItem className="shrink">
                {onNewThreadInProject === undefined ? (
-@@ -597,6 +614,7 @@ export const ChatHeader = memo(function ChatHeader({
+@@ -616,6 +633,7 @@ export const ChatHeader = memo(function ChatHeader({
            <div data-selection-actions-slot className="ml-2 shrink-0 empty:hidden" />
          </WorkspaceBreadcrumbItem>
        </WorkspaceBreadcrumb>
 +      </div>
-       {canLocateInSidebar ? (
-         <SharedTooltipTrigger
-           delay={0}
+       <HeaderThreadNotices className="ml-auto" />
+       {isServerThread ? <GuestShareIndicator threadRef={activeThreadRef} /> : null}
+     </div>
