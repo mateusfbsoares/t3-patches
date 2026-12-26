@@ -3,6 +3,7 @@
 Threads whose window of opportunity is closing stay in sight as tinted tabs with a countdown, so they are not lost among the others.
 
 - The provider usage rows sit at the left edge of the sidebar. **Now** threads and pinned tabs fill the room beside them, instead of the top of the sidebar.
+- Open items marked urgent in Desk's Inbox appear in the same space as red tabs with an inbox icon. Click to follow the item's link. See the [Desk integration](../../../services/now-threads#optional-desk-integration) for removal when migrating away from Desk.
 - A **Now** tab is grey while its window is more than an hour away, amber within the hour, and red within 15 minutes, with no time set, or once it is late. The window that closes first comes first.
 - Right-click any thread in the sidebar (or open its header menu) and choose **Mark as Now** or **Remove from Now**. Right-click a **Now** tab to remove it.
 - A thread leaves by itself an hour after its time, after 24 hours if it has none, or when it is settled or deleted.

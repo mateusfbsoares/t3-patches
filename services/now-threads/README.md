@@ -1,6 +1,6 @@
 # Now Threads
 
-The list behind the [Now Threads](../../patches/frontend/z-now-threads) tabs: threads whose window of opportunity is closing. It lives in `~/.t3/now-threads.json`, and a small local service shows it to the patched frontend.
+The list behind the [Now Threads](../../patches/frontend/zzzz-now-threads) tabs lives in `~/.t3/now-threads.json`. A small local service shows it to the patched frontend.
 
 **No AI in here.** Who is added is the judgment of whoever calls `t3-now`: you, or the agent working in that thread. Countdowns and expiry are plain clock rules.
 
@@ -33,6 +33,12 @@ To make it automatic, tell your agents in their global instructions, for example
 
 ## How it works
 
-- It listens on `127.0.0.1:47618` only, and refuses any request that carries a web page's origin.
+- It listens on loopback port 47618. The thread endpoint allows the desktop and local development origins. The Desk endpoint allows the desktop origin and local tools without a browser origin.
 - The file is readable only by you, and writes replace it in one step under a lock.
 - Only this computer's desktop app reads it; the phone and other connected machines don't.
+
+## Optional Desk integration
+
+The desktop polls for open Inbox items Desk has flagged as high urgency. The service reads Desk's loopback Inbox API, and the desktop shows those items as red tabs with an inbox icon. A click follows the item's Desk link in the system browser. Complete the item in Desk to remove its tab on the next refresh. If Desk is offline, its tabs disappear until it returns.
+
+When migrating away from Desk, set `Environment=T3_NOW_DESK=0` under `[Service]` in a user service override for `t3code-now-threads.service`, then restart that service.
