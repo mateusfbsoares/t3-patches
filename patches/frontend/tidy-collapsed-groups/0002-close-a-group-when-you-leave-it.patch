@@ -1,8 +1,8 @@
 diff --git a/apps/web/src/components/Sidebar.browser.test.tsx b/apps/web/src/components/Sidebar.browser.test.tsx
-index d59d6b13d3..a906526208 100644
+index 68e382f99e9..f1f96634514 100644
 --- a/apps/web/src/components/Sidebar.browser.test.tsx
 +++ b/apps/web/src/components/Sidebar.browser.test.tsx
-@@ -1697,6 +1697,62 @@ describe("sidebar thread group collapse", () => {
+@@ -1740,6 +1740,75 @@ describe("sidebar thread group collapse", () => {
      await userEvent.click(heading());
      await expect.poll(rows).toBe(2);
    });
@@ -58,35 +58,47 @@ index d59d6b13d3..a906526208 100644
 +        'button[data-sidebar-row="group:active:open-group"]',
 +      )!;
 +    await expect.poll(() => heading()?.getAttribute("aria-expanded")).toBe("true");
++    const showDraft = () => {
++      vi.mocked(useThreadRouteTarget).mockReturnValue({
++        kind: "draft",
++        draftId: DraftId.make("new-chat"),
++      });
++      return (
++        <SidebarProvider>
++          <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
++        </SidebarProvider>
++      );
++    };
++    // A new chat is not listed yet, so the group stays open until a listed thread opens.
++    await screen.rerender(showDraft());
++    await expect.element(heading()).toHaveAttribute("aria-expanded", "true");
 +    await screen.rerender(show(other!.id));
 +    await expect.poll(() => heading().getAttribute("aria-expanded")).toBe("false");
-+
 +  });
  });
  
  describe("sidebar thread group rows", () => {
 diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
-index 7306efc416..5a71189e82 100644
+index bd4f81d419b..45244d3af03 100644
 --- a/apps/web/src/components/Sidebar.tsx
 +++ b/apps/web/src/components/Sidebar.tsx
-@@ -1559,6 +1559,16 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -1592,6 +1592,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
  
    const inboxTab = tab === "inbox";
    const setThreadGroups = useSetThreadGroups();
-+  // A side chat counts as its listed thread, and a group draft as part of its group.
++  // A side chat counts as its listed thread. An unsent draft is not listed yet, so opening one
++  // leaves the groups as they are until its first message makes it a thread.
 +  const openThread = threads.find(
 +    (thread) =>
 +      scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)) === routeRowThreadKey,
 +  );
 +  const openInGroups = openThread
 +    ? { key: routeRowThreadKey!, groupId: openThread.group?.id ?? null }
-+    : routeTarget?.kind === "draft" && routeDraftThread
-+      ? { key: `draft:${routeTarget.draftId}`, groupId: routeDraftThread.group?.id ?? null }
-+      : null;
++    : null;
    const { outlines, groupOutlines, groupOutlinesByGroup, toggleGroup, orderedThreadKeys } =
      useSidebarOutlines({
        sections: [
-@@ -1572,6 +1582,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -1605,6 +1614,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
        threadKeys: allOrderedThreadKeys,
        settledThreads,
        loadedThreads: threads,
@@ -95,10 +107,10 @@ index 7306efc416..5a71189e82 100644
    const workingGroups = inboxTab ? threadGroups(workingThreads) : null;
    const workingOnlyGroups = workingGroups
 diff --git a/apps/web/src/components/sidebar/SidebarThreadGroup.tsx b/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
-index 7a69198e52..09decc4d15 100644
+index cfdb14aa9ed..1e64832506f 100644
 --- a/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
 +++ b/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
-@@ -20,7 +20,7 @@ import type { TimestampFormat } from "@t3tools/contracts/settings";
+@@ -21,7 +21,7 @@ import type { TimestampFormat } from "@t3tools/contracts/settings";
  import { useSortable } from "@dnd-kit/sortable";
  import { CSS } from "@dnd-kit/utilities";
  import * as Schema from "effect/Schema";
@@ -130,7 +142,7 @@ index 7a69198e52..09decc4d15 100644
    readonly settledThreads: readonly Thread[];
    /** Every loaded thread, so a heading finds its group's icon in a closed section. */
    readonly loadedThreads: readonly Thread[];
-+  /** The open thread or draft and its group. Null while a page lists neither. */
++  /** The open thread and its group. Null on a draft or a page that lists no thread. */
 +  readonly open: { readonly key: string; readonly groupId: string | null } | null;
  }) {
    const { routeKey, threadKeys } = input;
