@@ -4,7 +4,7 @@ Threads whose window of opportunity is closing stay in sight as tinted tabs with
 
 - The provider usage rows sit at the left edge of the sidebar. **Now** threads and pinned tabs fill the room beside them, instead of the top of the sidebar.
 - Desk tasks with a deadline within 2 days, and urgent Inbox items, appear in the same space with an inbox icon, styled like the tabs below. Click to follow the item's link. See the [Desk integration](../../../services/now-threads#optional-desk-integration) for removal when migrating away from Desk.
-- A **Now** tab shows how close its window is. The window that closes first comes first.
+- A **Now** tab shows how close its window is, always at its right edge ("now" for an urgent Desk item with no date). The window that closes first comes first.
 
   | Tab | When | Looks like |
   | --- | --- | --- |

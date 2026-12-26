@@ -40,7 +40,7 @@ To make it automatic, tell your agents in their global instructions, for example
 
 The desktop polls the service, which reads Desk's loopback API and shows these as tabs with an inbox icon:
 
-- Open tasks and groups whose label says `Hard deadline DD/MM/YYYY` or `Soft deadline DD/MM/YYYY`, due today or in the next 2 days. A missed hard deadline stays until it is done; a missed soft one drops. The tab starts with the date.
+- Open tasks and groups whose label says `Hard deadline DD/MM/YYYY` or `Soft deadline DD/MM/YYYY`, due today or in the next 2 days. A missed hard deadline stays until it is done; a missed soft one drops. The tab ends with the time left ("2d", "today" or "1d late").
 - Open Inbox items Desk has flagged as high urgency, or whose detail says `Deadline YYYY-MM-DD` within the same 2 days.
 
 A dated item shows as "soon", a missed one as "late", and an urgent Inbox item with no date as "now". A click follows the item's Desk link in the system browser. Complete the item in Desk to remove its tab on the next refresh. If Desk is offline, its tabs disappear until it returns.
