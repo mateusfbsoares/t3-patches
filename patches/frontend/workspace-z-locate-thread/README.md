@@ -1,0 +1,9 @@
+# Locate Thread in Sidebar
+
+A target icon in the chat header, right after the thread title and before the thread notices, shows where the open thread is in the sidebar.
+
+It switches to the tab that holds the thread (Inbox, Working, Snoozed, Settled or Archived), opens whatever hides it (the sidebar itself, a thread group, a subgroup or a project folder), widens the project or environment filter, and clears the search. A brief ring then marks the thread and its group, and fades after 1.5 seconds. The open chat never changes.
+
+The list scrolls only when the thread is out of view: smoothly for short distances, in one jump for long ones, so long lists do not fly past. With reduced motion turned on it always jumps and the ring does not fade gradually. The button is not shown in popped-out thread windows, which have no sidebar.
+
+The folder name sorts last on purpose: the patch builds on Sidebar Tabs, Thread Subgroups and Thread Notices in Header.
