@@ -29,6 +29,7 @@ PORT = 47618
 FILE = Path(os.environ.get("T3_NOW_FILE", Path.home() / ".t3" / "now-threads.json"))
 LATE = timedelta(hours=1)  # how long an entry stays after its window closed
 UNDATED = timedelta(hours=24)  # how long an entry without a time stays
+DUE_SOON = timedelta(days=2)  # a Desk deadline this close is urgent
 BLOCK = timedelta(days=30)  # how long a removal by the user keeps agents away
 MAX_BODY = 4096
 THREAD_ID = re.compile(r"^[A-Za-z0-9_:.-]{1,200}$")
@@ -120,23 +121,79 @@ def remove(data, thread, user=False):
         data["blocked"][thread] = stamp(now())
 
 
-def desk_items():
-    if os.environ.get("T3_NOW_DESK") == "0":
-        return []
+def desk_get(path):
+    """A JSON object from Desk on this computer, or an empty one if it cannot answer."""
     connection = HTTPConnection("127.0.0.1", 8792, timeout=1)
     try:
-        connection.request("GET", "/api/inbox")
+        connection.request("GET", path)
         with connection.getresponse() as response:
-            rows = json.load(response)["items"] if response.status == 200 else []
-    except (OSError, HTTPException, ValueError, KeyError, TypeError):
-        return []
+            body = json.load(response) if response.status == 200 else {}
+    except (OSError, HTTPException, ValueError):
+        return {}
     finally:
         connection.close()
-    if not isinstance(rows, list):
-        return []
+    return body if isinstance(body, dict) else {}
+
+
+def rows_of(body, key):
+    rows = body.get(key)
+    return [row for row in rows if isinstance(row, dict)] if isinstance(rows, list) else []
+
+
+def due_soon(day, hard, today):
+    """Due within DUE_SOON. A missed hard deadline stays until it is done; a soft one drops."""
+    return day <= today + DUE_SOON and (hard or day >= today)
+
+
+def deadlines(text, pattern, form):
+    """(kind, date) for every deadline written in the text."""
+    for match in re.finditer(pattern, text if isinstance(text, str) else "", re.IGNORECASE):
+        try:
+            yield (match["kind"] or "").lower(), datetime.strptime(match["day"], form).date()
+        except ValueError:
+            continue
+
+
+def task_items(body, today):
+    """Open Desk tasks and groups whose label says "Hard|Soft deadline DD/MM/YYYY"."""
+    found = []
+    for prefix, row in [("task", r) for r in rows_of(body, "items")] + [
+        ("group", r) for r in rows_of(body, "groups")
+    ]:
+        title = row.get("title")
+        if row.get("done") or not isinstance(title, str) or not title:
+            continue
+        due = [
+            day
+            for kind, day in deadlines(
+                row.get("label"), r"(?P<kind>hard|soft) deadline (?P<day>\d\d/\d\d/\d{4})", "%d/%m/%Y"
+            )
+            if due_soon(day, kind == "hard", today)
+        ]
+        if due:
+            day = min(due)
+            item = {
+                "id": f"{prefix}-{row.get('id')}",
+                "title": f"{day:%d/%m} · {title}",
+                "url": f"{DESK_URL}/tasks#{prefix}-{row.get('id')}",
+            }
+            found.append((day, item))
+    return [item for _, item in sorted(found, key=lambda pair: pair[0])]
+
+
+def inbox_items(body, today):
+    """Open Inbox items Desk marks urgent, or whose "Deadline YYYY-MM-DD" is near."""
     items = []
-    for row in rows:
-        if not isinstance(row, dict) or row.get("urgency") != "high" or row.get("done") is not False:
+    for row in rows_of(body, "items"):
+        if row.get("done") is not False:
+            continue
+        near = any(
+            due_soon(day, False, today)
+            for _, day in deadlines(
+                row.get("detail"), r"(?P<kind>)deadline (?P<day>\d{4}-\d\d-\d\d)", "%Y-%m-%d"
+            )
+        )
+        if row.get("urgency") != "high" and not near:
             continue
         if not all(isinstance(row.get(key), str) and row[key] for key in ("id", "title", "url")):
             continue
@@ -149,6 +206,13 @@ def desk_items():
             url = f"{DESK_URL}/inbox"
         items.append({"id": row["id"], "title": row["title"], "url": url})
     return items
+
+
+def desk_items():
+    if os.environ.get("T3_NOW_DESK") == "0":
+        return []
+    today = datetime.now().astimezone().date()
+    return task_items(desk_get("/api/tasks"), today) + inbox_items(desk_get("/api/inbox"), today)
 
 
 class Handler(BaseHTTPRequestHandler):
