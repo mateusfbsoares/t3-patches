@@ -2,8 +2,9 @@ diff --git a/apps/web/src/components/sidebar/SidebarChrome.tsx b/apps/web/src/co
 index bb7a4d2..bc424b8 100644
 --- a/apps/web/src/components/sidebar/SidebarChrome.tsx
 +++ b/apps/web/src/components/sidebar/SidebarChrome.tsx
-@@ -19,6 +19,7 @@ import { hasMcpFailuresAtom } from "../../state/presentation";
+@@ -23,7 +23,8 @@ import { hasMcpFailuresAtom } from "../../state/presentation";
  import { primaryServerKeybindingsAtom } from "../../state/server";
+ import { useWrappedUnopened } from "../../state/wrappedNotice";
  import { cn } from "../../lib/utils";
  import { useIssuesSupported, usePullRequestsSupported } from "../../state/environments";
 +import { useThreadPopoutStore } from "../../threadPopoutStore";
