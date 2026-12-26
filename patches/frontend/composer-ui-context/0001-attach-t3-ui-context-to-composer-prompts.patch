@@ -281,10 +281,13 @@ index c0d4d70e..58023b75 100644
      }
  
      const draftBeforePreparation = useComposerDraftStore
-@@ -1605,6 +1616,7 @@ export function useComposerSend(input: ComposerSendInput) {
+@@ -1605,9 +1616,10 @@ export function useComposerSend(input: ComposerSendInput) {
      const wasFollowUpDraft = isFollowUpDraft(composerDraftTarget);
-     const messageSent = Promise.withResolvers<void>();
-     clearComposerDraftContent(composerDraftTarget, { keepSavedUntil: messageSent.promise });
+     let markMessageSent!: () => void;
+     const messageSent = new Promise<void>((resolve) => {
+       markMessageSent = resolve;
+     });
+     clearComposerDraftContent(composerDraftTarget, { keepSavedUntil: messageSent });
 +    optionalRecording("reset", () => uiContextTracker.reset());
      writeToEditor("");
  
