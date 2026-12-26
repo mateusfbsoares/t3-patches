@@ -1,8 +1,21 @@
 diff --git a/apps/web/src/components/AppSidebarLayout.tsx b/apps/web/src/components/AppSidebarLayout.tsx
-index b7bd958..2c30319 100644
+index b7bd958..4cbcbbe 100644
 --- a/apps/web/src/components/AppSidebarLayout.tsx
 +++ b/apps/web/src/components/AppSidebarLayout.tsx
-@@ -334,7 +334,7 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
+@@ -45,7 +45,11 @@ import { BackgroundThreadAnnouncer } from "./BackgroundThreadAnnouncer";
+ import { HistorySwipeNavigation } from "./HistorySwipeNavigation";
+ import { RecentThreadSwitcher } from "./recentThreads/RecentThreadSwitcher";
+ import ThreadSidebar from "./Sidebar";
+-import { LOCATE_SIDEBAR_THREAD_EVENT } from "./sidebar/locateThread";
++import {
++  LOCATE_SIDEBAR_THREAD_EVENT,
++  markSidebarOpenedByLocate,
++  RESTORE_SIDEBAR_VISIBILITY_EVENT,
++} from "./sidebar/locateThread";
+ import { SidebarBrandWidthProbe } from "./sidebar/SidebarChrome";
+ import { isAppModalPage } from "./sidebar/mainAppLocation";
+ import type { SidebarRouteReveal } from "./sidebar/routeReveal";
+@@ -334,7 +338,7 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
    // Wrapped fills the window under the dialogs, where this control would sit on top of it.
    const wrappedOpen = useLocation({ select: (location) => location.pathname === "/wrapped" });
    const keybindings = useAtomValue(primaryServerKeybindingsAtom);
@@ -11,27 +24,40 @@ index b7bd958..2c30319 100644
    const mobileSidebarSheetMounted = useMobileSidebarSheetMounted();
    const isSidebarVisible = useSidebarVisibility();
    const environmentIdentificationMode = useEnvironmentIdentificationMode();
-@@ -394,12 +394,15 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
+@@ -394,12 +398,27 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
    useEffect(() => {
      if (!showSidebar) return;
      const revealSidebar = () => {
 -      if (isMobile) setOpenMobile(true);
 -      else setOpen(true);
 +      if (isMobile) {
-+        if (!openMobile) setOpenMobile(true);
++        if (!openMobile) {
++          markSidebarOpenedByLocate(true);
++          setOpenMobile(true);
++        }
 +      } else if (!open) {
++        markSidebarOpenedByLocate(true);
 +        setOpen(true);
 +      }
++    };
++    const restoreSidebar = () => {
++      if (isMobile) setOpenMobile(false);
++      else setOpen(false);
      };
      window.addEventListener(LOCATE_SIDEBAR_THREAD_EVENT, revealSidebar);
-     return () => window.removeEventListener(LOCATE_SIDEBAR_THREAD_EVENT, revealSidebar);
+-    return () => window.removeEventListener(LOCATE_SIDEBAR_THREAD_EVENT, revealSidebar);
 -  }, [isMobile, setOpen, setOpenMobile, showSidebar]);
++    window.addEventListener(RESTORE_SIDEBAR_VISIBILITY_EVENT, restoreSidebar);
++    return () => {
++      window.removeEventListener(LOCATE_SIDEBAR_THREAD_EVENT, revealSidebar);
++      window.removeEventListener(RESTORE_SIDEBAR_VISIBILITY_EVENT, restoreSidebar);
++    };
 +  }, [isMobile, open, openMobile, setOpen, setOpenMobile, showSidebar]);
  
    // The control lives as long as the shell, so it carries the shell's commands. Created
    // once so re-renders never re-register them.
 diff --git a/apps/web/src/components/Sidebar.tabs.browser.test.tsx b/apps/web/src/components/Sidebar.tabs.browser.test.tsx
-index 98edc73..15149a3 100644
+index 98edc73..01f5372 100644
 --- a/apps/web/src/components/Sidebar.tabs.browser.test.tsx
 +++ b/apps/web/src/components/Sidebar.tabs.browser.test.tsx
 @@ -504,7 +504,7 @@ it("also lists the waiting group's working threads in the inbox", async () => {
@@ -72,7 +98,7 @@ index 98edc73..15149a3 100644
      locate();
      await expect
        .element(screen.getByRole("tab", { name: "Working 36" }))
-@@ -547,17 +555,55 @@ it("locates the open working thread, expands its group and subgroup, and scrolls
+@@ -547,17 +555,56 @@ it("locates the open working thread, expands its group and subgroup, and scrolls
        .toHaveAttribute("aria-expanded", "true");
      await expect.poll(() => highlighted().length).toBe(3);
  
@@ -99,6 +125,7 @@ index 98edc73..15149a3 100644
 +    await expect
 +      .element(screen.getByRole("button", { name: /^Locate subgroup/ }))
 +      .toHaveAttribute("aria-expanded", "true");
++    await expect.poll(() => highlighted().length).toBe(3);
 +
 +    // Clicking Inbox then Working clears the restore snapshot so locate runs fresh.
 +    await screen.getByRole("tab", { name: "Inbox 25" }).click();
@@ -131,99 +158,85 @@ index 98edc73..15149a3 100644
      locate();
      await expect.poll(() => highlighted().length).toBe(3);
 diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
-index 61dec20..1b59803 100644
+index 61dec20..9b146e0 100644
 --- a/apps/web/src/components/Sidebar.tsx
 +++ b/apps/web/src/components/Sidebar.tsx
-@@ -266,7 +266,11 @@ import {
+@@ -266,7 +266,13 @@ import {
    type SidebarRouteReveal,
    useActiveRowReveal,
  } from "./sidebar/routeReveal";
 -import { locateSidebarThread, LOCATE_SIDEBAR_THREAD_EVENT } from "./sidebar/locateThread";
 +import {
 +  clearSidebarThreadHighlight,
++  consumeSidebarOpenedByLocate,
 +  locateSidebarThread,
 +  LOCATE_SIDEBAR_THREAD_EVENT,
++  RESTORE_SIDEBAR_VISIBILITY_EVENT,
 +} from "./sidebar/locateThread";
  import { stackedThreadToast, toastManager } from "./ui/toast";
  import { titleRegenerationToast } from "./threadTitleRegenerationToast";
  import { copyThreadReference } from "../lib/copyThreadReference";
-@@ -274,7 +278,7 @@ import { threadChipCopyTarget } from "@t3tools/client-runtime/thread-reference";
- import { blockConfirmationShortcut, isInsideKeybindingCapture } from "../shortcuts/dispatcher";
- import { Button } from "./ui/button";
- import { SharedTooltipTrigger } from "./ui/shared-tooltip";
--import { SidebarContent, SidebarGroup, useSidebarMobile } from "./ui/sidebar";
-+import { SidebarContent, SidebarGroup, useSidebar } from "./ui/sidebar";
- import {
-   joinableGroups,
-   openThreadGroupDialog,
-@@ -1336,7 +1340,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
-   } = useSidebarLookups(excludedEnvironmentIds);
-   const delegatedUnderParent = useDelegatedUnderParent();
-   const router = useRouter();
--  const { isMobile, setOpenMobile } = useSidebarMobile();
-+  const {
-+    isMobile,
-+    open: sidebarOpen,
-+    openMobile: sidebarOpenMobile,
-+    setOpen: setSidebarOpen,
-+    setOpenMobile,
-+  } = useSidebar();
-   const composerRef = useComposerHandleContext();
-   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
-   const confirmThreadDelete = useClientSettings((s) => s.confirmThreadDelete);
-@@ -1580,9 +1590,38 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
-         ? null
+@@ -1318,6 +1324,27 @@ function planSidebarSubgroupDrop(input: {
+   };
+ }
+ 
++type LocateRestoreSnapshot = {
++  readonly key: string;
++  readonly sidebarWasOpen: boolean;
++  readonly tab: SidebarTab;
++  readonly scrollTop: number;
++  readonly searchQuery: string;
++  readonly searchFocused: boolean;
++  readonly searchRevealed: boolean;
++  readonly excludedEnvironmentIds: ReadonlySet<EnvironmentId>;
++  readonly projectScopeKeys: readonly string[];
++  changedEnvironmentFilter: boolean;
++  changedProjectScope: boolean;
++  changedSearch: boolean;
++  changedTab: boolean;
++  openedGroup: { readonly section: SidebarSection; readonly groupId: string } | null;
++  openedSubgroup: { readonly groupId: string; readonly name: string } | null;
++  openedFolder: SidebarProjectSnapshot | null;
++  scrolled: boolean;
++  locatedTab: SidebarTab | null;
++};
++
+ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReveal }) {
+   const gt = useGT();
+   const messages = useMessages();
+@@ -1581,8 +1608,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
          : `page:${routeUtilityPathname}`);
  
--  const [locateRequest, setLocateRequest] = useState<{ readonly key: string } | null>(null);
-+  type LocateRestoreSnapshot = {
-+    readonly key: string;
-+    readonly sidebarWasOpen: boolean;
-+    readonly tab: SidebarTab;
-+    readonly scrollTop: number;
-+    readonly searchQuery: string;
-+    readonly searchFocused: boolean;
-+    readonly searchRevealed: boolean;
-+    readonly excludedEnvironmentIds: ReadonlySet<EnvironmentId>;
-+    readonly projectScopeKeys: readonly string[];
-+    changedEnvironmentFilter: boolean;
-+    changedProjectScope: boolean;
-+    changedSearch: boolean;
-+    changedTab: boolean;
-+    openedGroup: { readonly section: SidebarSection; readonly groupId: string } | null;
-+    openedSubgroup: { readonly groupId: string; readonly name: string } | null;
-+    openedFolder: SidebarProjectSnapshot | null;
-+    scrolled: boolean;
-+    locatedTab: SidebarTab | null;
-+  };
-+  const [locateRequest, setLocateRequest] = useState<{
-+    readonly key: string;
-+    readonly snapshot: LocateRestoreSnapshot;
-+  } | null>(null);
-+  const [restoreRequest, setRestoreRequest] = useState<LocateRestoreSnapshot | null>(null);
+   const [locateRequest, setLocateRequest] = useState<{ readonly key: string } | null>(null);
++  const [restoreRequest, setRestoreRequest] = useState<{ readonly key: string } | null>(null);
    const completedLocate = useRef<typeof locateRequest>(null);
++  const activeLocateSnapshotRef = useRef<LocateRestoreSnapshot | null>(null);
 +  const locateRestoreRef = useRef<LocateRestoreSnapshot | null>(null);
    if (locateRequest && locateRequest.key !== routeRevealKey) setLocateRequest(null);
 +  if (restoreRequest && restoreRequest.key !== routeRevealKey) setRestoreRequest(null);
-+  if (locateRestoreRef.current && locateRestoreRef.current.key !== routeRevealKey) {
-+    locateRestoreRef.current = null;
-+  }
  
    // History, the palette and links can open a thread the scope hides or the list
    // scrolled away; a remount starts at the top, so each mount scrolls to the open
-@@ -2175,12 +2214,59 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -2175,8 +2206,63 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
      useSearchQueryHistoryStore.getState().remember(threadSearchQuery);
      changeThreadSearch("");
    };
-+  if (
-+    locateRestoreRef.current &&
-+    (!locateRequest || locateRequest === completedLocate.current) &&
-+    !restoreRequest &&
-+    locateRestoreRef.current.locatedTab !== null &&
-+    (locateRestoreRef.current.locatedTab !== tab || !showThreadList)
-+  ) {
-+    locateRestoreRef.current = null;
-+  }
++  useEffect(() => {
++    if (activeLocateSnapshotRef.current && activeLocateSnapshotRef.current.key !== routeRevealKey) {
++      activeLocateSnapshotRef.current = null;
++    }
++    const saved = locateRestoreRef.current;
++    if (!saved) return;
++    if (
++      saved.key !== routeRevealKey ||
++      ((!locateRequest || locateRequest === completedLocate.current) &&
++        !restoreRequest &&
++        saved.locatedTab !== null &&
++        (saved.locatedTab !== tab || !showThreadList))
++    ) {
++      locateRestoreRef.current = null;
++    }
++  }, [locateRequest, restoreRequest, routeRevealKey, showThreadList, tab]);
    const requestLocate = useStableCallback(() => {
      if (!routeRevealKey) return;
 +    const saved = locateRestoreRef.current;
@@ -234,9 +247,10 @@ index 61dec20..1b59803 100644
 +      (saved.locatedTab === null || saved.locatedTab === tab)
 +    ) {
 +      locateRestoreRef.current = null;
++      activeLocateSnapshotRef.current = saved;
++      consumeSidebarOpenedByLocate();
 +      if (sidebarContentRef.current) clearSidebarThreadHighlight(sidebarContentRef.current);
-+      setLocateRequest(null);
-+      setRestoreRequest(saved);
++      setRestoreRequest({ key: routeRevealKey });
 +      return;
 +    }
 +    locateRestoreRef.current = null;
@@ -244,9 +258,9 @@ index 61dec20..1b59803 100644
 +    const viewport = sidebarContentRef.current?.closest<HTMLElement>(
 +      "[data-slot=scroll-area-viewport]",
 +    );
-+    const snapshot: LocateRestoreSnapshot = {
++    activeLocateSnapshotRef.current = {
 +      key: routeRevealKey,
-+      sidebarWasOpen: isMobile ? sidebarOpenMobile : sidebarOpen,
++      sidebarWasOpen: !consumeSidebarOpenedByLocate(),
 +      tab,
 +      scrollTop: viewport?.scrollTop ?? 0,
 +      searchQuery: threadSearchQuery,
@@ -267,49 +281,43 @@ index 61dec20..1b59803 100644
      changeThreadSearch("");
      setSearchFocused(false);
      setSearchRevealed(false);
--    setLocateRequest({ key: routeRevealKey });
-+    setLocateRequest({ key: routeRevealKey, snapshot });
-   });
-   useEffect(() => {
-     window.addEventListener(LOCATE_SIDEBAR_THREAD_EVENT, requestLocate);
-@@ -2196,12 +2282,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
-       !showThreadList
+@@ -2197,11 +2283,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
      )
        return;
--    const { key } = locateRequest;
-+    const { key, snapshot } = locateRequest;
+     const { key } = locateRequest;
++    const snapshot = activeLocateSnapshotRef.current;
      const target = key.startsWith("draft:")
        ? routeDraftThread
        : (allThreads.find((thread) => threadShellKey(thread) === key) ??
          archivedThreads.find((thread) => threadShellKey(thread) === key));
      if (target && excludedEnvironmentIds.has(target.environmentId)) {
-+      snapshot.changedEnvironmentFilter = true;
++      if (snapshot) snapshot.changedEnvironmentFilter = true;
        const next = new Set(excludedEnvironmentIds);
        next.delete(target.environmentId);
        changeEnvironmentFilter(next);
-@@ -2212,6 +2299,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -2212,6 +2300,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
        scopedProjectKeys &&
        !scopedProjectKeys.has(`${target.environmentId}:${target.projectId}`)
      ) {
-+      snapshot.changedProjectScope = true;
++      if (snapshot) snapshot.changedProjectScope = true;
        const group = scopeGroups.find((candidate) =>
          candidate.memberProjectRefs.some(
            (ref) => ref.environmentId === target.environmentId && ref.projectId === target.projectId,
-@@ -2232,6 +2320,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -2232,6 +2321,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
      }
      if (!destination) return;
      if (destination !== tab) {
-+      snapshot.changedTab = true;
++      if (snapshot) snapshot.changedTab = true;
        setTab(destination);
        return;
      }
-@@ -2246,15 +2335,22 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -2246,15 +2336,22 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
              candidate.threads.some((thread) => threadShellKey(thread) === key),
            )
          : undefined;
 -    if (outline?.collapsed) toggleGroup(outline.section, outline.group.id);
 +    if (outline?.collapsed) {
-+      snapshot.openedGroup = { section: outline.section, groupId: outline.group.id };
++      if (snapshot) snapshot.openedGroup = { section: outline.section, groupId: outline.group.id };
 +      toggleGroup(outline.section, outline.group.id);
 +    }
      if (
@@ -317,18 +325,18 @@ index 61dec20..1b59803 100644
        outline &&
        closedSubgroups.includes(subgroupCollapseKey(outline.group.id, subgroup))
      ) {
-+      snapshot.openedSubgroup = { groupId: outline.group.id, name: subgroup };
++      if (snapshot) snapshot.openedSubgroup = { groupId: outline.group.id, name: subgroup };
        toggleSubgroup(outline.group.id, subgroup);
      }
 -    if (folder?.collapsed) toggleProjectFolder(folder.group);
 +    if (folder?.collapsed) {
-+      snapshot.openedFolder = folder.group;
++      if (snapshot) snapshot.openedFolder = folder.group;
 +      toggleProjectFolder(folder.group);
 +    }
  
      const rowKeys: [string, ...string[]] = [key];
      if (outline) {
-@@ -2265,10 +2361,105 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -2265,10 +2362,112 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
      if (folder) rowKeys.push(sidebarFolderRowId(folder.group.projectKey));
      const frame = requestAnimationFrame(() => {
        const content = sidebarContentRef.current;
@@ -337,19 +345,21 @@ index 61dec20..1b59803 100644
 +      if (result) {
          completedLocate.current = locateRequest;
          if (routeReveal.pendingKey === key) routeReveal.pendingKey = null;
-+        snapshot.locatedTab = destination;
-+        if (result === "scrolled") snapshot.scrolled = true;
-+        const didChange =
-+          !snapshot.sidebarWasOpen ||
-+          snapshot.changedSearch ||
-+          snapshot.changedEnvironmentFilter ||
-+          snapshot.changedProjectScope ||
-+          snapshot.changedTab ||
-+          snapshot.openedGroup !== null ||
-+          snapshot.openedSubgroup !== null ||
-+          snapshot.openedFolder !== null ||
-+          snapshot.scrolled;
-+        locateRestoreRef.current = didChange ? snapshot : null;
++        if (snapshot) {
++          snapshot.locatedTab = destination;
++          if (result === "scrolled") snapshot.scrolled = true;
++          const didChange =
++            !snapshot.sidebarWasOpen ||
++            snapshot.changedSearch ||
++            snapshot.changedEnvironmentFilter ||
++            snapshot.changedProjectScope ||
++            snapshot.changedTab ||
++            snapshot.openedGroup !== null ||
++            snapshot.openedSubgroup !== null ||
++            snapshot.openedFolder !== null ||
++            snapshot.scrolled;
++          locateRestoreRef.current = didChange ? snapshot : null;
++        }
 +      }
 +    });
 +    return () => cancelAnimationFrame(frame);
@@ -358,16 +368,21 @@ index 61dec20..1b59803 100644
 +  // Restore the sidebar to its pre-locate state when Locate is clicked a second time.
 +  useLayoutEffect(() => {
 +    if (!restoreRequest || restoreRequest.key !== routeRevealKey) return;
-+    if (restoreRequest.openedSubgroup) {
-+      const { groupId, name } = restoreRequest.openedSubgroup;
++    const snapshot = activeLocateSnapshotRef.current;
++    if (!snapshot || snapshot.key !== routeRevealKey) {
++      setRestoreRequest(null);
++      return;
++    }
++    if (snapshot.openedSubgroup) {
++      const { groupId, name } = snapshot.openedSubgroup;
 +      if (!closedSubgroups.includes(subgroupCollapseKey(groupId, name))) {
 +        toggleSubgroup(groupId, name);
 +        return;
 +      }
 +    }
-+    if (restoreRequest.openedGroup) {
-+      const { section, groupId } = restoreRequest.openedGroup;
-+      const outline = outlines.get(restoreRequest.key);
++    if (snapshot.openedGroup) {
++      const { section, groupId } = snapshot.openedGroup;
++      const outline = outlines.get(snapshot.key);
 +      if (
 +        outline &&
 +        !outline.collapsed &&
@@ -378,8 +393,8 @@ index 61dec20..1b59803 100644
 +        return;
 +      }
 +    }
-+    if (restoreRequest.openedFolder) {
-+      const folderGroup = restoreRequest.openedFolder;
++    if (snapshot.openedFolder) {
++      const folderGroup = snapshot.openedFolder;
 +      const folder = projectFolders?.find(
 +        (candidate) => candidate.group.projectKey === folderGroup.projectKey,
 +      );
@@ -388,37 +403,37 @@ index 61dec20..1b59803 100644
 +        return;
 +      }
 +    }
-+    if (restoreRequest.changedEnvironmentFilter) {
++    if (snapshot.changedEnvironmentFilter) {
 +      const sameEnvs =
-+        excludedEnvironmentIds.size === restoreRequest.excludedEnvironmentIds.size &&
-+        [...restoreRequest.excludedEnvironmentIds].every((id) => excludedEnvironmentIds.has(id));
++        excludedEnvironmentIds.size === snapshot.excludedEnvironmentIds.size &&
++        [...snapshot.excludedEnvironmentIds].every((id) => excludedEnvironmentIds.has(id));
 +      if (!sameEnvs) {
-+        changeEnvironmentFilter(restoreRequest.excludedEnvironmentIds);
++        changeEnvironmentFilter(snapshot.excludedEnvironmentIds);
 +        return;
 +      }
 +    }
-+    if (restoreRequest.changedProjectScope) {
++    if (snapshot.changedProjectScope) {
 +      const sameScope =
-+        projectScopeKeys.length === restoreRequest.projectScopeKeys.length &&
-+        restoreRequest.projectScopeKeys.every((key, index) => projectScopeKeys[index] === key);
++        projectScopeKeys.length === snapshot.projectScopeKeys.length &&
++        snapshot.projectScopeKeys.every((key, index) => projectScopeKeys[index] === key);
 +      if (!sameScope) {
-+        setPersistedProjectScopeKeys([...restoreRequest.projectScopeKeys]);
++        setPersistedProjectScopeKeys([...snapshot.projectScopeKeys]);
 +        return;
 +      }
 +    }
-+    if (restoreRequest.changedTab && tab !== restoreRequest.tab) {
-+      setTab(restoreRequest.tab);
++    if (snapshot.changedTab && tab !== snapshot.tab) {
++      setTab(snapshot.tab);
 +      return;
 +    }
-+    if (restoreRequest.changedSearch) {
++    if (snapshot.changedSearch) {
 +      if (
-+        threadSearchQuery !== restoreRequest.searchQuery ||
-+        searchFocused !== restoreRequest.searchFocused ||
-+        searchRevealed !== restoreRequest.searchRevealed
++        threadSearchQuery !== snapshot.searchQuery ||
++        searchFocused !== snapshot.searchFocused ||
++        searchRevealed !== snapshot.searchRevealed
 +      ) {
-+        changeThreadSearch(restoreRequest.searchQuery);
-+        setSearchFocused(restoreRequest.searchFocused);
-+        setSearchRevealed(restoreRequest.searchRevealed);
++        changeThreadSearch(snapshot.searchQuery);
++        setSearchFocused(snapshot.searchFocused);
++        setSearchRevealed(snapshot.searchRevealed);
 +        return;
 +      }
 +    }
@@ -426,33 +441,35 @@ index 61dec20..1b59803 100644
 +      const viewport = sidebarContentRef.current?.closest<HTMLElement>(
 +        "[data-slot=scroll-area-viewport]",
 +      );
-+      if (viewport) viewport.scrollTop = restoreRequest.scrollTop;
-+      if (!restoreRequest.sidebarWasOpen) {
-+        if (isMobile) setOpenMobile(false);
-+        else setSidebarOpen(false);
++      if (viewport) viewport.scrollTop = snapshot.scrollTop;
++      if (!snapshot.sidebarWasOpen) {
++        window.dispatchEvent(new Event(RESTORE_SIDEBAR_VISIBILITY_EVENT));
        }
++      activeLocateSnapshotRef.current = null;
 +      setRestoreRequest((current) => (current === restoreRequest ? null : current));
      });
      return () => cancelAnimationFrame(frame);
    });
-@@ -4897,7 +5088,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
-                           wokeAt={threadWokeAt(thread, { now: snoozeNow })}
-                           isActive={routeRowThreadKey === threadKey}
-                           revealRef={
--                            routeRowThreadKey === threadKey && locateRequest?.key !== threadKey
-+                            routeRowThreadKey === threadKey &&
-+                            locateRequest?.key !== threadKey &&
-+                            restoreRequest?.key !== threadKey
-                               ? revealActiveRow
-                               : undefined
-                           }
 diff --git a/apps/web/src/components/sidebar/locateThread.ts b/apps/web/src/components/sidebar/locateThread.ts
-index f77de7e..524dd39 100644
+index f77de7e..01228d8 100644
 --- a/apps/web/src/components/sidebar/locateThread.ts
 +++ b/apps/web/src/components/sidebar/locateThread.ts
-@@ -1,9 +1,19 @@
+@@ -1,9 +1,32 @@
  export const LOCATE_SIDEBAR_THREAD_EVENT = "t3code:locate-sidebar-thread";
- 
++export const RESTORE_SIDEBAR_VISIBILITY_EVENT = "t3code:restore-sidebar-visibility";
++
++let sidebarOpenedByLocate = false;
++
++export function markSidebarOpenedByLocate(opened: boolean): void {
++  sidebarOpenedByLocate = opened;
++}
++
++export function consumeSidebarOpenedByLocate(): boolean {
++  const opened = sidebarOpenedByLocate;
++  sidebarOpenedByLocate = false;
++  return opened;
++}
++
 +export type LocateSidebarThreadResult = "scrolled" | "visible" | false;
 +
 +export function clearSidebarThreadHighlight(content: HTMLElement): void {
@@ -462,7 +479,7 @@ index f77de7e..524dd39 100644
 +    }
 +  }
 +}
-+
+ 
  export function locateSidebarThread(
    content: HTMLElement,
    rowKeys: readonly [string, ...string[]],
@@ -471,7 +488,7 @@ index f77de7e..524dd39 100644
    const findRow = (key: string) =>
      content.querySelector<HTMLElement>(`[data-sidebar-row="${CSS.escape(key)}"]`);
    const row = findRow(rowKeys[0]);
-@@ -48,5 +58,5 @@ export function locateSidebarThread(
+@@ -48,5 +71,5 @@ export function locateSidebarThread(
      );
      animation.id = "sidebar-thread-location";
    }
