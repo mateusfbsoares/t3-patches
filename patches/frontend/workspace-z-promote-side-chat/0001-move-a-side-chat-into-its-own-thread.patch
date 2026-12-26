@@ -1,0 +1,223 @@
+diff --git a/apps/web/src/components/chat/SideThreadPane.tsx b/apps/web/src/components/chat/SideThreadPane.tsx
+index e8f51ddf2d3..d741da2ec69 100644
+--- a/apps/web/src/components/chat/SideThreadPane.tsx
++++ b/apps/web/src/components/chat/SideThreadPane.tsx
+@@ -43,6 +43,7 @@ import {
+   useRightPanelStore,
+ } from "../../rightPanelStore";
+ import { useQuietThreadProjection, useQuietThreadShell } from "../../state/entities";
++import { promoteSideChat } from "../../state/promotedSideChats";
+ import { providersIgnoringCheckedAtAtom } from "../../state/server";
+ import { orchestrationEnvironment } from "../../state/orchestration";
+ import { useEnvironmentScope } from "../../state/session";
+@@ -247,6 +248,14 @@ export default function SideThreadPane(props: {
+       });
+   };
+ 
++  const moveToOwnThread = () => {
++    if (!canAddToChat) return;
++    promoteSideChat(threadRef);
++    // Without a main view to move to, the tab just closes.
++    if (props.onOpenInMainView) props.onOpenInMainView();
++    else useRightPanelStore.getState().closeSurface(parentRef, surface.id);
++  };
++
+   const deleteSideChat = async () => {
+     if (!canOperate || shell === null || deleting) return;
+     if (confirmThreadDelete) {
+@@ -498,6 +507,24 @@ export default function SideThreadPane(props: {
+             }
+             side="bottom"
+           />
++          <SharedTooltipTrigger
++            render={
++              <Button
++                variant="ghost"
++                size="icon-xs"
++                aria-label={gt`Move to its own thread`}
++                aria-disabled={!canAddToChat || undefined}
++                onClick={moveToOwnThread}
++              >
++                <ArrowUpRightIcon />
++              </Button>
++            }
++            label={
++              canAddToChat ? gt`Move to its own thread` : gt`Available after the first message.`
++            }
++            side="bottom"
++            delay={0}
++          />
+           <Button
+             variant="ghost"
+             size="icon-xs"
+diff --git a/apps/web/src/hooks/useThreadActions.ts b/apps/web/src/hooks/useThreadActions.ts
+index cc15a333666..5b7d71dfe48 100644
+--- a/apps/web/src/hooks/useThreadActions.ts
++++ b/apps/web/src/hooks/useThreadActions.ts
+@@ -1,3 +1,4 @@
++import { promotedSideChatTitles } from "../state/promotedSideChats";
+ import {
+   gitCommandErrorDetail,
+   markedTextEnglish,
+@@ -364,6 +365,26 @@ function threadOperationFailure(target: ScopedThreadRef, m: M) {
+       );
+ }
+ 
++/** The server still takes promoted side chats with their parent, so ask before it does. */
++async function confirmPromotedSideChats(target: ScopedThreadRef, action: "delete" | "archive") {
++  const titles = promotedSideChatTitles(target);
++  const api = readLocalApi();
++  if (titles.length === 0) return true;
++  if (!api) return false;
++  const confirmed = await settlePromise(() =>
++    api.dialogs.confirm(
++      [
++        action === "delete"
++          ? "This also permanently deletes threads you moved out of this one:"
++          : "This also archives threads you moved out of this one, unless they are working:",
++        ...titles.map((title) => `- ${title}`),
++      ].join("\n"),
++      { variant: action === "delete" ? "destructive" : "default" },
++    ),
++  );
++  return confirmed._tag === "Success" && confirmed.value;
++}
++
+ export function useThreadActions() {
+   const m = useMessages();
+   const archiveThreadMutation = useOrchestrationCommand(threadEnvironment.archive, {
+@@ -528,6 +549,10 @@ export function useThreadActions() {
+       );
+     }
+ 
++    if (!(await confirmPromotedSideChats(threadRef, "archive"))) {
++      return AsyncResult.failure(Cause.interrupt());
++    }
++
+     const currentRouteThreadRef = getCurrentRouteThreadRef();
+     const shouldNavigateToDraft =
+       currentRouteThreadRef?.threadId === threadRef.threadId &&
+@@ -583,6 +608,10 @@ export function useThreadActions() {
+   ) => {
+     const permissionFailure = threadOperationFailure(target, m);
+     if (permissionFailure) return permissionFailure;
++    // Asked even with delete confirmation off: the promoted threads cannot be brought back.
++    if (!(await confirmPromotedSideChats(target, "delete"))) {
++      return AsyncResult.failure(Cause.interrupt());
++    }
+     const liveResolved = resolveThreadTarget(target);
+     const archivedThread = liveResolved === null ? readArchivedThreadShell(target) : null;
+     const resolved =
+diff --git a/apps/web/src/state/promotedSideChats.ts b/apps/web/src/state/promotedSideChats.ts
+new file mode 100644
+index 00000000000..2f6e40fedaf
+--- /dev/null
++++ b/apps/web/src/state/promotedSideChats.ts
+@@ -0,0 +1,22 @@
++import { scopeThreadRef } from "@t3tools/client-runtime/environment";
++import { promotedSideChatsAtom } from "@t3tools/client-runtime/state/threads";
++import type { ScopedThreadRef } from "@t3tools/contracts/environment";
++
++import { appAtomRegistry } from "../rpc/atomRegistry";
++import { readEnvironmentThreadRefs, readThreadShell } from "./entities";
++
++export function promoteSideChat(ref: ScopedThreadRef) {
++  const promoted = appAtomRegistry.get(promotedSideChatsAtom);
++  appAtomRegistry.set(promotedSideChatsAtom, new Set([...promoted, ref.threadId]));
++}
++
++/** Titles of the promoted threads the server still deletes or archives along with `parent`. */
++export function promotedSideChatTitles(parent: ScopedThreadRef): ReadonlyArray<string> {
++  const promoted = appAtomRegistry.get(promotedSideChatsAtom);
++  if (promoted.size === 0) return [];
++  return readEnvironmentThreadRefs(parent.environmentId).flatMap((ref) => {
++    if (!promoted.has(ref.threadId)) return [];
++    const shell = readThreadShell(scopeThreadRef(parent.environmentId, ref.threadId));
++    return shell !== null && shell.lineage.parentThreadId === parent.threadId ? [shell.title] : [];
++  });
++}
+diff --git a/packages/client-runtime/src/state/threadShell.ts b/packages/client-runtime/src/state/threadShell.ts
+index 846001c6bcb..5081585e32c 100644
+--- a/packages/client-runtime/src/state/threadShell.ts
++++ b/packages/client-runtime/src/state/threadShell.ts
+@@ -69,6 +69,50 @@ const isChildRunLive = (thread: Pick<OrchestrationV2ThreadShell, "activityRunSta
+       thread.status === "running" ||
+       thread.status === "waiting";
+ 
++const PROMOTED_SIDE_CHATS_KEY = "t3code:promoted-side-chats:v1";
++
++const readPromotedSideChats = (): ReadonlySet<string> => {
++  try {
++    const stored: unknown = JSON.parse(
++      globalThis.localStorage?.getItem(PROMOTED_SIDE_CHATS_KEY) ?? "[]",
++    );
++    return new Set(Array.isArray(stored) ? (stored as Array<string>) : []);
++  } catch {
++    return new Set();
++  }
++};
++
++/**
++ * Side chats moved into their own thread on this device. The server still has each one as a side
++ * chat, so only the lists built here treat it as a thread of its own.
++ */
++export const promotedSideChatsAtom = Atom.writable(
++  (get) => {
++    const target = globalThis as {
++      addEventListener?: (type: string, listener: (event: { key: string | null }) => void) => void;
++      removeEventListener?: (
++        type: string,
++        listener: (event: { key: string | null }) => void,
++      ) => void;
++    };
++    // Another window of the app promoted one.
++    const onStorage = (event: { key: string | null }) => {
++      if (event.key === PROMOTED_SIDE_CHATS_KEY) get.setSelf(readPromotedSideChats());
++    };
++    target.addEventListener?.("storage", onStorage);
++    get.addFinalizer(() => target.removeEventListener?.("storage", onStorage));
++    return readPromotedSideChats();
++  },
++  (context, ids: ReadonlySet<string>) => {
++    try {
++      globalThis.localStorage?.setItem(PROMOTED_SIDE_CHATS_KEY, JSON.stringify([...ids]));
++    } catch {
++      // Kept for this session only.
++    }
++    context.setSelf(ids);
++  },
++).pipe(Atom.keepAlive, Atom.withLabel("promoted-side-chats"));
++
+ /**
+  * Whether a thread shows under its parent rather than in thread lists: a
+  * subagent, a side chat, or a task a linked environment delegated here whose parent the
+@@ -571,11 +615,29 @@ export function createEnvironmentThreadShellAtoms(input: {
+     return phased;
+   };
+ 
++  const promotedCopies = new WeakMap<OrchestrationV2ThreadShell, OrchestrationV2ThreadShell>();
++  const asOwnThread = (thread: OrchestrationV2ThreadShell) => {
++    let copy = promotedCopies.get(thread);
++    if (!copy) {
++      const { sideChat: _sideChat, ...lineage } = thread.lineage;
++      promotedCopies.set(thread, (copy = { ...thread, lineage }));
++    }
++    return copy;
++  };
++
+   // One copy for each thread, so rows keep their identity between snapshots.
+   const ungrouped = new WeakMap<OrchestrationV2ThreadShell, OrchestrationV2ThreadShell>();
+   const environmentThreadsAtom = Atom.family((environmentId: EnvironmentId) =>
+     Atom.make((get): ReadonlyArray<OrchestrationV2ThreadShell> => {
+       let threads = get(input.snapshotAtom(environmentId))?.threads ?? EMPTY_THREADS;
++      const promoted = get(promotedSideChatsAtom);
++      if (promoted.size > 0 && threads.some((thread) => promoted.has(thread.id))) {
++        threads = threads.map((thread) =>
++          thread.lineage.sideChat === true && promoted.has(thread.id)
++            ? asOwnThread(thread)
++            : thread,
++        );
++      }
+       if (
+         !get(input.threadGroupsEnabledAtom(environmentId)) &&
+         threads.some((thread) => thread.group)
