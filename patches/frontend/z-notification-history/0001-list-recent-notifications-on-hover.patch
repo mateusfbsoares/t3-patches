@@ -28,20 +28,22 @@ index d2c29b52d2..ad12cc5895 100644
          to: "/$environmentId/$threadId",
 diff --git a/apps/web/src/components/chat/HeaderNoticeHistory.tsx b/apps/web/src/components/chat/HeaderNoticeHistory.tsx
 new file mode 100644
-index 0000000000..69345f851c
+index 0000000000..d01499df73
 --- /dev/null
 +++ b/apps/web/src/components/chat/HeaderNoticeHistory.tsx
-@@ -0,0 +1,153 @@
+@@ -0,0 +1,148 @@
 +import { useRouter } from "@tanstack/react-router";
 +import { useGT } from "gt-react";
 +import { CircleAlertIcon, CircleCheckIcon, HistoryIcon, InfoIcon } from "lucide-react";
 +import { useState } from "react";
 +
-+import { useThreadLines } from "~/components/sidebar/threadSummaryStore";
++import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
 +import { useHeaderNoticeHistory, type NoticeHistoryEntry } from "~/headerNoticeHistory";
++import type { HeaderThreadNotice } from "~/headerThreadNotices";
 +import { resolveThreadOpenRoute } from "~/lib/sideChatPane";
 +import { cn } from "~/lib/utils";
 +import { useThreadShell } from "~/state/entities";
++import { textDirection } from "~/textDirection";
 +import { revealThreadPopout } from "~/threadPopoutStore";
 +
 +const toneIcon = {
@@ -62,17 +64,21 @@ index 0000000000..69345f851c
 +
 +const rowClass = "flex w-full min-w-0 items-start gap-2 rounded-md px-2 py-1.5 text-left text-xs";
 +
-+function RowContent(props: { entry: NoticeHistoryEntry; description: string }) {
++function RowContent({ entry }: { entry: NoticeHistoryEntry }) {
 +  return (
 +    <>
-+      <span className="mt-px shrink-0">{toneIcon[props.entry.tone]}</span>
-+      <span className="flex min-w-0 flex-1 flex-col">
-+        <span className="truncate font-medium text-foreground">{props.entry.title}</span>
-+        {props.description ? (
-+          <span className="truncate text-muted-foreground">{props.description}</span>
++      <span className="mt-px shrink-0">{toneIcon[entry.tone]}</span>
++      <span className="flex min-w-0 flex-1 flex-col whitespace-normal wrap-anywhere">
++        <span className="font-medium text-foreground">{entry.title}</span>
++        {entry.description ? (
++          <span className="text-muted-foreground" dir={textDirection(entry.description)}>
++            {entry.description}
++          </span>
 +        ) : null}
 +      </span>
-+      <span className="shrink-0 text-muted-foreground/70 tabular-nums">{when(props.entry.at)}</span>
++      {entry.at ? (
++        <span className="shrink-0 text-muted-foreground/70 tabular-nums">{when(entry.at)}</span>
++      ) : null}
 +    </>
 +  );
 +}
@@ -89,25 +95,10 @@ index 0000000000..69345f851c
 +  if (!shell) {
 +    return (
 +      <div className={rowClass}>
-+        <RowContent entry={entry} description={entry.description} />
++        <RowContent entry={entry} />
 +      </div>
 +    );
 +  }
-+  return <OpenableRow {...props} shell={shell} router={router} />;
-+}
-+
-+function OpenableRow(props: {
-+  entry: NoticeHistoryEntry;
-+  threadRef: NonNullable<NoticeHistoryEntry["threadRef"]>;
-+  onOpened: () => void;
-+  shell: NonNullable<ReturnType<typeof useThreadShell>>;
-+  router: ReturnType<typeof useRouter>;
-+}) {
-+  const { entry, threadRef, shell } = props;
-+  const { title } = useThreadLines(shell);
-+  // Notices that name the thread follow its current generated title.
-+  const description =
-+    entry.description === shell.title ? (title ?? shell.title) : entry.description;
 +  return (
 +    <button
 +      type="button"
@@ -115,78 +106,82 @@ index 0000000000..69345f851c
 +      onClick={() => {
 +        props.onOpened();
 +        if (revealThreadPopout(threadRef)) return;
-+        void props.router.navigate({
++        void router.navigate({
 +          to: "/$environmentId/$threadId",
 +          params: resolveThreadOpenRoute(threadRef, shell, false),
 +        });
 +      }}
 +    >
-+      <RowContent entry={entry} description={description} />
++      <RowContent entry={entry} />
 +    </button>
 +  );
 +}
 +
++/** The notice the header is showing leads the list, so its full text is the first thing to read. */
++function withCurrentFirst(
++  entries: ReadonlyArray<NoticeHistoryEntry>,
++  current: HeaderThreadNotice | undefined,
++): ReadonlyArray<NoticeHistoryEntry> {
++  if (!current) return entries;
++  const index = entries.findIndex(
++    (entry) => entry.title === current.title && entry.description === current.description,
++  );
++  // Ten newer notifications can have pushed it out of the history while it is still up.
++  const first = entries[index] ?? {
++    title: current.title,
++    description: current.description,
++    tone: current.tone,
++    at: 0,
++    ...(current.completedThread ? { threadRef: current.completedThread } : {}),
++  };
++  return [first, ...entries.filter((_, other) => other !== index)].slice(0, 10);
++}
++
 +/** A header button that lists the latest notifications on hover, whether or not one is up. */
-+export function HeaderNoticeHistory(props: { className?: string }) {
++export function HeaderNoticeHistory(props: { current?: HeaderThreadNotice | undefined }) {
 +  const gt = useGT();
-+  const entries = useHeaderNoticeHistory();
++  const entries = withCurrentFirst(useHeaderNoticeHistory(), props.current);
 +  const [open, setOpen] = useState(false);
-+  const close = () => setOpen(false);
 +  return (
-+    <div
-+      data-slot="header-notice-history"
-+      className={cn("relative shrink-0 [-webkit-app-region:no-drag]", props.className)}
-+      onPointerEnter={() => setOpen(true)}
-+      onPointerLeave={close}
-+      onBlur={(event) => {
-+        if (!event.currentTarget.contains(event.relatedTarget)) close();
-+      }}
-+      onKeyDown={(event) => {
-+        if (event.key !== "Escape" || !open) return;
-+        event.stopPropagation();
-+        close();
-+      }}
-+    >
-+      <button
-+        type="button"
-+        className="flex size-6 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-foreground/6 hover:text-foreground"
++    <Popover open={open} onOpenChange={setOpen}>
++      <PopoverTrigger
++        openOnHover
++        delay={0}
++        data-slot="header-notice-history"
++        className="flex size-6 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors [-webkit-app-region:no-drag] hover:bg-foreground/6 hover:text-foreground"
 +        aria-label={gt`Notification history`}
-+        aria-expanded={open}
-+        onClick={() => setOpen(true)}
 +      >
 +        <HistoryIcon aria-hidden className="size-3.5" />
-+      </button>
-+      {open ? (
-+        <div className="absolute top-full right-0 z-50 pt-1">
-+          <div className="dropdown-glass flex max-h-[min(32rem,70vh)] w-96 max-w-[80vw] flex-col gap-0.5 overflow-y-auto rounded-lg p-1.5 text-popover-foreground shadow-[0_16px_40px_-18px_rgb(0_0_0/55%)] dark:shadow-[0_18px_44px_-18px_rgb(0_0_0/80%)]">
-+            {entries.length === 0 ? (
-+              <span className="px-2 py-1.5 text-muted-foreground text-xs">
-+                {gt`No notifications yet`}
-+              </span>
-+            ) : (
-+              entries.map((entry) =>
-+                entry.threadRef ? (
-+                  <ThreadRow
-+                    key={`${entry.at}:${entry.threadRef.threadId}`}
-+                    entry={entry}
-+                    threadRef={entry.threadRef}
-+                    onOpened={close}
-+                  />
-+                ) : (
-+                  <div key={`${entry.at}:${entry.title}`} className={rowClass}>
-+                    <RowContent entry={entry} description={entry.description} />
-+                  </div>
-+                ),
-+              )
-+            )}
-+          </div>
++      </PopoverTrigger>
++      <PopoverPopup side="bottom" align="end" padding="none">
++        <div className="flex w-[min(48rem,calc(100vw-4rem))] flex-col gap-0.5 p-1.5">
++          {entries.length === 0 ? (
++            <span className="px-2 py-1.5 text-muted-foreground text-xs">
++              {gt`No notifications yet`}
++            </span>
++          ) : (
++            entries.map((entry) =>
++              entry.threadRef ? (
++                <ThreadRow
++                  key={`${entry.at}:${entry.threadRef.threadId}`}
++                  entry={entry}
++                  threadRef={entry.threadRef}
++                  onOpened={() => setOpen(false)}
++                />
++              ) : (
++                <div key={`${entry.at}:${entry.title}`} className={rowClass}>
++                  <RowContent entry={entry} />
++                </div>
++              ),
++            )
++          )}
 +        </div>
-+      ) : null}
-+    </div>
++      </PopoverPopup>
++    </Popover>
 +  );
 +}
 diff --git a/apps/web/src/components/chat/HeaderThreadNotices.tsx b/apps/web/src/components/chat/HeaderThreadNotices.tsx
-index 4e2bbd1c34..08578e3d32 100644
+index 4e2bbd1c34..098254741d 100644
 --- a/apps/web/src/components/chat/HeaderThreadNotices.tsx
 +++ b/apps/web/src/components/chat/HeaderThreadNotices.tsx
 @@ -2,6 +2,7 @@ import { useGT } from "gt-react";
@@ -220,20 +215,29 @@ index 4e2bbd1c34..08578e3d32 100644
        {older.length > 0 ? (
          <div
            className="relative shrink-0"
+@@ -170,7 +172,7 @@ export function HeaderThreadNotices(props: { className?: string }) {
+             />
+           </button>
+           {expanded ? (
+-            <div className="absolute top-full right-0 z-50 pt-1">
++            <div className="absolute top-full right-0 z-50 pt-1 [-webkit-app-region:no-drag]">
+               <div className="dropdown-glass flex w-max max-w-[28rem] flex-col gap-1 rounded-lg p-1.5 text-popover-foreground shadow-[0_16px_40px_-18px_rgb(0_0_0/55%)] dark:shadow-[0_18px_44px_-18px_rgb(0_0_0/80%)]">
+                 {older.map((notice) => (
+                   <NoticeRow key={notice.id} notice={notice} onOpened={() => setExpanded(false)} />
 @@ -191,6 +193,7 @@ export function HeaderThreadNotices(props: { className?: string }) {
            ) : null}
          </div>
        ) : null}
-+      <HeaderNoticeHistory />
++      <HeaderNoticeHistory current={newest} />
      </div>
    );
  }
 diff --git a/apps/web/src/components/chat/headerNoticeHistory.browser.test.tsx b/apps/web/src/components/chat/headerNoticeHistory.browser.test.tsx
 new file mode 100644
-index 0000000000..8d4acfc5b4
+index 0000000000..6c272f1841
 --- /dev/null
 +++ b/apps/web/src/components/chat/headerNoticeHistory.browser.test.tsx
-@@ -0,0 +1,108 @@
+@@ -0,0 +1,129 @@
 +import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 +import { page } from "vite-plus/test/browser";
 +import { expect, it, vi } from "vite-plus/test";
@@ -341,6 +345,27 @@ index 0000000000..8d4acfc5b4
 +  await expect.poll(() => page.getByText("Default model set").elements().length).toBe(2);
 +  toastManager.close(toastId);
 +  await expect.poll(() => page.getByText("Default model set").elements().length).toBe(1);
++});
++
++it("lists the notice being shown first, whole, and stays open under the mouse", async () => {
++  await page.viewport(1000, 700);
++  headerNoticeHistory.clear();
++  using _reset = reset;
++  await using _screen = await render(header());
++  const description = `A title ${"much longer than the header can show ".repeat(4)}to its end`;
++  headerThreadNotices.add({ tone: "success", title: "Thread completed", description, icon: null });
++  headerNoticeHistory.record({ tone: "success", title: "Thread completed", description });
++  headerNoticeHistory.record({ tone: "warning", title: "Input needed", description: "Newer" });
++  await history().hover();
++  const newer = page.getByText("Newer", { exact: true });
++  await expect.element(newer).toBeVisible();
++  await newer.hover();
++  await expect.element(newer).toBeVisible();
++  const full = page.getByText(description, { exact: true }).last().element();
++  expect(full.scrollWidth).toBeLessThanOrEqual(full.clientWidth);
++  expect(full.getBoundingClientRect().bottom).toBeLessThan(
++    newer.element().getBoundingClientRect().top,
++  );
 +});
 diff --git a/apps/web/src/components/chat/headerThreadNotices.browser.test.tsx b/apps/web/src/components/chat/headerThreadNotices.browser.test.tsx
 index de7854e912..a7f09fbb77 100644
