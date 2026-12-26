@@ -1,0 +1,381 @@
+diff --git a/apps/web/src/components/CommandPaletteThreadItems.tsx b/apps/web/src/components/CommandPaletteThreadItems.tsx
+index a3e2e34b931..cef3e883480 100644
+--- a/apps/web/src/components/CommandPaletteThreadItems.tsx
++++ b/apps/web/src/components/CommandPaletteThreadItems.tsx
+@@ -38,11 +38,16 @@ import { useStableCallback } from "../hooks/useStableCallback";
+ import { useAtomCommand } from "../state/use-atom-command";
+ import { buildThreadRouteParams } from "../threadRoutes";
+ import { resolveThreadOpenRoute } from "../lib/sideChatPane";
++import { isThreadPoppedOut } from "../threadPopoutStore";
+ import { formatRelativeTimeLabel } from "@t3tools/client-runtime/relative-time";
+ import type { SidebarThreadSummary } from "../types";
+ import { buildThreadActionItems, ITEM_ICON_CLASS } from "./CommandPalette.logic";
+ import { useEnvironmentLookups, useProjectLookups } from "./CommandPaletteLookups";
+-import { hasManualThreadTitle, useThreadSummaryShells } from "./sidebar/threadSummaryStore";
++import {
++  hasManualThreadTitle,
++  readThreadSummaryTitle,
++  useThreadSummaryShells,
++} from "./sidebar/threadSummaryStore";
+ import { ThreadCommandSubtitle } from "./ThreadCommandSubtitle";
+ import {
+   ThreadRowLeadingStatus,
+@@ -217,27 +222,49 @@ function useThreadActionItems(input: {
+           providerEntryByEnvironmentAndInstanceId.get(
+             `${thread.environmentId}:${modelInstanceId}`,
+           ) ?? null;
++        const parentTitle =
++          thread.lineage.sideChat === true &&
++          thread.lineage.parentThreadId !== null &&
++          !isThreadPoppedOut(scopeThreadRef(thread.environmentId, thread.id))
++            ? (readThreadSummaryTitle(thread.environmentId, thread.lineage.parentThreadId) ??
++              readThreadShell(scopeThreadRef(thread.environmentId, thread.lineage.parentThreadId))
++                ?.title ??
++              null)
++            : null;
+         return (
+-          <ThreadCommandSubtitle
+-            project={projectByKey.get(projectKey) ?? null}
+-            projectIconFallbacks={projectIconFallbacksByKey.get(projectKey) ?? []}
+-            projectTitle={projectTitle ?? null}
+-            environmentLabel={
+-              projectEnvironmentLocationById.get(thread.environmentId)?.label ??
+-              gt({ context: "machine location" })`Remote`
+-            }
+-            branch={thread.branch}
+-            worktreePath={thread.worktreePath}
+-            isCurrent={
+-              thread.id === activeThread?.id && thread.environmentId === activeThread.environmentId
+-            }
+-            driverKind={providerEntry?.driverKind ?? null}
+-            providerDisplayName={
+-              thread.runtime?.providerName ?? providerEntry?.displayName ?? modelInstanceId
+-            }
+-            acpRegistryAgentId={providerEntry?.acpRegistryAgentId}
+-            acpRegistryIconUrl={providerEntry?.acpRegistryIconUrl}
+-          />
++          <span className="inline-flex min-w-0 max-w-full items-center gap-1">
++            {parentTitle ? (
++              <>
++                <span className="max-w-[45%] shrink-0 truncate text-xs text-muted-foreground">
++                  {parentTitle}
++                </span>
++                <span aria-hidden className="shrink-0 text-xs text-muted-foreground/50">
++                  ·
++                </span>
++              </>
++            ) : null}
++            <ThreadCommandSubtitle
++              project={projectByKey.get(projectKey) ?? null}
++              projectIconFallbacks={projectIconFallbacksByKey.get(projectKey) ?? []}
++              projectTitle={projectTitle ?? null}
++              environmentLabel={
++                projectEnvironmentLocationById.get(thread.environmentId)?.label ??
++                gt({ context: "machine location" })`Remote`
++              }
++              branch={thread.branch}
++              worktreePath={thread.worktreePath}
++              isCurrent={
++                thread.id === activeThread?.id &&
++                thread.environmentId === activeThread.environmentId
++              }
++              driverKind={providerEntry?.driverKind ?? null}
++              providerDisplayName={
++                thread.runtime?.providerName ?? providerEntry?.displayName ?? modelInstanceId
++              }
++              acpRegistryAgentId={providerEntry?.acpRegistryAgentId}
++              acpRegistryIconUrl={providerEntry?.acpRegistryIconUrl}
++            />
++          </span>
+         );
+       },
+       runThread,
+diff --git a/apps/web/src/components/CommandPaletteThreadPreview.tsx b/apps/web/src/components/CommandPaletteThreadPreview.tsx
+index 7be936bdd98..a2468e88845 100644
+--- a/apps/web/src/components/CommandPaletteThreadPreview.tsx
++++ b/apps/web/src/components/CommandPaletteThreadPreview.tsx
+@@ -9,6 +9,9 @@ import { useEffect, useRef } from "react";
+ import { useStore } from "zustand";
+ import { cn } from "~/lib/utils";
+ import { useEnvironmentThread } from "~/state/threads";
++import { readThreadShell, useQuietThreadShell } from "~/state/entities";
++import { isThreadPoppedOut } from "~/threadPopoutStore";
++import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+ import { markdownProseDirection, textDirection } from "~/textDirection";
+ import {
+   findHighlightedCommandPaletteItem,
+@@ -16,7 +19,7 @@ import {
+   type CommandPaletteGroup,
+ } from "./CommandPalette.logic";
+ import type { createPaletteHighlight } from "./CommandPaletteResults";
+-import { useThreadSummaryTitle } from "./sidebar/threadSummaryStore";
++import { readThreadSummaryTitle, useThreadSummaryTitle } from "./sidebar/threadSummaryStore";
+ 
+ type PaletteHighlight = ReturnType<typeof createPaletteHighlight>;
+ 
+@@ -49,10 +52,21 @@ function HighlightedPreviewText({
+ function ThreadPreviewBody({ item, query }: { item: CommandPaletteActionItem; query: string }) {
+   const threadRef = item.threadRef!;
+   const threadState = useEnvironmentThread(threadRef.environmentId, threadRef.threadId);
++  const shell = useQuietThreadShell(threadRef);
+   const summaryTitle = useThreadSummaryTitle(threadRef.environmentId, threadRef.threadId);
+   const projection = Option.getOrUndefined(threadState.data);
+   const title =
+     summaryTitle ?? (typeof item.title === "string" ? item.title : (item.searchTitle ?? "Thread"));
++  const parentThreadId =
++    shell?.lineage.sideChat === true && !isThreadPoppedOut(threadRef)
++      ? shell.lineage.parentThreadId
++      : null;
++  const parentTitle =
++    parentThreadId !== null
++      ? (readThreadSummaryTitle(threadRef.environmentId, parentThreadId) ??
++        readThreadShell(scopeThreadRef(threadRef.environmentId, parentThreadId))?.title ??
++        null)
++      : null;
+ 
+   const messages = (projection?.messages ?? []).filter(
+     (message) =>
+@@ -101,11 +115,27 @@ function ThreadPreviewBody({ item, query }: { item: CommandPaletteActionItem; qu
+   return (
+     <div className="flex min-h-0 flex-1 flex-col">
+       <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/70 px-3.5 py-2.5">
+-        <span
+-          className="min-w-0 truncate text-xs font-medium text-foreground"
+-          dir={textDirection(title)}
+-        >
+-          {title}
++        <span className="flex min-w-0 items-center gap-1.5">
++          {parentTitle ? (
++            <>
++              <span
++                className="max-w-[40%] shrink-0 truncate text-3xs text-muted-foreground"
++                title={parentTitle}
++                dir={textDirection(parentTitle)}
++              >
++                {parentTitle}
++              </span>
++              <span aria-hidden className="shrink-0 text-3xs text-muted-foreground/50">
++                /
++              </span>
++            </>
++          ) : null}
++          <span
++            className="min-w-0 truncate text-xs font-medium text-foreground"
++            dir={textDirection(title)}
++          >
++            {title}
++          </span>
+         </span>
+         <span className="shrink-0 text-3xs text-muted-foreground">
+           <T>Enter to open</T>
+diff --git a/apps/web/src/components/RightPanelTabs.tsx b/apps/web/src/components/RightPanelTabs.tsx
+index 0933370c417..64cc416d307 100644
+--- a/apps/web/src/components/RightPanelTabs.tsx
++++ b/apps/web/src/components/RightPanelTabs.tsx
+@@ -76,6 +76,7 @@ import type { DesktopPreviewOverlay } from "~/previewStateStore";
+ import { linkedThreadTitle } from "~/linkedThreadSurface";
+ import { isPreviewFileSurface, type RightPanelSurface } from "~/rightPanelStore";
+ import { cn } from "~/lib/utils";
++import { useThreadSummaryTitle } from "./sidebar/threadSummaryStore";
+ import { issueStatePresentation } from "~/components/issue/issuePresentation";
+ import { issueEnvironment } from "~/state/issues";
+ import {
+@@ -1119,7 +1120,14 @@ function RightPanelTab(
+         )
+       : NO_THREAD_SHELL;
+   const sideChatTitle = useAtomValue(sideChatShellAtom, selectSideChatTabTitle);
+-  const title = sideChatTitle ?? props.title;
++  const isSubagentTab = useAtomValue(sideChatShellAtom, selectIsSubagentTab);
++  const summarySideChatTitle = useThreadSummaryTitle(
++    props.environmentId ?? ("" as EnvironmentId),
++    surface.kind === "thread" && !isSubagentTab && props.environmentId !== null
++      ? surface.threadId
++      : null,
++  );
++  const title = summarySideChatTitle ?? sideChatTitle ?? props.title;
+   const sideChatState = useAtomValue(sideChatShellAtom, sideChatTabState);
+   const subagentsTabState =
+     surface.kind !== "subagents" ||
+diff --git a/apps/web/src/components/chat/SideThreadPane.tsx b/apps/web/src/components/chat/SideThreadPane.tsx
+index e817e2f0335..5f8d43d47bc 100644
+--- a/apps/web/src/components/chat/SideThreadPane.tsx
++++ b/apps/web/src/components/chat/SideThreadPane.tsx
+@@ -19,7 +19,14 @@ import { isOrchestrationV2WorkActive } from "@t3tools/contracts/orchestrationV2"
+ import { threadContextRecord } from "@t3tools/shared/composerContextReferences";
+ import { deriveSubagentElapsedMs } from "@t3tools/shared/orchestrationTiming";
+ import { T, useGT, useMessages } from "gt-react";
+-import { ArrowLeftIcon, ArrowUpRightIcon, SquareIcon, Trash2Icon, XIcon } from "lucide-react";
++import {
++  ArrowLeftIcon,
++  ArrowUpRightIcon,
++  PencilIcon,
++  SquareIcon,
++  Trash2Icon,
++  XIcon,
++} from "lucide-react";
+ import { useEffect, useState, type ReactNode } from "react";
+ 
+ import { useClosedViewStore } from "../../closedViewStore";
+@@ -64,6 +71,8 @@ import {
+   toSubagentElapsedInput,
+ } from "./threadSubagentsPanel.logic";
+ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
++import { SidebarThreadTitleLockButton } from "../sidebar/SidebarThreadTitleLockButton";
++import { lockManualThreadTitle, useThreadSummaryTitle } from "../sidebar/threadSummaryStore";
+ 
+ export function SubagentPaneHeader(props: {
+   readonly title: string;
+@@ -217,6 +226,9 @@ export default function SideThreadPane(props: {
+     orchestrationEnvironment.stopWorkflow.permissionAtom(parentRef.environmentId),
+   );
+   const deleteThread = useAtomCommand(threadEnvironment.delete, { reportFailure: false });
++  const updateThreadMetadata = useAtomCommand(threadEnvironment.updateMetadata, {
++    reportFailure: false,
++  });
+   const interruptTurn = useAtomCommand(threadEnvironment.interruptTurn, { reportFailure: false });
+   const stopWorkflowCommand = useAtomCommand(orchestrationEnvironment.stopWorkflow, {
+     reportFailure: false,
+@@ -348,7 +360,7 @@ export default function SideThreadPane(props: {
+   const showSubagentElapsed =
+     subagentTiming !== null && deriveSubagentElapsedMs(subagentTiming, 0) !== null;
+ 
+-  const title =
++  const rawTitle =
+     thread === null
+       ? isSideChat
+         ? gt`Side chat`
+@@ -356,6 +368,44 @@ export default function SideThreadPane(props: {
+       : isSideChat
+         ? thread.title
+         : formatSubagentDisplayTitle(thread.title);
++  const summaryTitle = useThreadSummaryTitle(parentRef.environmentId, isSideChat ? threadId : null);
++  const title = isSideChat ? (summaryTitle ?? rawTitle) : rawTitle;
++  const parentShell = useQuietThreadShell(ownerParentRef);
++  const parentSummaryTitle = useThreadSummaryTitle(
++    ownerParentRef.environmentId,
++    ownerParentRef.threadId,
++  );
++  const parentTitle =
++    ownerParentRef.threadId !== threadId
++      ? (parentSummaryTitle ?? parentShell?.title ?? null)
++      : null;
++  const [renaming, setRenaming] = useState(false);
++  const [renameDraft, setRenameDraft] = useState("");
++  const startRename = () => {
++    if (!canOperate || shell === null) return;
++    setRenameDraft(title);
++    setRenaming(true);
++  };
++  const commitRename = () => {
++    setRenaming(false);
++    const trimmed = renameDraft.trim();
++    if (!canOperate || trimmed.length === 0 || trimmed === title.trim()) return;
++    void updateThreadMetadata({
++      environmentId: parentRef.environmentId,
++      input: { threadId, title: trimmed },
++    }).then((result) => {
++      if (result._tag === "Success") {
++        lockManualThreadTitle(parentRef.environmentId, threadId);
++      } else if (!isAtomCommandInterrupted(result)) {
++        const error = squashAtomCommandFailure(result);
++        toastManager.add({
++          type: "error",
++          title: gt`Failed to rename side chat`,
++          description: thrownErrorMessage(error, m) ?? gt`An error occurred.`,
++        });
++      }
++    });
++  };
+ 
+   return (
+     <div
+@@ -367,9 +417,60 @@ export default function SideThreadPane(props: {
+     >
+       {isSideChat ? (
+         <div className="flex h-9 shrink-0 items-center gap-1 border-b border-border pr-1 pl-3">
+-          <h2 className="min-w-0 flex-1 truncate text-xs font-medium" dir={textDirection(title)}>
+-            {title}
+-          </h2>
++          {!poppedOut && parentTitle ? (
++            <>
++              <span
++                className="max-w-[34%] shrink-0 truncate text-3xs text-muted-foreground"
++                title={parentTitle}
++                dir={textDirection(parentTitle)}
++              >
++                {parentTitle}
++              </span>
++              <span aria-hidden className="shrink-0 text-3xs text-muted-foreground/50">
++                /
++              </span>
++            </>
++          ) : null}
++          {renaming ? (
++            <input
++              type="text"
++              autoFocus
++              aria-label={gt`Side chat title`}
++              value={renameDraft}
++              onChange={(event) => setRenameDraft(event.target.value)}
++              onBlur={commitRename}
++              onKeyDown={(event) => {
++                if (event.key === "Enter") {
++                  event.preventDefault();
++                  commitRename();
++                } else if (event.key === "Escape") {
++                  event.preventDefault();
++                  setRenaming(false);
++                }
++              }}
++              className="min-w-0 flex-1 rounded-sm border border-ring bg-background px-1.5 py-0.5 text-xs font-medium text-foreground outline-none"
++            />
++          ) : (
++            <button
++              type="button"
++              onClick={startRename}
++              title={canOperate ? gt`Click to rename side chat` : title}
++              className="group/title flex min-w-0 flex-1 cursor-pointer items-center gap-1 truncate text-left text-xs font-medium text-foreground hover:text-foreground/85"
++              dir={textDirection(title)}
++            >
++              <span className="min-w-0 truncate">{title}</span>
++              {canOperate && shell !== null ? (
++                <PencilIcon className="size-2.5 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover/title:opacity-100" />
++              ) : null}
++            </button>
++          )}
++          <SidebarThreadTitleLockButton
++            environmentId={parentRef.environmentId}
++            threadId={threadId}
++            threadTitle={rawTitle}
++            displayTitle={title}
++            disabled={!canOperate || shell === null}
++          />
+           <div data-selection-actions-slot="icons" className="shrink-0 empty:hidden" />
+           <SharedTooltipTrigger
+             render={
+diff --git a/apps/web/src/components/chat/ThreadRelationshipsControl.tsx b/apps/web/src/components/chat/ThreadRelationshipsControl.tsx
+index 8f8e84e0400..9b24067bce2 100644
+--- a/apps/web/src/components/chat/ThreadRelationshipsControl.tsx
++++ b/apps/web/src/components/chat/ThreadRelationshipsControl.tsx
+@@ -101,6 +101,7 @@ import { useStableCallback } from "../../hooks/useStableCallback";
+ import { useOwnerWindow } from "../../lib/ownerWindow";
+ import { requestWorkspaceFocus } from "../../lib/workspaceFocus";
+ import { openSideThread, resolveThreadOpenRoute } from "../../lib/sideChatPane";
++import { readThreadSummaryTitle } from "../sidebar/threadSummaryStore";
+ import {
+   rightPanelHostRef,
+   selectThreadRightPanelState,
+@@ -1000,8 +1001,13 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
+           ["pending", "running", "waiting"].includes(agent.nativeStatus))) &&
+       agent.startedAt &&
+       ["pending", "running", "waiting"].includes(agent.status);
++    const summarySideChatTitle =
++      node?.thread?.lineage.sideChat === true
++        ? readThreadSummaryTitle(props.environmentId, threadId)
++        : null;
+     const threadTitle = relationshipThreadTitle({
+       title:
++        summarySideChatTitle ??
+         workflowGroup?.workflow.workflowName ??
+         // Fresher than an archived snapshot's copy.
+         (Object.hasOwn(resolvedThreadTitles, threadId)

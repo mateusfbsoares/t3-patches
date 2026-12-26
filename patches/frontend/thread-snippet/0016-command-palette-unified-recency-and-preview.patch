@@ -1,0 +1,696 @@
+diff --git a/apps/web/src/components/CommandPalette.browser.test.tsx b/apps/web/src/components/CommandPalette.browser.test.tsx
+index 597543af7e1..791d884741c 100644
+--- a/apps/web/src/components/CommandPalette.browser.test.tsx
++++ b/apps/web/src/components/CommandPalette.browser.test.tsx
+@@ -260,7 +260,14 @@ describe("CommandPalette open intents", () => {
+         "alpha-1": {
+           ...row,
+           activity: "2026-03-03T00:00:00.000Z",
+-          messages: [{ id: "reply", source: "assistant", text: "The café is open" }],
++          messages: [
++            {
++              id: "reply",
++              source: "assistant",
++              text: "The café is open",
++              prompt: "Is the coffee shop open?",
++            },
++          ],
+         },
+       },
+     };
+@@ -273,6 +280,7 @@ describe("CommandPalette open intents", () => {
+     await using screen = await render(<CommandPalette>{null}</CommandPalette>);
+     openCommandPalette({ query: "cafe" });
+     const options = page.getByRole("option");
++    await expect.element(options.nth(0)).toMatchTextContent("Is the coffee shop open?");
+     await expect.element(options.nth(0)).toMatchTextContent("The café is open");
+     await expect.element(options.nth(1)).toMatchTextContent("The café menu");
+     await expect.element(options.nth(2)).toMatchTextContent("Café renovation");
+@@ -280,6 +288,11 @@ describe("CommandPalette open intents", () => {
+     await expect.element(options.nth(0)).toMatchTextContent(/The café is open.*Settled/);
+     await expect.element(options.nth(1)).not.toMatchTextContent("Settled");
+     await expect.element(options.nth(2)).toMatchTextContent(/Café renovation.*Settled/);
++    // Ctrl+Shift+J moves down and Ctrl+Shift+K moves back up.
++    await userEvent.keyboard("{Control>}{Shift>}j{/Shift}{/Control}");
++    await expect.element(options.nth(1)).toHaveAttribute("data-active", "true");
++    await userEvent.keyboard("{Control>}{Shift>}k{/Shift}{/Control}");
++    await expect.element(options.nth(0)).toHaveAttribute("data-active", "true");
+     await userEvent.keyboard("{Enter}");
+     await vi.waitFor(() => expect(screen.router?.state.location.pathname).toBe("/local/alpha-1"));
+   });
+diff --git a/apps/web/src/components/CommandPalette.logic.ts b/apps/web/src/components/CommandPalette.logic.ts
+index bd782a7fd24..930bea60d89 100644
+--- a/apps/web/src/components/CommandPalette.logic.ts
++++ b/apps/web/src/components/CommandPalette.logic.ts
+@@ -217,6 +217,8 @@ export interface CommandPaletteThreadContentMatch {
+   readonly snippet: string;
+   readonly query: string;
+   readonly quality?: number | undefined;
++  readonly id?: string | undefined;
++  readonly prompt?: string | undefined;
+ }
+ 
+ export interface CommandPaletteItem {
+@@ -233,6 +235,7 @@ export interface CommandPaletteItem {
+   readonly descriptionBelow?: boolean;
+   readonly threadContentMatch?: CommandPaletteThreadContentMatch;
+   readonly timestamp?: string;
++  readonly activityAt?: string;
+   /** Thread rows rank by this, with use history, instead of by `searchTerms`. */
+   readonly threadSearch?: ThreadSearchSubject;
+   readonly threadRef?: ScopedThreadRef;
+@@ -555,6 +558,7 @@ export function buildThreadActionItems<TThread extends BuildThreadActionItemsThr
+           resolveThreadActivityTimestamp(thread) ?? thread.createdAt,
+           resolve,
+         ),
++        activityAt: resolveThreadActivityTimestamp(thread) ?? thread.createdAt,
+         icon: input.renderIcon ? input.renderIcon(thread) : input.icon,
+       },
+       leadingContent ? { titleLeadingContent: leadingContent } : {},
+@@ -769,23 +773,29 @@ export function filterCommandPaletteGroups(
+   const unlistedMessages = messageItems.filter(
+     (item) => !listed.has(item.value) && !phraseValues.has(item.value),
+   );
+-  const lead =
+-    contextOnly.size === 0
+-      ? undefined
+-      : unlistedMessages.find((item) => item.value === input.leadingMessageValue);
+-  const otherMessages = unlistedMessages.filter((item) => item !== lead);
+-  const label = resolve(msg("In messages"));
++  const mergedThreads = [
++    ...wholeNames.flatMap((group) => (group.value.startsWith("threads-") ? group.items : [])),
++    ...groups.flatMap((group) => (group.value.startsWith("threads-") ? group.items : [])),
++    ...phrases,
++    ...unlistedMessages,
++  ].toSorted((left, right) => {
++    const secondaryDelta = Number(left.secondary ?? false) - Number(right.secondary ?? false);
++    if (secondaryDelta !== 0) return secondaryDelta;
++    return (right.activityAt ?? "").localeCompare(left.activityAt ?? "");
++  });
++  const otherGroups = [
++    ...wholeNames.filter((group) => !group.value.startsWith("threads-")),
++    ...groups.filter((group) => !group.value.startsWith("threads-")),
++  ];
++  const threadsLabel =
++    groups.find((group) => group.value === "threads-search")?.label ??
++    wholeNames.find((group) => group.value === "threads-search-exact")?.label ??
++    resolve(msg("Threads"));
+   return [
+-    ...wholeNames,
+-    ...(phrases.length > 0 ? [{ value: "threads-message-phrases", label, items: phrases }] : []),
+-    ...groups.map((group) =>
+-      lead === undefined || group.value !== "threads-search"
+-        ? group
+-        : { ...group, items: insertLead(group.items, lead, (item) => contextOnly.has(item.value)) },
+-    ),
+-    ...(otherMessages.length > 0
+-      ? [{ value: "threads-messages", label, items: otherMessages }]
++    ...(mergedThreads.length > 0
++      ? [{ value: "threads-search", label: threadsLabel, items: mergedThreads }]
+       : []),
++    ...otherGroups,
+   ];
+ }
+ 
+diff --git a/apps/web/src/components/CommandPalette.tsx b/apps/web/src/components/CommandPalette.tsx
+index a57377e4e92..d886b5af0a4 100644
+--- a/apps/web/src/components/CommandPalette.tsx
++++ b/apps/web/src/components/CommandPalette.tsx
+@@ -308,6 +308,7 @@ import { readIssueListPreferences } from "~/components/issue/issueListPreference
+ import { IssueGlyph } from "~/components/issue/issuePresentation";
+ import { useThreadRouteTarget } from "../hooks/useThreadRouteTarget";
+ import { mergeHistoryResults } from "./paletteHistory";
++import { CommandPaletteThreadPreview } from "./CommandPaletteThreadPreview";
+ import { threadRecentUse } from "@t3tools/shared/paletteSearch";
+ import { SharedTooltipTrigger } from "./ui/shared-tooltip";
+ 
+@@ -380,7 +381,13 @@ export function CommandPaletteDialog(props: {
+             ? gt`Search project contents`
+             : gt`Command palette`
+       }
+-      className={cn("overflow-hidden", props.mode === "content" && "h-105")}
++      className={cn(
++        "overflow-hidden",
++        props.mode === "content" && "h-105",
++        props.mode !== "files" &&
++          props.mode !== "content" &&
++          "h-[min(82vh,46rem)] max-h-[min(82vh,46rem)] max-w-[min(92vw,74rem)]",
++      )}
+       data-command-palette="true"
+       data-palette-mode={props.mode}
+       data-testid="command-palette"
+@@ -3286,6 +3293,40 @@ function OpenCommandPaletteDialog(props: {
+       return;
+     }
+ 
++    if (
++      event.ctrlKey &&
++      event.shiftKey &&
++      !event.altKey &&
++      !event.metaKey &&
++      (event.key === "J" || event.key === "j" || event.key === "K" || event.key === "k")
++    ) {
++      (event as typeof event & { preventBaseUIHandler?: () => void }).preventBaseUIHandler?.();
++      event.preventDefault();
++      event.stopPropagation();
++      const values = resultRows.itemValues;
++      if (values.length === 0) return;
++      const step = event.key === "J" || event.key === "j" ? 1 : -1;
++      const currentValue = highlightedItemValue ?? (autoHighlightsFirstRow ? values[0] : undefined);
++      const currentIndex = currentValue ? values.indexOf(currentValue) : -1;
++      const nextIndex =
++        currentIndex === -1
++          ? step > 0
++            ? 0
++            : values.length - 1
++          : (currentIndex + step + values.length) % values.length;
++      const nextValue = values[nextIndex];
++      if (nextValue !== undefined) {
++        highlightClearedRef.current = false;
++        highlightItem(nextValue);
++        markSearchInteracted();
++        const rowIndex = resultRows.rowIndexByItemIndex[nextIndex];
++        if (rowIndex !== undefined) {
++          scrollCommandPaletteRowIntoView(resultListRef.current, rowIndex, nextIndex === 0);
++        }
++      }
++      return;
++    }
++
+     if (event.ctrlKey || event.shiftKey || event.altKey || event.metaKey) return;
+ 
+     if (
+@@ -3685,6 +3726,7 @@ function OpenCommandPaletteDialog(props: {
+       }}
+       onValueChange={(nextQuery, { event }) => handleQueryChange(nextQuery, event.target)}
+       pendingSelectionRef={remountSelectionRef}
++      panelSize="fill"
+       escapeLabel={isSubmenu ? gt`Back` : undefined}
+       showBackHint={isSubmenu}
+       value={query}
+@@ -3721,42 +3763,56 @@ function OpenCommandPaletteDialog(props: {
+         </div>
+       ) : null}
+       <CommandPaletteThreadQueryContext value={threadSearchQuery}>
+-        <CommandPaletteVirtualizedResults
+-          rows={resultRows.rows}
+-          listRef={resultListRef}
+-          highlight={highlight}
+-          highlightsFirstRow={autoHighlightsFirstRow}
+-          pendingItemValue={pendingBrowseItemValue}
+-          isActionsOnly={isActionsOnly}
+-          keybindings={keybindings}
+-          onExecuteItem={executeItem}
+-          onHoverItem={(value) => {
+-            if (!highlightClearedRef.current) return;
+-            highlightClearedRef.current = false;
+-            highlightItem(value);
+-            markSearchInteracted();
+-          }}
+-          {...(addProjectCloneFlow?.step === "repository"
+-            ? {
+-                emptyStateMessage:
+-                  addProjectCloneFlow.source === "url"
+-                    ? gt`Enter a Git clone URL and press Enter to continue.`
+-                    : gt`Enter a repository path and press Enter to look it up.`,
+-              }
+-            : addProjectCloneFlow?.step === "confirm"
+-              ? { emptyStateMessage: gt`Choose a destination path and press Enter to clone.` }
+-              : relativePathNeedsActiveProject
+-                ? { emptyStateMessage: gt`Relative paths require an active project.` }
+-                : willCreateProjectPath
+-                  ? {
+-                      emptyStateMessage: gt`Press Enter to create this folder and add it as a project.`,
+-                    }
+-                  : isThreadSearchPending
+-                    ? { emptyStateMessage: gt`Searching thread messages…` }
+-                    : isThreadSearchFailed
+-                      ? { emptyStateMessage: gt`Couldn't search thread messages.` }
+-                      : {})}
+-        />
++        <div className="flex min-h-0 flex-1 divide-x divide-border">
++          <div className="flex min-h-0 min-w-0 flex-1 flex-col">
++            <CommandPaletteVirtualizedResults
++              rows={resultRows.rows}
++              listRef={resultListRef}
++              highlight={highlight}
++              highlightsFirstRow={autoHighlightsFirstRow}
++              pendingItemValue={pendingBrowseItemValue}
++              isActionsOnly={isActionsOnly}
++              keybindings={keybindings}
++              onExecuteItem={executeItem}
++              onHoverItem={(value) => {
++                highlightClearedRef.current = false;
++                highlightItem(value);
++                markSearchInteracted();
++              }}
++              {...(addProjectCloneFlow?.step === "repository"
++                ? {
++                    emptyStateMessage:
++                      addProjectCloneFlow.source === "url"
++                        ? gt`Enter a Git clone URL and press Enter to continue.`
++                        : gt`Enter a repository path and press Enter to look it up.`,
++                  }
++                : addProjectCloneFlow?.step === "confirm"
++                  ? { emptyStateMessage: gt`Choose a destination path and press Enter to clone.` }
++                  : relativePathNeedsActiveProject
++                    ? { emptyStateMessage: gt`Relative paths require an active project.` }
++                    : willCreateProjectPath
++                      ? {
++                          emptyStateMessage: gt`Press Enter to create this folder and add it as a project.`,
++                        }
++                      : isThreadSearchPending
++                        ? { emptyStateMessage: gt`Searching thread messages…` }
++                        : isThreadSearchFailed
++                          ? { emptyStateMessage: gt`Couldn't search thread messages.` }
++                          : {})}
++            />
++          </div>
++          {!isActionsOnly && !isSubmenu && !isBrowsing ? (
++            <div className="hidden min-h-0 w-[45%] shrink-0 md:flex md:flex-col">
++              <CommandPaletteThreadPreview
++                groups={displayedGroups}
++                highlight={highlight}
++                highlightsFirstRow={autoHighlightsFirstRow}
++                firstItemValue={resultRows.itemValues[0]}
++                query={threadSearchQuery}
++              />
++            </div>
++          ) : null}
++        </div>
+       </CommandPaletteThreadQueryContext>
+     </CommandPaletteContent>
+   );
+diff --git a/apps/web/src/components/CommandPaletteThreadItems.tsx b/apps/web/src/components/CommandPaletteThreadItems.tsx
+index 8976966f922..a3e2e34b931 100644
+--- a/apps/web/src/components/CommandPaletteThreadItems.tsx
++++ b/apps/web/src/components/CommandPaletteThreadItems.tsx
+@@ -344,6 +344,7 @@ export function useCommandPaletteThreadItems(input: {
+         titleTrailingContent: <PaletteShelfLabel shelf="settled" />,
+         ...item,
+         timestamp: formatRelativeTimeLabel(activity, messages),
++        activityAt: activity,
+         ...(hit.source === "current" ? {} : { threadContentMatch: hit }),
+         run: async () => {
+           if (item) await item.run();
+@@ -394,18 +395,37 @@ export function useCommandPaletteThreadItems(input: {
+     if (!item) return [];
+     // The snippet replaces the project line, so a message row is as tall as a title row.
+     const { description: _description, ...rest } = item;
++    let prompt: string | undefined;
++    if (match.source === "assistant" && history && match.environmentId === history.environmentId) {
++      const rowMessages = history.rows.get(match.threadId)?.messages;
++      if (rowMessages) {
++        const idx = rowMessages.findIndex((m) => m.id === match.messageId);
++        const found = idx >= 0 ? rowMessages[idx] : undefined;
++        prompt =
++          found?.prompt ??
++          (idx >= 0
++            ? rowMessages.slice(idx + 1).find((m) => m.source === "user")?.text
++            : undefined);
++        if (prompt) prompt = prompt.replace(/\s+/g, " ").trim().slice(0, 180);
++      }
++    }
+     return [
+       {
+         ...rest,
+         // When the matching message was written, not when the thread last moved.
+         ...(match.messageCreatedAt
+-          ? { timestamp: formatRelativeTimeLabel(match.messageCreatedAt, messages) }
++          ? {
++              timestamp: formatRelativeTimeLabel(match.messageCreatedAt, messages),
++              activityAt: match.messageCreatedAt,
++            }
+           : {}),
+         threadContentMatch: {
+           source: match.source,
+           snippet: match.snippet,
+           query: messageSearch.query,
+           quality: match.quality,
++          id: match.messageId,
++          ...(prompt ? { prompt } : {}),
+         },
+         // Opens the thread with find on the word at the matched message, so it is in view.
+         run: async () => {
+diff --git a/apps/web/src/components/CommandPaletteThreadPreview.tsx b/apps/web/src/components/CommandPaletteThreadPreview.tsx
+new file mode 100644
+index 00000000000..7be936bdd98
+--- /dev/null
++++ b/apps/web/src/components/CommandPaletteThreadPreview.tsx
+@@ -0,0 +1,188 @@
++import {
++  findSearchTokenRanges,
++  splitSearchText,
++  type SearchRange,
++} from "@t3tools/shared/paletteSearch";
++import * as Option from "effect/Option";
++import { T } from "gt-react";
++import { useEffect, useRef } from "react";
++import { useStore } from "zustand";
++import { cn } from "~/lib/utils";
++import { useEnvironmentThread } from "~/state/threads";
++import { markdownProseDirection, textDirection } from "~/textDirection";
++import {
++  findHighlightedCommandPaletteItem,
++  type CommandPaletteActionItem,
++  type CommandPaletteGroup,
++} from "./CommandPalette.logic";
++import type { createPaletteHighlight } from "./CommandPaletteResults";
++import { useThreadSummaryTitle } from "./sidebar/threadSummaryStore";
++
++type PaletteHighlight = ReturnType<typeof createPaletteHighlight>;
++
++function HighlightedPreviewText({
++  text,
++  ranges,
++}: {
++  text: string;
++  ranges: ReadonlyArray<SearchRange>;
++}) {
++  if (ranges.length === 0) return <>{text}</>;
++  return (
++    <>
++      {splitSearchText(text, ranges).map((part) =>
++        part.highlighted ? (
++          <mark
++            className="rounded-xs bg-warning/25 px-0.5 font-semibold text-foreground"
++            key={part.start}
++          >
++            {part.text}
++          </mark>
++        ) : (
++          part.text
++        ),
++      )}
++    </>
++  );
++}
++
++function ThreadPreviewBody({ item, query }: { item: CommandPaletteActionItem; query: string }) {
++  const threadRef = item.threadRef!;
++  const threadState = useEnvironmentThread(threadRef.environmentId, threadRef.threadId);
++  const summaryTitle = useThreadSummaryTitle(threadRef.environmentId, threadRef.threadId);
++  const projection = Option.getOrUndefined(threadState.data);
++  const title =
++    summaryTitle ?? (typeof item.title === "string" ? item.title : (item.searchTitle ?? "Thread"));
++
++  const messages = (projection?.messages ?? []).filter(
++    (message) =>
++      (message.role === "user" || message.role === "assistant") && message.text.trim().length > 0,
++  );
++
++  const matchId = item.threadContentMatch?.id;
++  const trimmedQuery = query.trim();
++
++  let targetIndex = -1;
++  if (matchId) {
++    targetIndex = messages.findIndex((message) => message.id === matchId);
++  }
++  if (targetIndex === -1 && trimmedQuery.length > 0) {
++    for (let index = messages.length - 1; index >= 0; index -= 1) {
++      if (findSearchTokenRanges(messages[index]!.text, trimmedQuery).length > 0) {
++        targetIndex = index;
++        break;
++      }
++    }
++  }
++  if (targetIndex === -1 && messages.length > 0) {
++    targetIndex = messages.length - 1;
++  }
++
++  // If the matched message is an agent reply, scroll to the preceding user prompt so both stay in view.
++  const scrollIndex =
++    targetIndex > 0 &&
++    messages[targetIndex]?.role === "assistant" &&
++    messages[targetIndex - 1]?.role === "user"
++      ? targetIndex - 1
++      : targetIndex;
++
++  const scrollKey = `${threadRef.environmentId}:${threadRef.threadId}:${scrollIndex}:${messages.length}`;
++  const scrollTargetRef = useRef<HTMLDivElement | null>(null);
++
++  useEffect(() => {
++    scrollTargetRef.current?.scrollIntoView({
++      block: scrollIndex === messages.length - 1 ? "end" : "start",
++      behavior: "instant",
++    });
++  }, [scrollKey, scrollIndex, messages.length]);
++
++  const isLoading = !projection && threadState.status === "empty";
++
++  return (
++    <div className="flex min-h-0 flex-1 flex-col">
++      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/70 px-3.5 py-2.5">
++        <span
++          className="min-w-0 truncate text-xs font-medium text-foreground"
++          dir={textDirection(title)}
++        >
++          {title}
++        </span>
++        <span className="shrink-0 text-3xs text-muted-foreground">
++          <T>Enter to open</T>
++        </span>
++      </div>
++      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain px-3.5 py-3 text-xs leading-relaxed">
++        {isLoading ? (
++          <div className="py-6 text-center text-muted-foreground">
++            <T>Loading thread…</T>
++          </div>
++        ) : messages.length === 0 ? (
++          <div className="py-6 text-center text-muted-foreground">
++            <T>No messages to preview.</T>
++          </div>
++        ) : (
++          messages.map((message, index) => {
++            const isTarget = index === targetIndex;
++            const isPairedPrompt = index === scrollIndex && scrollIndex !== targetIndex;
++            const ranges =
++              trimmedQuery.length > 0 ? findSearchTokenRanges(message.text, trimmedQuery) : [];
++            const isUser = message.role === "user";
++            return (
++              <div
++                key={message.id}
++                ref={index === scrollIndex ? scrollTargetRef : undefined}
++                className={cn(
++                  "flex flex-col gap-1 rounded-md px-2.5 py-2",
++                  isUser ? "bg-muted/45 border border-border/50" : "bg-transparent",
++                  (isTarget || isPairedPrompt) && "ring-1 ring-primary/35 bg-primary/5",
++                )}
++              >
++                <span
++                  className={cn(
++                    "text-3xs font-medium",
++                    isUser ? "text-info-foreground" : "text-muted-foreground/70",
++                  )}
++                >
++                  {isUser ? <T>You</T> : <T>Agent</T>}
++                </span>
++                <div
++                  className="wrap-break-word whitespace-pre-wrap text-foreground/90"
++                  dir={markdownProseDirection(message.text)}
++                >
++                  <HighlightedPreviewText text={message.text} ranges={ranges} />
++                </div>
++              </div>
++            );
++          })
++        )}
++      </div>
++    </div>
++  );
++}
++
++export function CommandPaletteThreadPreview({
++  groups,
++  highlight,
++  highlightsFirstRow,
++  firstItemValue,
++  query,
++}: {
++  groups: ReadonlyArray<CommandPaletteGroup>;
++  highlight: PaletteHighlight;
++  highlightsFirstRow: boolean;
++  firstItemValue: string | undefined;
++  query: string;
++}) {
++  const highlightedValue = useStore(highlight, ({ value }) =>
++    value === null && highlightsFirstRow ? (firstItemValue ?? null) : value,
++  );
++  const item = findHighlightedCommandPaletteItem(groups, highlightedValue);
++  if (!item || item.kind !== "action" || !item.threadRef) {
++    return (
++      <div className="flex min-h-0 flex-1 items-center justify-center p-6 text-center text-xs text-muted-foreground">
++        <T>Highlight a thread to preview it.</T>
++      </div>
++    );
++  }
++  return <ThreadPreviewBody item={item} query={query} />;
++}
+diff --git a/apps/web/src/components/ThreadSearchMatch.tsx b/apps/web/src/components/ThreadSearchMatch.tsx
+index 840dbfaf3f9..80eff63cf35 100644
+--- a/apps/web/src/components/ThreadSearchMatch.tsx
++++ b/apps/web/src/components/ThreadSearchMatch.tsx
+@@ -53,6 +53,7 @@ export function ThreadSearchMatchExcerpt(props: {
+     readonly source: "user" | "assistant" | "title" | "description";
+     readonly snippet: string;
+     readonly query: string;
++    readonly prompt?: string | undefined;
+   };
+ }) {
+   const source = props.match.source;
+@@ -62,13 +63,13 @@ export function ThreadSearchMatchExcerpt(props: {
+     title: <T>Previous title:</T>,
+     description: <T>Description:</T>,
+   };
+-  return (
++  const answerLine = (
+     <span className="flex min-w-0 gap-1 text-xs text-muted-foreground/85">
+       <span
+         className={cn(
+           "shrink-0",
+           source === "user" && "text-info-foreground",
+-          source === "assistant" && "text-success-foreground",
++          source === "assistant" && "text-muted-foreground/70",
+         )}
+       >
+         {label[source]}
+@@ -80,4 +81,22 @@ export function ThreadSearchMatchExcerpt(props: {
+       />
+     </span>
+   );
++  if (source === "assistant" && props.match.prompt) {
++    return (
++      <span className="flex min-w-0 flex-col gap-0.5">
++        <span className="flex min-w-0 gap-1 text-xs text-muted-foreground/85">
++          <span className="shrink-0 text-info-foreground">
++            <T>You:</T>
++          </span>
++          <HighlightedSearchText
++            text={props.match.prompt}
++            ranges={findSearchTokenRanges(props.match.prompt, props.match.query)}
++            direction={markdownProseDirection(props.match.prompt)}
++          />
++        </span>
++        {answerLine}
++      </span>
++    );
++  }
++  return answerLine;
+ }
+diff --git a/apps/web/src/components/paletteHistory.ts b/apps/web/src/components/paletteHistory.ts
+index 7242b0efd89..449ef3c3dc1 100644
+--- a/apps/web/src/components/paletteHistory.ts
++++ b/apps/web/src/components/paletteHistory.ts
+@@ -6,7 +6,7 @@ import {
+ } from "@t3tools/shared/paletteSearch";
+ import type { CommandPaletteActionItem, CommandPaletteGroup } from "./CommandPalette.logic";
+ 
+-type Message = { id: string; source: "user" | "assistant"; text: string };
++type Message = { id: string; source: "user" | "assistant"; text: string; prompt?: string };
+ type HistoryRow = {
+   title: string;
+   generated: string | null;
+@@ -74,7 +74,12 @@ export function usePaletteHistory(paused: boolean) {
+   return history;
+ }
+ 
+-type Field = { source: "title" | "description" | "user" | "assistant"; text: string; id?: string };
++type Field = {
++  source: "title" | "description" | "user" | "assistant";
++  text: string;
++  id?: string;
++  prompt?: string;
++};
+ const prepared = new WeakMap<HistoryRow, { fields: Field[]; folded: string }>();
+ function prepare(row: HistoryRow) {
+   const known = prepared.get(row);
+@@ -83,7 +88,18 @@ function prepare(row: HistoryRow) {
+   const fields: Field[] = [];
+   for (const text of titles) if (text) fields.push({ source: "title", text });
+   for (const text of row.descriptions) if (text) fields.push({ source: "description", text });
+-  fields.push(...row.messages);
++  for (let index = 0; index < row.messages.length; index += 1) {
++    const message = row.messages[index]!;
++    let prompt = message.prompt;
++    if (message.source === "assistant" && !prompt) {
++      // Messages are newest-first, so the first user message after an assistant reply is its prompt.
++      const precedingUser = row.messages.slice(index + 1).find((item) => item.source === "user");
++      if (precedingUser) prompt = precedingUser.text;
++    }
++    fields.push(
++      prompt ? { ...message, prompt: prompt.replace(/\s+/g, " ").trim().slice(0, 180) } : message,
++    );
++  }
+   const folded = fields.map((field) => normalize(field.text)).join("\n");
+   const value = { fields, folded };
+   prepared.set(row, value);
+@@ -136,7 +152,13 @@ function excerpt(field: Field, offset: number, query: string) {
+   let start = Math.max(0, offset - 36);
+   if (start > 0 && /[\uDC00-\uDFFF]/.test(field.text.charAt(start))) start--;
+   const text = field.text.slice(start, offset + 140).replace(/\s+/g, " ");
+-  return { source: field.source, snippet: (start ? "…" : "") + text, query, id: field.id };
++  return {
++    source: field.source,
++    snippet: (start ? "…" : "") + text,
++    query,
++    id: field.id,
++    ...(field.prompt ? { prompt: field.prompt } : {}),
++  };
+ }
+ 
+ export function mergeHistoryResults(
+@@ -145,11 +167,41 @@ export function mergeHistoryResults(
+   label: string,
+   query: string,
+ ) {
+-  if (matches.length === 0) return groups;
+-  const seen = new Set(matches.map((item) => item.value));
+-  const remaining = groups.flatMap((group) => {
+-    const items = group.items.filter((item) => !seen.has(item.value));
+-    return items.length ? [{ ...group, items }] : [];
++  if (!query.trim()) return groups;
++  const threadByValue = new Map<string, CommandPaletteActionItem>();
++  for (const item of matches) {
++    threadByValue.set(item.value, item);
++  }
++  const remaining: CommandPaletteGroup[] = [];
++  for (const group of groups) {
++    if (group.value.startsWith("threads-")) {
++      for (const item of group.items) {
++        if (item.kind !== "action") continue;
++        const existing = threadByValue.get(item.value);
++        if (!existing) {
++          threadByValue.set(item.value, item);
++        } else if (!existing.threadContentMatch && item.threadContentMatch) {
++          const mergedActivityAt =
++            (item.activityAt ?? "") > (existing.activityAt ?? "")
++              ? item.activityAt
++              : existing.activityAt;
++          threadByValue.set(item.value, {
++            ...existing,
++            threadContentMatch: item.threadContentMatch,
++            ...(mergedActivityAt ? { activityAt: mergedActivityAt } : {}),
++          });
++        }
++      }
++      continue;
++    }
++    const items = group.items.filter((item) => !threadByValue.has(item.value));
++    if (items.length) remaining.push({ ...group, items });
++  }
++  if (threadByValue.size === 0) return remaining;
++  const merged = [...threadByValue.values()].toSorted((left, right) => {
++    const secondaryDelta = Number(left.secondary ?? false) - Number(right.secondary ?? false);
++    if (secondaryDelta !== 0) return secondaryDelta;
++    return (right.activityAt ?? "").localeCompare(left.activityAt ?? "");
+   });
+   // Preserve direct command shortcuts such as "new" for "New thread".
+   const first = remaining[0]?.items[0];
+@@ -158,6 +210,6 @@ export function mergeHistoryResults(
+     !first.threadRef &&
+     typeof first.title === "string" &&
+     foldSearchQuery(first.title).startsWith(foldSearchQuery(query));
+-  remaining.splice(commandFirst ? 1 : 0, 0, { value: "threads-history", label, items: matches });
++  remaining.splice(commandFirst ? 1 : 0, 0, { value: "threads-history", label, items: merged });
+   return remaining;
+ }

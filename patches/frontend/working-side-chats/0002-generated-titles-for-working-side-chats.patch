@@ -1,0 +1,120 @@
+diff --git a/apps/web/src/components/sidebar/SidebarThreadRow.tsx b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
+index 4b1ed56980a..05e06dd5542 100644
+--- a/apps/web/src/components/sidebar/SidebarThreadRow.tsx
++++ b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
+@@ -1,3 +1,4 @@
++import { useThreadSummaryTitle } from "./threadSummaryStore";
+ import { formatModelSlugName } from "@t3tools/shared/model";
+ import { useSharedThreadPullRequestBadge } from "~/state/pullRequests";
+ import { useAtomMount, useAtomValue } from "@effect/atom-react";
+@@ -1017,6 +1018,61 @@ export function resolveSideChatsStatusPresentation(gt: ReturnType<typeof useGT>,
+   };
+ }
+ 
++function WorkingSideChatRow({
++  environmentId,
++  sideChat,
++  onOpen,
++}: {
++  environmentId: SidebarThreadSummary["environmentId"];
++  sideChat: NonNullable<SidebarThreadSummary["workingSideChats"]>[number];
++  onOpen: (sideChatId: SidebarThreadSummary["id"]) => void;
++}) {
++  const summaryTitle = useThreadSummaryTitle(environmentId, sideChat.id);
++  const displayTitle = summaryTitle ?? sideChat.title;
++  return (
++    <li className="group/side-chat flex items-center gap-0.5">
++      <button
++        type="button"
++        data-testid="sidebar-working-side-chat"
++        onClick={(event) => {
++          event.stopPropagation();
++          onOpen(sideChat.id);
++        }}
++        // The row around it drags, and a preview card opens on Enter.
++        onPointerDown={(event) => event.stopPropagation()}
++        onKeyDown={(event) => event.stopPropagation()}
++        className="flex min-h-6 min-w-0 flex-1 cursor-pointer items-start gap-1.5 rounded-md px-1.5 py-1 text-left text-xs leading-4 text-sidebar-muted-foreground outline-none hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
++      >
++        <span className="flex h-4 shrink-0 items-center text-info-foreground">
++          <TopStatusIcon icon="sideChats" className="size-3" />
++        </span>
++        <span className="min-w-0 flex-1 wrap-break-word">
++          <span className="text-info-foreground">
++            <T>Side chat</T>
++          </span>
++          {/* The title a side chat has until it gets its own. */}
++          {displayTitle === "Side chat" ? null : (
++            <>
++              {" "}
++              <bdi>{displayTitle}</bdi>
++            </>
++          )}
++        </span>
++        <span aria-hidden className="shrink-0 text-info-foreground">
++          <WorkingDuration environmentId={environmentId} startedAt={sideChat.startedAt} />
++        </span>
++      </button>
++      <SidebarThreadTitleLockButton
++        environmentId={environmentId}
++        threadId={sideChat.id}
++        threadTitle={sideChat.title}
++        displayTitle={displayTitle}
++        className="opacity-0 transition-opacity group-hover/side-chat:opacity-100 data-[locked=true]:opacity-100"
++      />
++    </li>
++  );
++}
++
+ /** The side chats at work under a thread's row. Each opens the thread with that side chat. */
+ export function WorkingSideChatList({
+   thread,
+@@ -1032,42 +1088,12 @@ export function WorkingSideChatList({
+   return (
+     <ul aria-label={gt`Side chats working`} className={cn("flex flex-col", className)}>
+       {thread.workingSideChats.map((sideChat) => (
+-        <li key={sideChat.id}>
+-          <button
+-            type="button"
+-            data-testid="sidebar-working-side-chat"
+-            onClick={(event) => {
+-              event.stopPropagation();
+-              onOpen(sideChat.id);
+-            }}
+-            // The row around it drags, and a preview card opens on Enter.
+-            onPointerDown={(event) => event.stopPropagation()}
+-            onKeyDown={(event) => event.stopPropagation()}
+-            className="flex min-h-6 w-full cursor-pointer items-start gap-1.5 rounded-md px-1.5 py-1 text-left text-xs leading-4 text-sidebar-muted-foreground outline-none hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+-          >
+-            <span className="flex h-4 shrink-0 items-center text-info-foreground">
+-              <TopStatusIcon icon="sideChats" className="size-3" />
+-            </span>
+-            <span className="min-w-0 flex-1 wrap-break-word">
+-              <span className="text-info-foreground">
+-                <T>Side chat</T>
+-              </span>
+-              {/* The title a side chat has until it gets its own. */}
+-              {sideChat.title === "Side chat" ? null : (
+-                <>
+-                  {" "}
+-                  <bdi>{sideChat.title}</bdi>
+-                </>
+-              )}
+-            </span>
+-            <span aria-hidden className="shrink-0 text-info-foreground">
+-              <WorkingDuration
+-                environmentId={thread.environmentId}
+-                startedAt={sideChat.startedAt}
+-              />
+-            </span>
+-          </button>
+-        </li>
++        <WorkingSideChatRow
++          key={sideChat.id}
++          environmentId={thread.environmentId}
++          sideChat={sideChat}
++          onOpen={onOpen}
++        />
+       ))}
+     </ul>
+   );

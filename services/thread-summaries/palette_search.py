@@ -45,9 +45,25 @@ def recent_messages(db, thread_id):
         if not text or text.startswith('[User attached one or more files without additional text.'):
             continue
         if role == 'user':
-            if prompts == 2 or message.get('createdBy', 'user') != 'user':
+            if message.get('createdBy', 'user') != 'user':
+                continue
+            clean_text = WEBHOOK.sub(r'\1[withheld]', text)
+            for prev in reversed(messages):
+                if prev['source'] == 'assistant' and 'prompt' not in prev:
+                    prev['prompt'] = ' '.join(clean_text.split())[:240]
+            if prompts == 2:
+                if all(m['source'] != 'assistant' or 'prompt' in m for m in messages):
+                    break
                 continue
             prompts += 1
+            messages.append({
+                'id': message_id, 'source': role, 'text': clean_text, 'at': at,
+            })
+            if prompts == 2 and len(answered) == 2 and all(
+                m['source'] != 'assistant' or 'prompt' in m for m in messages
+            ):
+                break
+            continue
         elif status not in ('running', 'starting', 'waiting', 'preparing', 'queued'):
             # Progress updates in a completed turn must not displace the preceding answer.
             key = run_id or message_id
@@ -57,8 +73,6 @@ def recent_messages(db, thread_id):
         messages.append({
             'id': message_id, 'source': role, 'text': WEBHOOK.sub(r'\1[withheld]', text), 'at': at,
         })
-        if prompts == 2 and len(answered) == 2:
-            break
     return messages
 
 
