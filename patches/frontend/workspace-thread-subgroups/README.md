@@ -17,7 +17,9 @@ Split a sidebar thread group into collapsible subgroups, one level deep.
 - **Make a subgroup from threads:** right-click a grouped thread (or a selection from one group) → **Subgroup → New subgroup…**. The same menu moves it to another subgroup or takes it out.
 - **Drag and drop:**
   - Drag threads into expanded, collapsed, or empty subgroups (from orphans, loose group slots, or other groups/subgroups), drag them out to loose group slots or orphans, and drag subgroup headings to reorder within a group or move the whole subgroup into another group.
-  - Subgroup headings participate in sortable layout so rows never overlap during drags, and dragged threads indent to show group vs. subgroup depth.
+  - At a group or subgroup boundary, dragging slightly past the edge enters or leaves the group/subgroup in place (without swapping with the neighboring thread), with a live destination badge (`Into …`, `Out of …`, `Ungroup`) and matching indent depth (`ps-0` / `ps-5` / `ps-9`).
+  - Multi-selected threads (Ctrl/Cmd-click or Shift-click) move together when dragging any selected thread, with a count badge on the dragged row and dimmed peers.
+  - Subgroup headings participate in sortable layout so rows never overlap during drags.
 - **Join one:** **Move to group…** also lists subgroups, as **Group / Subgroup** (including empty subgroups).
 - **Nest a whole group:** on its heading, **Move into group** makes it a subgroup of the group you pick. Any subgroups it had merge into that one.
 - **On a subgroup heading** (right-click or ⋯): rename it, **Move to group**, **Make it its own group**, or remove it (leaving its threads in the parent group).
