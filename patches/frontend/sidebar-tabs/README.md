@@ -16,10 +16,10 @@ Search                            ≡  ✎
 - The open thread shows only in its own tab.
 - **Search** still covers every tab, and hides the tabs while you type.
 - Thread shortcuts (next, previous, jump to number) follow the tab that is open.
-- Inbox and Archived show both icon and label when there is room. A narrowing sidebar first drops the Inbox icon and the Archived label, then swaps the Settled, Snoozed and Inbox labels for icons, in that order, and the narrowest one drops the Archived count.
+- Every tab shows its icon (Settled uses the double check) and label when there is room, in slightly smaller text. A narrowing sidebar first drops the Inbox and Settled icons and the Archived label, then swaps the Settled, Snoozed and Inbox labels for icons, in that order, and the narrowest one drops the Archived count.
 - You can no longer drag a thread to Settled, or out of Snoozed and Settled. Use the buttons or menu on the row. Reordering in the inbox and dragging a thread to the composer still work.
 
-New text appears in English in every language. The second patch only updates official tests, so nothing visible changes if it is skipped. The third adds the Archived tab, the fourth the archive button on hovered rows, the fifth keeps running threads out of Inbox and marks groups that have them, the sixth keeps group counts visible beside status icons, the seventh adds the unarchive and settle button on archived rows, the eighth opens archived threads without unarchiving them, the ninth adds Unarchive to the Archived hover preview and drops snooze from archived threads, and the tenth shows the Inbox icon and the Archived label at ordinary widths, with slightly tighter tabs.
+New text appears in English in every language. The second patch only updates official tests, so nothing visible changes if it is skipped. The third adds the Archived tab, the fourth the archive button on hovered rows, the fifth keeps running threads out of Inbox and marks groups that have them, the sixth keeps group counts visible beside status icons, the seventh adds the unarchive and settle button on archived rows, the eighth opens archived threads without unarchiving them, the ninth adds Unarchive to the Archived hover preview and drops snooze from archived threads, and the tenth shows every tab's icon and label at ordinary widths, with smaller, aligned icons and text.
 
 Run `./install.sh sidebar-tabs` from the repository root, then [activate the frontend](../../../README.md#activate-once).
 

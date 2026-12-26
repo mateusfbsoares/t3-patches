@@ -2616,7 +2616,7 @@ index 8bb217fb626..6a7d537c916 100644
  import {
    ArchiveIcon,
    ArchiveRestoreIcon,
-   CircleCheckIcon,
+   CheckCheckIcon,
    CircleDashedIcon,
    ClockIcon,
 +  FolderPlusIcon,

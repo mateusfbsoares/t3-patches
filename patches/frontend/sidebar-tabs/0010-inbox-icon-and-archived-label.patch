@@ -1,7 +1,16 @@
 diff --git a/apps/web/src/components/sidebar/SidebarThreadTabs.tsx b/apps/web/src/components/sidebar/SidebarThreadTabs.tsx
-index da2eabcb086..049e7af0231 100644
+index da2eabcb08..3eeb18d89e 100644
 --- a/apps/web/src/components/sidebar/SidebarThreadTabs.tsx
 +++ b/apps/web/src/components/sidebar/SidebarThreadTabs.tsx
+@@ -6,7 +6,7 @@ import { useGT } from "gt-react";
+ import {
+   ArchiveIcon,
+   ArchiveRestoreIcon,
+-  CircleCheckIcon,
++  CheckCheckIcon,
+   CircleDashedIcon,
+   ClockIcon,
+   InboxIcon,
 @@ -62,7 +62,7 @@ export function SidebarThreadTabs({
        value: "inbox",
        label: gt({ context: "sidebar section" })`Inbox`,
@@ -11,7 +20,16 @@ index da2eabcb086..049e7af0231 100644
        labelClass: "@max-[18rem]:hidden",
        faint: false,
      },
-@@ -86,8 +86,8 @@ export function SidebarThreadTabs({
+@@ -70,7 +70,7 @@ export function SidebarThreadTabs({
+       value: "working",
+       label: gt({ context: "sidebar section" })`Working`,
+       Icon: CircleDashedIcon,
+-      iconClass: "-translate-y-[0.5px] @max-[15.5rem]:hidden",
++      iconClass: "@max-[15.5rem]:hidden",
+       labelClass: "",
+       faint: false,
+     },
+@@ -86,15 +86,15 @@ export function SidebarThreadTabs({
        value: "archived",
        label: gt({ context: "sidebar section" })`Archived`,
        Icon: ArchiveIcon,
@@ -22,11 +40,29 @@ index da2eabcb086..049e7af0231 100644
        faint: true,
      },
      {
+       value: "settled",
+       label: gt({ context: "sidebar section" })`Settled`,
+-      Icon: CircleCheckIcon,
+-      iconClass: "hidden @max-[23.5rem]:block",
++      Icon: CheckCheckIcon,
++      iconClass: "@max-[25rem]:hidden @max-[23.5rem]:block",
+       labelClass: "@max-[23.5rem]:hidden",
+       faint: true,
+     },
 @@ -129,6 +129,7 @@ export function SidebarThreadTabs({
                      data-testid={`sidebar-tab-${value}`}
                      className={cn(
                        "flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-md px-1.5 text-xs font-medium outline-hidden ring-ring focus-visible:ring-2 focus-visible:ring-inset @max-[18rem]:gap-0.5 @max-[18rem]:px-1 @max-[13rem]:gap-px @max-[13rem]:px-0.5",
-+                      "@max-[28rem]:gap-0.5 @max-[28rem]:px-1",
++                      "text-[0.6875rem] @max-[28rem]:gap-0.5 @max-[28rem]:px-1",
                        value === tab
                          ? "bg-sidebar-row-active text-sidebar-foreground"
                          : faint
+@@ -140,7 +141,7 @@ export function SidebarThreadTabs({
+                 }
+               >
+                 {showIcon ? (
+-                  <Icon aria-hidden className={cn("size-3.5 shrink-0", iconClass)} />
++                  <Icon aria-hidden className={cn("size-3 shrink-0 -translate-y-px", iconClass)} />
+                 ) : null}
+                 <span className={labelClass}>{label}</span>
+                 <span
