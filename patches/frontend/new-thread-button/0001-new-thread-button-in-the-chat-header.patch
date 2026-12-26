@@ -1,0 +1,99 @@
+diff --git a/apps/web/src/components/ChatView.tsx b/apps/web/src/components/ChatView.tsx
+index e2f98c6d5f..9168ab750a 100644
+--- a/apps/web/src/components/ChatView.tsx
++++ b/apps/web/src/components/ChatView.tsx
+@@ -399,6 +399,7 @@ import { ProviderSubagentBar } from "./chat/ProviderSubagentBar";
+ import { getTriggerDisplayModelName } from "./chat/providerIconUtils";
+ import { resolveScrollToEndClearance } from "./composerFooterLayout";
+ import { ChatHeader } from "./chat/ChatHeader";
++import { NewThreadButton } from "./chat/NewThreadButton";
+ import { useSideChat } from "./chat/useSideChat";
+ import { sideThreadComposer, sideThreadKindOf } from "@t3tools/client-runtime/side-thread";
+ import { useOpenSurfaceInMainView } from "../hooks/useOpenSurfaceInMainView";
+@@ -4237,6 +4238,7 @@ export default function ChatView(props: ChatViewProps) {
+             ) : null}
+             {!rightPanelControlsAtRoot && !rightPanelControlsInPanel ? panelLayoutControls : null}
+             {inlineRightPanelOwnsTitleBar ? threadPanelHeaderControl : null}
++            {poppedOut ? null : <NewThreadButton environmentId={activeThread.environmentId} />}
+             <ChatHeader
+               activeThreadEnvironmentId={activeThread.environmentId}
+               activeThreadId={activeThread.id}
+diff --git a/apps/web/src/components/chat/NewThreadButton.browser.test.tsx b/apps/web/src/components/chat/NewThreadButton.browser.test.tsx
+new file mode 100644
+index 0000000000..b23089e2b7
+--- /dev/null
++++ b/apps/web/src/components/chat/NewThreadButton.browser.test.tsx
+@@ -0,0 +1,29 @@
++import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
++import { expect, it, vi } from "vite-plus/test";
++
++const { startScratchThread, scratchEnvironmentId } = vi.hoisted(() => ({
++  startScratchThread: vi.fn(async () => {}),
++  scratchEnvironmentId: vi.fn(),
++}));
++vi.mock(import("../../hooks/useScratchProject"), async (importOriginal) => ({
++  ...(await importOriginal()),
++  useScratchProject: (() => ({ scratchEnvironmentId, startScratchThread })) as never,
++}));
++
++import { render } from "../../../test/render";
++import { NewThreadButton } from "./NewThreadButton";
++
++const environmentId = EnvironmentId.make("environment");
++
++it("starts a new thread without a project", async () => {
++  scratchEnvironmentId.mockReturnValue(environmentId);
++  await using screen = await render(<NewThreadButton environmentId={environmentId} />);
++  await screen.getByRole("button", { name: "New thread" }).click();
++  expect(startScratchThread).toHaveBeenCalledWith(environmentId);
++});
++
++it("is hidden when no environment offers threads without a project", async () => {
++  scratchEnvironmentId.mockReturnValue(null);
++  await using screen = await render(<NewThreadButton environmentId={environmentId} />);
++  await expect.element(screen.getByRole("button", { name: "New thread" })).not.toBeInTheDocument();
++});
+diff --git a/apps/web/src/components/chat/NewThreadButton.tsx b/apps/web/src/components/chat/NewThreadButton.tsx
+new file mode 100644
+index 0000000000..df33935bbc
+--- /dev/null
++++ b/apps/web/src/components/chat/NewThreadButton.tsx
+@@ -0,0 +1,38 @@
++import { useAtomValue } from "@effect/atom-react";
++import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
++import { useGT } from "gt-react";
++import { SquarePenIcon } from "lucide-react";
++
++import { useScratchProject } from "../../hooks/useScratchProject";
++import { shortcutLabelForCommand } from "../../keybindings";
++import { primaryServerKeybindingsAtom } from "../../state/server";
++import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
++
++/** Opens a new thread without a project, as Chat: New Without Project (and Escape). */
++export function NewThreadButton({ environmentId }: { environmentId: EnvironmentId }) {
++  const gt = useGT();
++  const keybindings = useAtomValue(primaryServerKeybindingsAtom);
++  const { scratchEnvironmentId, startScratchThread } = useScratchProject();
++  const target = scratchEnvironmentId(environmentId);
++  if (target === null) return null;
++  const label = gt`New thread`;
++  const shortcut = shortcutLabelForCommand(keybindings, "chat.newWithoutProject");
++  return (
++    <Tooltip>
++      <TooltipTrigger
++        delay={0}
++        render={
++          <button
++            type="button"
++            aria-label={label}
++            className="mr-2 inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-sm text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
++            onClick={() => void startScratchThread(target)}
++          />
++        }
++      >
++        <SquarePenIcon aria-hidden className="size-4" />
++      </TooltipTrigger>
++      <TooltipPopup side="bottom">{shortcut ? `${label} (${shortcut})` : label}</TooltipPopup>
++    </Tooltip>
++  );
++}
