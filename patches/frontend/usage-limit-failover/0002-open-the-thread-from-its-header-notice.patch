@@ -1,0 +1,109 @@
+diff --git a/apps/web/src/components/LimitFailoverCoordinator.tsx b/apps/web/src/components/LimitFailoverCoordinator.tsx
+index 1b46c5c6faa..fab6734b60b 100644
+--- a/apps/web/src/components/LimitFailoverCoordinator.tsx
++++ b/apps/web/src/components/LimitFailoverCoordinator.tsx
+@@ -1,15 +1,18 @@
+ import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
+ import { PROVIDER_DISPLAY_NAMES } from "@t3tools/contracts/model";
++import { useRouter } from "@tanstack/react-router";
+ import { useGT } from "gt-react";
+ import { useEffect, useEffectEvent } from "react";
+ 
++import { resolveThreadOpenRoute } from "~/lib/sideChatPane";
+ import { newMessageId } from "~/lib/utils";
+ import { appAtomRegistry } from "../rpc/atomRegistry";
+ import { useQuietThreadShells } from "../state/entities";
+ import { serverEnvironment } from "../state/server";
+ import { threadEnvironment } from "../state/threads";
+ import { useOrchestrationCommand } from "../state/use-orchestration-command";
++import { revealThreadPopout } from "../threadPopoutStore";
+ import { limitFailoverSelection, rememberHandled } from "./chat/limitFailover.logic";
+ import { readProviderLocks } from "./chat/providerLocks";
+ import { stackedThreadToast, toastManager } from "./ui/toast";
+@@ -43,6 +46,7 @@ const handledThisSession = new Set<string>();
+  */
+ export function LimitFailoverCoordinator() {
+   const gt = useGT();
++  const router = useRouter();
+   const threads = useQuietThreadShells();
+   const startTurn = useOrchestrationCommand(threadEnvironment.startTurn, { reportFailure: false });
+ 
+@@ -85,6 +89,7 @@ export function LimitFailoverCoordinator() {
+     );
+     const provider =
+       (stoppedOn && PROVIDER_DISPLAY_NAMES[stoppedOn.driver]) ?? thread.modelSelection.instanceId;
++    const threadRef = scopeThreadRef(thread.environmentId, thread.id);
+     toastManager.add(
+       stackedThreadToast({
+         type: result._tag === "Success" ? "success" : "warning",
+@@ -94,9 +99,16 @@ export function LimitFailoverCoordinator() {
+             : gt`Could not continue on ${{ model }}`,
+         description: gt`${{ title: thread.title }} stopped at the ${{ provider }} usage limit.`,
+         data: {
+-          threadRef: scopeThreadRef(thread.environmentId, thread.id),
++          threadRef,
+           hideCopyButton: true,
+           placement: "chat-header",
++          open: () => {
++            if (revealThreadPopout(threadRef)) return;
++            void router.navigate({
++              to: "/$environmentId/$threadId",
++              params: resolveThreadOpenRoute(threadRef, thread, false),
++            });
++          },
+         },
+       }),
+     );
+diff --git a/apps/web/src/components/chat/headerThreadNotices.browser.test.tsx b/apps/web/src/components/chat/headerThreadNotices.browser.test.tsx
+index 82025cf6804..46c2a7161b4 100644
+--- a/apps/web/src/components/chat/headerThreadNotices.browser.test.tsx
++++ b/apps/web/src/components/chat/headerThreadNotices.browser.test.tsx
+@@ -145,6 +145,26 @@ it("shows model-switch feedback and its Undo action in the header", async () =>
+   expect(screen.container.querySelector("[data-slot=header-thread-notices]")).toBeNull();
+ });
+ 
++it("opens the thread when a header notice from a toast is clicked", async () => {
++  await page.viewport(1200, 400);
++  using _notices = { [Symbol.dispose]: () => headerThreadNotices.closeAll() };
++  await using screen = await render(
++    <ToastProvider>
++      <Header />
++    </ToastProvider>,
++  );
++  const open = vi.fn();
++  toastManager.add({
++    type: "success",
++    title: "Continued on another model",
++    description: "Stopped at the usage limit.",
++    data: { placement: "chat-header", open },
++  });
++  await page.getByText("Continued on another model", { exact: true }).click();
++  expect(open).toHaveBeenCalledOnce();
++  expect(screen.container.querySelector("[data-slot=header-thread-notices]")).toBeNull();
++});
++
+ it("falls back to a toast when the chat header is absent", async () => {
+   await using _screen = await render(<ToastProvider>{null}</ToastProvider>);
+   const toastId = toastManager.add({
+diff --git a/apps/web/src/components/ui/toast.tsx b/apps/web/src/components/ui/toast.tsx
+index cd52a66d8d3..9b8780c057b 100644
+--- a/apps/web/src/components/ui/toast.tsx
++++ b/apps/web/src/components/ui/toast.tsx
+@@ -51,6 +51,8 @@ export type ThreadToastData = {
+   hideCopyButton?: boolean;
+   copyText?: string;
+   placement?: "chat-header";
++  /** Makes the whole header notice clickable. */
++  open?: () => void;
+   additionalActions?: ReadonlyArray<{
+     id: string;
+     props: ComponentPropsWithoutRef<"button">;
+@@ -133,6 +135,7 @@ const toastManager: BaseToastManager = {
+       tone: "success",
+       icon: <CircleCheckIcon aria-hidden className="size-3.5" />,
+       ...(options.actionProps ? { actionProps: options.actionProps } : {}),
++      ...(options.data.open ? { open: options.data.open } : {}),
+       onRemove: () => {
+         if (timer !== undefined) clearTimeout(timer);
+         headerToastIds.delete(toastId);

@@ -1,6 +1,6 @@
 # Usage Limit Failover
 
-When a thread stops because its provider hit a usage limit, the run continues by itself on the **Default Model**, as long as that model is different and still has limit left. A notice beside the thread title says which thread continued and on what model.
+When a thread stops because its provider hit a usage limit, the run continues by itself on the **Default Model**, as long as that model is different and still has limit left. A notice beside the thread title says which thread continued and on what model. Click it to open that thread.
 
 ```text
 Continued on Claude Opus 5.5
