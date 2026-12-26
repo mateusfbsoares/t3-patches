@@ -18,7 +18,7 @@ Unofficial patches for the T3 Code desktop app. This project is independent of T
 | [Linux Swipe Navigation](patches/frontend/linux-swipe-navigation) | Swipe two fingers on the touchpad to go back or forward, like in Firefox, with an arrow that follows your fingers and turns blue when letting go will navigate. |
 | [Message Timestamps](patches/frontend/message-timestamps) | Show the time on prompts and completed replies without hovering. Reveal actions on hover or keyboard focus. |
 | [Model Picker Motions](patches/frontend/model-picker-motions) | Move through the model picker's list (Favorites or the chosen provider) with Ctrl+Shift+J and Ctrl+Shift+K while typing in its search box, then pick with Enter. |
-| [New Thread Button](patches/frontend/new-thread-button) | A button at the left of the chat header opens a new thread with No project, like Ctrl+N. |
+| [New Thread Button](patches/frontend/z-new-thread-button) | A button at the top right of the left sidebar opens a new thread with No project, like Ctrl+N. Requires Pinned Thread Tabs. |
 | [Note With Answer](patches/frontend/note-with-answer) | Write a note that is sent along with the option you choose when an agent asks a question. Picking an option waits for Enter or Submit. |
 | [Notification History](patches/frontend/z-notification-history) | Hover the clock button in the header to see your 10 latest notifications and open their threads, even with no notice showing. Requires Thread Notices in Header. |
 | [Panel Focus Shortcuts](patches/frontend/panel-focus-shortcuts) | Jump to the main chat (Ctrl+Shift+H) or side panel (Ctrl+Shift+L). Ctrl+Tab cycles right-panel tabs while focus is in that panel, and switches threads from the main chat while the thread list shows. |
