@@ -1,12 +1,20 @@
 diff --git a/apps/web/src/components/chat/SideThreadPane.tsx b/apps/web/src/components/chat/SideThreadPane.tsx
-index 4868c8c997..31ed3affe8 100644
+index 4868c8c997..fddbdc297e 100644
 --- a/apps/web/src/components/chat/SideThreadPane.tsx
 +++ b/apps/web/src/components/chat/SideThreadPane.tsx
-@@ -234,6 +234,7 @@ export default function SideThreadPane(props: {
-       .addThreadContexts(parentRef, [threadContextRecord(threadRef, shell.title)], {
-         insertAtCaret: false,
-       });
-+    props.onClose();
-   };
-
-   const deleteSideChat = async () => {
+@@ -384,7 +384,14 @@ export default function SideThreadPane(props: {
+                 variant="ghost"
+                 size="xs"
+                 aria-disabled={!canAddToChat || undefined}
+-                onClick={addToChat}
++                onClick={
++                  canAddToChat
++                    ? () => {
++                        addToChat();
++                        props.onClose();
++                      }
++                    : undefined
++                }
+               >
+                 <T>Add to chat</T>
+               </Button>
