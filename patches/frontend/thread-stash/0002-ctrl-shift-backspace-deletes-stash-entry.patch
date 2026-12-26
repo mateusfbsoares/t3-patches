@@ -1,0 +1,53 @@
+--- a/apps/web/src/components/chat/ComposerStashMenu.tsx
++++ b/apps/web/src/components/chat/ComposerStashMenu.tsx
+@@ -557,10 +557,9 @@ export const ComposerStashMenu = memo(function ComposerStashMenu(props: {
+       return;
+     }
+     if (
+       event.key === "Backspace" &&
+       (event.metaKey || event.ctrlKey) &&
+-      !event.shiftKey &&
+       !event.altKey
+     ) {
+       if (!highlightedEntry) return;
+       event.preventDefault();
+--- a/apps/web/src/components/chat/ComposerStashMenu.browser.test.tsx
++++ b/apps/web/src/components/chat/ComposerStashMenu.browser.test.tsx
+@@ -119,21 +119,27 @@ it("restores the highlighted prompt on Enter from the stash badge while keeping
+   await expect.element(editor()).toHaveValue("second prompt");
+ });
+ 
+-it("ignores Shift and Alt on Mod+Backspace while still deleting on plain Mod+Backspace", async () => {
++it("ignores Alt on Mod+Backspace while deleting on Mod+Backspace and Mod+Shift+Backspace", async () => {
+   await using _screen = await render(<Composer />);
+   await focus(editor().element());
+ 
+-  for (const chord of [
+-    "{Control>}{Shift>}{Backspace}{/Shift}{/Control}",
+-    "{Meta>}{Alt>}{Backspace}{/Alt}{/Meta}",
+-  ]) {
+-    await press(chord);
+-    await expect.element(stash().getByText("first prompt")).toBeVisible();
+-    await expect.element(stash().getByText("second prompt")).toBeVisible();
+-  }
++  await press("{Meta>}{Alt>}{Backspace}{/Alt}{/Meta}");
++  await expect.element(stash().getByText("first prompt")).toBeVisible();
++  await expect.element(stash().getByText("second prompt")).toBeVisible();
+ 
+-  await press("{Control>}{Backspace}{/Control}");
++  let bubbledShiftBackspace = false;
++  const onKeyDown = (event: KeyboardEvent) => {
++    if (event.key === "Backspace") bubbledShiftBackspace = true;
++  };
++  window.addEventListener("keydown", onKeyDown);
++  try {
++    await press("{Control>}{Shift>}{Backspace}{/Shift}{/Control}");
++  } finally {
++    window.removeEventListener("keydown", onKeyDown);
++  }
+   await expect.element(stash().getByText("first prompt")).not.toBeInTheDocument();
+   await expect.element(stash().getByText("second prompt")).toBeVisible();
++  expect(bubbledShiftBackspace).toBe(false);
+ 
+   await press("{Meta>}{Backspace}{/Meta}");
+   await expect.element(stash()).not.toBeInTheDocument();
