@@ -1,8 +1,8 @@
 diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
-index d9ae97baa73..af5dcda539d 100644
+index c6efde3106..74e18333d7 100644
 --- a/apps/web/src/components/Sidebar.tsx
 +++ b/apps/web/src/components/Sidebar.tsx
-@@ -312,6 +312,7 @@ import {
+@@ -314,6 +314,7 @@ import {
  } from "../lib/threadSubgroupActions";
  import { SidebarThreadPath } from "./sidebar/SidebarThreadPath";
  import { SidebarTabSchema, SidebarThreadTabs, type SidebarTab } from "./sidebar/SidebarThreadTabs";
@@ -10,7 +10,7 @@ index d9ae97baa73..af5dcda539d 100644
  import { SidebarArchivedThreads } from "./sidebar/SidebarArchivedThreads";
  import { useArchivedThreadSnapshots } from "../lib/archivedThreadsState";
  import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
-@@ -4716,6 +4717,37 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -4793,6 +4794,37 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                  </SharedTooltipTrigger>
                </div>
              ) : null}
@@ -49,7 +49,7 @@ index d9ae97baa73..af5dcda539d 100644
              {isSearchingThreads ? null : (
                <SidebarThreadTabs
 diff --git a/apps/web/src/components/chat/RunUsageGrid.tsx b/apps/web/src/components/chat/RunUsageGrid.tsx
-index 5c4def96fb5..0fde3f5b789 100644
+index 5c4def96fb..f99ac9d6f6 100644
 --- a/apps/web/src/components/chat/RunUsageGrid.tsx
 +++ b/apps/web/src/components/chat/RunUsageGrid.tsx
 @@ -5,12 +5,14 @@ import {
@@ -200,7 +200,24 @@ index 5c4def96fb5..0fde3f5b789 100644
    } = row;
    const driverKind = ProviderDriverKind.make(driver);
    const gap = compact ? undefined : "ml-3";
-@@ -305,10 +315,50 @@ function RowCells({
+@@ -269,7 +279,15 @@ function RowCells({
+           {session ? <Limit {...session} /> : UNKNOWN}
+         </span>
+       ) : driver === "acpRegistry" ? (
+-        <span className="col-start-2 -col-end-1 whitespace-nowrap opacity-80">{shortName}</span>
++        // Stops before the thread counts, so they stay on this line.
++        <span
++          className={cn(
++            "col-start-2 whitespace-nowrap opacity-80",
++            threads ? "-col-end-2" : "-col-end-1",
++          )}
++        >
++          {shortName}
++        </span>
+       ) : null}
+       {weekly ? (
+         <span className={cn("col-start-3 whitespace-nowrap", gap)}>
+@@ -305,10 +323,50 @@ function RowCells({
            </Figure>
          </>
        ) : null}
@@ -252,7 +269,7 @@ index 5c4def96fb5..0fde3f5b789 100644
  function Limit({ change, left, resetsIn, stale }: LimitCell) {
    const gt = useGT();
 diff --git a/apps/web/src/components/chat/RunUsageLine.tsx b/apps/web/src/components/chat/RunUsageLine.tsx
-index 458494e51d8..ada4a537f2b 100644
+index 458494e51d..ada4a537f2 100644
 --- a/apps/web/src/components/chat/RunUsageLine.tsx
 +++ b/apps/web/src/components/chat/RunUsageLine.tsx
 @@ -35,6 +35,7 @@ import {
@@ -304,10 +321,10 @@ index 458494e51d8..ada4a537f2b 100644
        actions={{ locked, onSwitch, onUnlock }}
 diff --git a/apps/web/src/components/sidebar/ProviderThreadsPreview.browser.test.tsx b/apps/web/src/components/sidebar/ProviderThreadsPreview.browser.test.tsx
 new file mode 100644
-index 00000000000..f3914d59833
+index 0000000000..c2aeb15fbd
 --- /dev/null
 +++ b/apps/web/src/components/sidebar/ProviderThreadsPreview.browser.test.tsx
-@@ -0,0 +1,154 @@
+@@ -0,0 +1,180 @@
 +import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 +import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 +import type { ServerProvider } from "@t3tools/contracts/server";
@@ -320,6 +337,7 @@ index 00000000000..f3914d59833
 +import { render } from "../../../test/render";
 +import { serverEnvironment } from "../../state/server";
 +import { makeThreadFixture } from "../../test-fixtures";
++import { RunUsageGrid } from "../chat/RunUsageGrid";
 +import { NewChatUsage } from "../chat/RunUsageLine";
 +import { ProviderThreadsPreview, useProviderThreads } from "./ProviderThreadsPreview";
 +import { clearProviderThreads, publishProviderThreads } from "./providerThreadsStore";
@@ -462,9 +480,34 @@ index 00000000000..f3914d59833
 +  await row.hover();
 +  await expect.element(page.getByTestId("provider-threads-preview")).not.toBeInTheDocument();
 +});
++
++it("keeps a row without limits on one line, with its counts", async () => {
++  await using screen = await render(
++    <RunUsageGrid
++      ownLabel="Current"
++      rows={[
++        {
++          driver: "acpRegistry",
++          name: "GitHub Copilot",
++          own: false,
++          threads: { working: 0, inbox: 3 },
++        },
++      ]}
++    />,
++  );
++  const middle = (text: string) => {
++    const box = screen.getByText(text, { exact: true }).element().getBoundingClientRect();
++    return box.top + box.height / 2;
++  };
++  const countMiddle = () => {
++    const box = screen.getByText("Inbox threads").element().parentElement!.getBoundingClientRect();
++    return box.top + box.height / 2;
++  };
++  expect(Math.abs(middle("Copilot") - countMiddle())).toBeLessThan(8);
++});
 diff --git a/apps/web/src/components/sidebar/ProviderThreadsPreview.tsx b/apps/web/src/components/sidebar/ProviderThreadsPreview.tsx
 new file mode 100644
-index 00000000000..f18a1254c2b
+index 0000000000..f18a1254c2
 --- /dev/null
 +++ b/apps/web/src/components/sidebar/ProviderThreadsPreview.tsx
 @@ -0,0 +1,184 @@
@@ -653,7 +696,7 @@ index 00000000000..f18a1254c2b
 +  );
 +}
 diff --git a/apps/web/src/components/sidebar/SidebarThreadTabs.tsx b/apps/web/src/components/sidebar/SidebarThreadTabs.tsx
-index 6a7d537c916..59a598f0eea 100644
+index fbd18ca047..eb301ad02c 100644
 --- a/apps/web/src/components/sidebar/SidebarThreadTabs.tsx
 +++ b/apps/web/src/components/sidebar/SidebarThreadTabs.tsx
 @@ -45,7 +45,6 @@ export const SidebarTabSchema = Schema.Literals([
@@ -673,7 +716,7 @@ index 6a7d537c916..59a598f0eea 100644
                  render={
                    <Tabs.Tab
                      value={value}
-@@ -316,7 +315,7 @@ export function SidebarThreadTabs({
+@@ -317,7 +316,7 @@ export function SidebarThreadTabs({
    );
  }
  
@@ -684,7 +727,7 @@ index 6a7d537c916..59a598f0eea 100644
    environmentLabel,
 diff --git a/apps/web/src/components/sidebar/providerThreads.logic.test.ts b/apps/web/src/components/sidebar/providerThreads.logic.test.ts
 new file mode 100644
-index 00000000000..ccf7e8b6ad1
+index 0000000000..ccf7e8b6ad
 --- /dev/null
 +++ b/apps/web/src/components/sidebar/providerThreads.logic.test.ts
 @@ -0,0 +1,31 @@
@@ -721,7 +764,7 @@ index 00000000000..ccf7e8b6ad1
 +});
 diff --git a/apps/web/src/components/sidebar/providerThreads.logic.ts b/apps/web/src/components/sidebar/providerThreads.logic.ts
 new file mode 100644
-index 00000000000..5108c0b0d23
+index 0000000000..5108c0b0d2
 --- /dev/null
 +++ b/apps/web/src/components/sidebar/providerThreads.logic.ts
 @@ -0,0 +1,53 @@
@@ -780,7 +823,7 @@ index 00000000000..5108c0b0d23
 +}
 diff --git a/apps/web/src/components/sidebar/providerThreadsStore.ts b/apps/web/src/components/sidebar/providerThreadsStore.ts
 new file mode 100644
-index 00000000000..7be000a2510
+index 0000000000..7be000a251
 --- /dev/null
 +++ b/apps/web/src/components/sidebar/providerThreadsStore.ts
 @@ -0,0 +1,106 @@
