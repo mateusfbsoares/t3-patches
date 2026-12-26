@@ -19,3 +19,5 @@ The key is fixed: it does not show in **Settings → Keybindings**.
 Run `./install.sh link-hints` from the repository root, then [activate the frontend](../../../README.md#activate-once).
 
 **Retire when** an official nightly can mark clickable elements for the keyboard.
+
+[Fork branch](https://github.com/mateusfbsoares/t3code/tree/link-hints)
