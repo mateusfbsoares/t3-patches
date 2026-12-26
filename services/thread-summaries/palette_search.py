@@ -75,7 +75,7 @@ def search_rows(db, previous, summaries):
         lineage = thread.get('lineage') or {}
         if title.strip().casefold() in ('pin', '📌', '📌️'):
             continue
-        if (lineage.get('relationshipToParent') == 'subagent' or lineage.get('sideChat')
+        if (lineage.get('relationshipToParent') == 'subagent'
                 or lineage.get('workflowStep') or thread.get('delegatedFrom')
                 or (thread.get('handoff') or {}).get('state') == 'departed'):
             continue
@@ -87,12 +87,17 @@ def search_rows(db, previous, summaries):
             messages = recent_messages(db, thread_id)
         summary = summaries.get('threads', {}).get(thread_id, {})
         titles = summaries.get('titleHistory', {}).get(thread_id, [])
-        result[thread_id] = {
+        row = {
             'title': title, 'generated': summary.get('title'), 'titles': titles,
             'descriptions': summary.get('descriptions') or [summary.get('description', '')],
             'messages': messages, 'updated': updated, 'settled': settled,
             'activity': max((message['at'] for message in messages), default=created),
         }
+        if lineage.get('sideChat'):
+            row['sideChat'] = True
+            if lineage.get('parentThreadId'):
+                row['parentThreadId'] = lineage['parentThreadId']
+        result[thread_id] = row
     return result
 
 

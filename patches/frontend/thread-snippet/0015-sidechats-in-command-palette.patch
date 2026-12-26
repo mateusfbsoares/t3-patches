@@ -1,0 +1,201 @@
+diff --git a/apps/web/src/components/CommandPalette.browser.test.tsx b/apps/web/src/components/CommandPalette.browser.test.tsx
+index 270c82032dc..597543af7e1 100644
+--- a/apps/web/src/components/CommandPalette.browser.test.tsx
++++ b/apps/web/src/components/CommandPalette.browser.test.tsx
+@@ -284,6 +284,31 @@ describe("CommandPalette open intents", () => {
+     await vi.waitFor(() => expect(screen.router?.state.location.pathname).toBe("/local/alpha-1"));
+   });
+ 
++  it("shows side chats independently and opens them on their parent thread", async () => {
++    const [parent] = makeSearchableThreads(1);
++    const sideChat = makeThreadFixture({
++      id: ThreadId.make("side-chat-1"),
++      environmentId: parent!.environmentId,
++      projectId: parent!.projectId,
++      title: "Side chat question",
++      lineage: {
++        parentThreadId: parent!.id,
++        rootThreadId: parent!.id,
++        relationshipToParent: "fork",
++        sideChat: true,
++      },
++    });
++    setup({ threads: [parent!, sideChat] });
++    await using screen = await render(<CommandPalette>{null}</CommandPalette>);
++    openCommandPalette({ query: "Side chat question" });
++    const options = page.getByRole("option");
++    await expect.element(options.nth(0)).toMatchTextContent("Side chat question");
++    await userEvent.keyboard("{Enter}");
++    await vi.waitFor(() =>
++      expect(screen.router?.state.location.pathname).toBe(`/local/${parent!.id}`),
++    );
++  });
++
+   it("shows the environment label on scratch threads without a project", async () => {
+     const environmentId = EnvironmentId.make("remote");
+     setup({
+diff --git a/apps/web/src/components/CommandPalette.logic.ts b/apps/web/src/components/CommandPalette.logic.ts
+index f045fbe9e84..bd782a7fd24 100644
+--- a/apps/web/src/components/CommandPalette.logic.ts
++++ b/apps/web/src/components/CommandPalette.logic.ts
+@@ -15,11 +15,8 @@ import {
+   type SearchRange,
+   type ThreadSearchSubject,
+ } from "@t3tools/shared/paletteSearch";
+-import {
+-  filterSearchableThreads,
+-  insertLead,
+-  threadSearchSubject,
+-} from "@t3tools/client-runtime/state/thread-search";
++import { insertLead, threadSearchSubject } from "@t3tools/client-runtime/state/thread-search";
++import { isListedThreadLineage } from "@t3tools/contracts/orchestrationV2";
+ import type { CommandPaletteLinkedThreads } from "../commandPaletteBus";
+ import type { DraftId } from "../composerDraftStore";
+ import type { ShortcutMatchContext } from "../keybindings";
+@@ -493,6 +490,7 @@ export function buildThreadActionItems<TThread extends BuildThreadActionItemsThr
+     activeThread?: Pick<Thread, "environmentId" | "id">;
+     projectByKey: ReadonlyMap<string, Pick<Project, "title"> & { readonly isScratch?: boolean }>;
+     icon: ReactNode;
++    renderIcon?: (thread: TThread) => ReactNode;
+     renderLeadingContent?: (thread: TThread) => ReactNode;
+     renderTrailingContent?: (thread: TThread) => ReactNode;
+     renderDescription?: (thread: TThread, meta: { projectTitle: string | undefined }) => ReactNode;
+@@ -503,7 +501,15 @@ export function buildThreadActionItems<TThread extends BuildThreadActionItemsThr
+   resolve: MessageResolver = mSource,
+ ): CommandPaletteActionItem[] {
+   // Callers order these: recents by last use, search results by rank.
+-  const visibleThreads = filterSearchableThreads(input.threads).filter(isVisibleThread);
++  // Include side chats as independent search results alongside listed threads.
++  const visibleThreads = input.threads.filter(
++    (thread) =>
++      thread.archivedAt === null &&
++      thread.handoff?.state !== "departed" &&
++      thread.delegatedFrom == null &&
++      (isListedThreadLineage(thread.lineage) || thread.lineage.sideChat === true) &&
++      isVisibleThread(thread),
++  );
+ 
+   return visibleThreads.map((thread) => {
+     const project = input.projectByKey.get(`${thread.environmentId}:${thread.projectId}`);
+@@ -549,7 +555,7 @@ export function buildThreadActionItems<TThread extends BuildThreadActionItemsThr
+           resolveThreadActivityTimestamp(thread) ?? thread.createdAt,
+           resolve,
+         ),
+-        icon: input.icon,
++        icon: input.renderIcon ? input.renderIcon(thread) : input.icon,
+       },
+       leadingContent ? { titleLeadingContent: leadingContent } : {},
+       trailingContent ? { titleTrailingContent: trailingContent } : {},
+diff --git a/apps/web/src/components/CommandPaletteThreadItems.tsx b/apps/web/src/components/CommandPaletteThreadItems.tsx
+index e3c6395b93c..8976966f922 100644
+--- a/apps/web/src/components/CommandPaletteThreadItems.tsx
++++ b/apps/web/src/components/CommandPaletteThreadItems.tsx
+@@ -18,7 +18,7 @@ import { effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
+ import { useAtomValue } from "@effect/atom-react";
+ import { useNavigate } from "@tanstack/react-router";
+ import * as Atom from "effect/reactivity/Atom";
+-import { CheckIcon, ClockIcon, MessageSquareIcon } from "lucide-react";
++import { CheckIcon, ClockIcon, MessageSquareIcon, MessagesSquareIcon } from "lucide-react";
+ import { createContext, use, useState } from "react";
+ import { T, useGT, useMessages } from "gt-react";
+ 
+@@ -37,6 +37,7 @@ import { threadEnvironment } from "../state/threads";
+ import { useStableCallback } from "../hooks/useStableCallback";
+ import { useAtomCommand } from "../state/use-atom-command";
+ import { buildThreadRouteParams } from "../threadRoutes";
++import { resolveThreadOpenRoute } from "../lib/sideChatPane";
+ import { formatRelativeTimeLabel } from "@t3tools/client-runtime/relative-time";
+ import type { SidebarThreadSummary } from "../types";
+ import { buildThreadActionItems, ITEM_ICON_CLASS } from "./CommandPalette.logic";
+@@ -194,6 +195,12 @@ function useThreadActionItems(input: {
+       ...(activeThread ? { activeThread } : {}),
+       projectByKey,
+       icon: <MessageSquareIcon className={ITEM_ICON_CLASS} />,
++      renderIcon: (thread) =>
++        thread.lineage.sideChat === true ? (
++          <MessagesSquareIcon className={ITEM_ICON_CLASS} />
++        ) : (
++          <MessageSquareIcon className={ITEM_ICON_CLASS} />
++        ),
+       renderTrailingContent: (thread) => (
+         <>
+           <PaletteThreadPullRequestNumber thread={thread} />
+@@ -287,9 +294,11 @@ export function useCommandPaletteThreadItems(input: {
+         },
+       });
+     }
++    const ref = scopeThreadRef(thread.environmentId, thread.id);
++    const routeRef = resolveThreadOpenRoute(ref, thread, false);
+     await navigate({
+       to: "/$environmentId/$threadId",
+-      params: buildThreadRouteParams(scopeThreadRef(thread.environmentId, thread.id)),
++      params: buildThreadRouteParams(routeRef),
+     });
+   });
+   const threadItems = useThreadActionItems({ activeThread, runThread });
+@@ -315,10 +324,10 @@ export function useCommandPaletteThreadItems(input: {
+             : row.generated || row.title;
+       const hit = matchHistory(row, title);
+       if (!hit) continue;
+-      hits.push({ item, value, title, threadId, hit, activity: row.activity });
++      hits.push({ item, value, title, threadId, hit, activity: row.activity, row });
+     }
+     hits.sort((a, b) => b.activity.localeCompare(a.activity));
+-    for (const { item, value, title, threadId, hit, activity } of hits) {
++    for (const { item, value, title, threadId, hit, activity, row } of hits) {
+       const ref = scopeThreadRef(environmentId, threadId);
+       historyItems.push({
+         kind: "action",
+@@ -326,7 +335,11 @@ export function useCommandPaletteThreadItems(input: {
+         title,
+         threadRef: ref,
+         searchTerms: [title],
+-        icon: <MessageSquareIcon className={ITEM_ICON_CLASS} />,
++        icon: row.sideChat ? (
++          <MessagesSquareIcon className={ITEM_ICON_CLASS} />
++        ) : (
++          <MessageSquareIcon className={ITEM_ICON_CLASS} />
++        ),
+         // Rows without an item are settled threads outside the loaded shelf.
+         titleTrailingContent: <PaletteShelfLabel shelf="settled" />,
+         ...item,
+@@ -334,11 +347,24 @@ export function useCommandPaletteThreadItems(input: {
+         ...(hit.source === "current" ? {} : { threadContentMatch: hit }),
+         run: async () => {
+           if (item) await item.run();
+-          else
++          else {
++            const shell =
++              readThreadShell(ref) ??
++              (row.sideChat && row.parentThreadId
++                ? {
++                    lineage: {
++                      parentThreadId: ThreadId.make(row.parentThreadId),
++                      rootThreadId: ThreadId.make(row.parentThreadId),
++                      relationshipToParent: "fork" as const,
++                      sideChat: true,
++                    },
++                  }
++                : null);
+             await navigate({
+               to: "/$environmentId/$threadId",
+-              params: buildThreadRouteParams(ref),
++              params: buildThreadRouteParams(resolveThreadOpenRoute(ref, shell, false)),
+             });
++          }
+           if (hit.source !== "current" && hit.id) {
+             openThreadFindOnQuery(
+               scopedThreadKey(ref),
+diff --git a/apps/web/src/components/paletteHistory.ts b/apps/web/src/components/paletteHistory.ts
+index d03ade59c02..7242b0efd89 100644
+--- a/apps/web/src/components/paletteHistory.ts
++++ b/apps/web/src/components/paletteHistory.ts
+@@ -15,6 +15,8 @@ type HistoryRow = {
+   messages: Message[];
+   activity: string;
+   settled: boolean;
++  sideChat?: boolean;
++  parentThreadId?: string | null;
+ };
+ type Snapshot = {
+   version: string;

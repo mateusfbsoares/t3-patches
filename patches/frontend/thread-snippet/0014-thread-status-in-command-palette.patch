@@ -1,5 +1,5 @@
 diff --git a/apps/web/src/components/CommandPalette.browser.test.tsx b/apps/web/src/components/CommandPalette.browser.test.tsx
-index 59c8cf3c490..9c25708546c 100644
+index 59c8cf3c490..270c82032dc 100644
 --- a/apps/web/src/components/CommandPalette.browser.test.tsx
 +++ b/apps/web/src/components/CommandPalette.browser.test.tsx
 @@ -231,8 +231,8 @@ describe("CommandPalette open intents", () => {
@@ -17,15 +17,15 @@ index 59c8cf3c490..9c25708546c 100644
      await expect.element(options.nth(0)).toMatchTextContent("The café is open");
      await expect.element(options.nth(1)).toMatchTextContent("The café menu");
      await expect.element(options.nth(2)).toMatchTextContent("Café renovation");
-+    // A settled row says so, whether the app has it loaded or only the history does.
-+    await expect.element(options.nth(0)).toMatchTextContent("Settled");
++    // A settled row says so on the trailing side, whether loaded or only from history.
++    await expect.element(options.nth(0)).toMatchTextContent(/The café is open.*Settled/);
 +    await expect.element(options.nth(1)).not.toMatchTextContent("Settled");
-+    await expect.element(options.nth(2)).toMatchTextContent("Settled");
++    await expect.element(options.nth(2)).toMatchTextContent(/Café renovation.*Settled/);
      await userEvent.keyboard("{Enter}");
      await vi.waitFor(() => expect(screen.router?.state.location.pathname).toBe("/local/alpha-1"));
    });
 diff --git a/apps/web/src/components/CommandPaletteThreadItems.tsx b/apps/web/src/components/CommandPaletteThreadItems.tsx
-index 37d6dde6ba8..01fc9b8d1dc 100644
+index 37d6dde6ba8..e3c6395b93c 100644
 --- a/apps/web/src/components/CommandPaletteThreadItems.tsx
 +++ b/apps/web/src/components/CommandPaletteThreadItems.tsx
 @@ -14,12 +14,13 @@ import {
@@ -37,7 +37,7 @@ index 37d6dde6ba8..01fc9b8d1dc 100644
  import { useNavigate } from "@tanstack/react-router";
  import * as Atom from "effect/reactivity/Atom";
 -import { MessageSquareIcon } from "lucide-react";
-+import { MessageSquareIcon, CheckIcon, ClockIcon } from "lucide-react";
++import { CheckIcon, ClockIcon, MessageSquareIcon } from "lucide-react";
  import { createContext, use, useState } from "react";
 -import { useGT, useMessages } from "gt-react";
 +import { T, useGT, useMessages } from "gt-react";
@@ -69,26 +69,26 @@ index 37d6dde6ba8..01fc9b8d1dc 100644
  /**
   * Every visible thread as a palette item. Its own hook, so the rows are cached on the
   * threads alone and keep their identity while the query changes.
-@@ -175,7 +194,12 @@ function useThreadActionItems(input: {
+@@ -175,11 +194,12 @@ function useThreadActionItems(input: {
        ...(activeThread ? { activeThread } : {}),
        projectByKey,
        icon: <MessageSquareIcon className={ITEM_ICON_CLASS} />,
 -      renderLeadingContent: (thread) => <ThreadRowLeadingStatus thread={thread} />,
-+      renderLeadingContent: (thread) => (
-+        <>
-+          <PaletteThreadShelf thread={thread} />
-+          <ThreadRowLeadingStatus thread={thread} />
-+        </>
-+      ),
        renderTrailingContent: (thread) => (
          <>
            <PaletteThreadPullRequestNumber thread={thread} />
-@@ -307,6 +331,8 @@ export function useCommandPaletteThreadItems(input: {
+           <ThreadRowTrailingStatus thread={thread} />
++          <ThreadRowLeadingStatus thread={thread} />
++          <PaletteThreadShelf thread={thread} />
+         </>
+       ),
+       renderDescription: (thread, { projectTitle }) => {
+@@ -307,6 +327,8 @@ export function useCommandPaletteThreadItems(input: {
          threadRef: ref,
          searchTerms: [title],
          icon: <MessageSquareIcon className={ITEM_ICON_CLASS} />,
 +        // Rows without an item are settled threads outside the loaded shelf.
-+        titleLeadingContent: <PaletteShelfLabel shelf="settled" />,
++        titleTrailingContent: <PaletteShelfLabel shelf="settled" />,
          ...item,
          timestamp: formatRelativeTimeLabel(activity, messages),
          ...(hit.source === "current" ? {} : { threadContentMatch: hit }),
