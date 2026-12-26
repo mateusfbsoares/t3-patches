@@ -71,18 +71,18 @@ index 75b6bfb2..7cd964fc 100644
  import type { TerminalContextDraft } from "../../lib/terminalContext";
  import type { ReviewCommentContext } from "../../reviewCommentContext";
  import { formatInlineContextReference } from "@t3tools/client-runtime/composer-editor/inline-context-references";
-@@ -444,7 +447,10 @@ export function restoreComposerDraft(
-   );
-   store.setReplyTo(draftTarget, current?.replyTo ?? snapshot.replyTo);
-   store.addImages(draftTarget, images);
--  store.addFiles(draftTarget, snapshot.files);
-+  store.addFiles(
-+    draftTarget,
-+    snapshot.files.filter((file) => !isUiContextFile(file)),
-+  );
-   store.setTerminalContexts(
-     draftTarget,
-     withRestored(current?.terminalContexts, snapshot.terminalContexts, (context) => context.id),
+@@ -436,6 +439,10 @@ export function restoreComposerDraft(
+   draftTarget: ScopedThreadRef | DraftId,
+-  snapshot: ComposerSendSnapshot,
++  stagedSnapshot: ComposerSendSnapshot,
+ ): ComposerImageAttachment[] {
++  const snapshot = {
++    ...stagedSnapshot,
++    files: stagedSnapshot.files.filter((file) => !isUiContextFile(file)),
++  };
+   const store = useComposerDraftStore.getState();
+   const current = store.getComposerDraft(draftTarget);
+   const images = snapshot.images.map(cloneComposerImageForRetry);
 @@ -538,33 +544,42 @@ export function prepareTurnAttachments(input: {
    readonly draftTarget: ComposerThreadTarget;
  }) {

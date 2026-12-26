@@ -10,6 +10,7 @@ one JSON file inside the custom frontend's folder, where the Thread Snippet patc
   thread-summaries --dry-run  list what would be generated, without calling a model
 """
 import concurrent.futures
+import contextlib
 import hashlib
 import json
 import os
@@ -20,6 +21,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 HOME = Path.home()
@@ -30,6 +32,7 @@ STATE = DATA / "t3code-thread-summaries"
 CONFIG_FILE = CONFIG / "t3code-thread-summaries/config.json"
 OUTPUT = DATA / "t3code-custom-ui/frontend/thread-summaries.json"
 SAVED = STATE / "summaries.json"
+SAVED_NATIVE_TITLES = STATE / "native-titles.json"
 
 DEFAULTS = {
     "provider": "claude",  # or "codex"
@@ -40,22 +43,29 @@ DEFAULTS = {
     # Names you use, spelled right, so a misheard one in a dictated prompt is recognized.
     "names": ["T3 Code", "Claude", "Codex"],
 }
-# Change it to regenerate everything after editing the instructions below.
+# Bump only when existing summaries need a full refresh.
 PROMPT_VERSION = "4"
 POLL_SECONDS = 2
 CALL_TIMEOUT_SECONDS = 90
 PARALLEL_CALLS = 2
 RETRY_SECONDS = (60, 300, 900, 3600)
 TITLE_LIMIT = 70
+TOPIC_LIMIT = 43
+TOPIC_SHIFT_PROMPTS = 3
 DESCRIPTION_LIMIT = 400
 ENDED = {"completed", "cancelled", "failed", "interrupted", "rolled_back"}
 
 INSTRUCTIONS = """You write sidebar labels for chat threads between a person and a coding agent.
 The person scans a narrow list of many threads and needs to recognize each one and its context in one second.
 
-Return two fields:
-- title: 3 to 7 words, no final period. Clearly name the specific feature, UI element, or topic so the thread is recognizable on its own.
-- description: one plain sentence of at most 22 words adding context beyond the title without repeating it.
+Return three fields:
+- topic: the enduring subject of the conversation in 2 to 5 words. Name the actual project, feature, decision or problem that gives the work its context. When an established topic is supplied, return an empty string to keep it.
+- focus: the current distinct workstream or question within that topic, in 2 to 5 words, or an empty string if the topic already covers it. Keep the previous focus if the latest prompt is a refinement, minor step, status question or correction within it.
+- description: one plain sentence of at most 22 words adding context beyond the combined title without repeating it.
+
+Use the prompts together to infer the subject. A detailed request under a broader feature belongs in the focus or description. Keep the topic through follow-ups, implementation details, verification, errors and brief detours.
+With an established topic, propose a replacement only when reassessment is allowed and the three most recent user prompts each advance the same substantially unrelated subject. A later detail, new phase of the same work or single unrelated prompt is insufficient. After a sustained switch, make the new subject the topic and use the focus only for a distinct current question within it.
+Do not put arrows, pipes, or the description in either title field. For example, for a conversation on thread title history whose latest question is about testing it, use topic "Thread title history" with no focus. If the conversation is about thread titles more broadly and has shifted its attention to history, use topic "Thread titles" and focus "History".
 
 Match the state you are given:
 - working: what is currently being done or investigated.
@@ -64,7 +74,7 @@ Match the state you are given:
 
 Rules for clarity:
 - Prompts are often dictated or refer to things on screen ("this", "that") and can contain misheard words ("model" for "modal", "Tistory code" for "T3 Code"). When the answer names the real feature, UI element, or topic, trust the answer and known names over the prompt and the initial title.
-- Title and description must refer to the same thing consistently.
+- Describe the current work within the thread's broader context.
 - Use plain, user-facing language. Omit commit hashes, build numbers, file paths, timestamps, and code/CSS jargon unless they are the main point.
 - Use the language the person writes in.
 - Never start with "The user", "The agent", "The assistant", or "This thread". No Markdown, links, or quotes.
@@ -72,8 +82,10 @@ Rules for clarity:
 
 SCHEMA = {
     "type": "object",
-    "properties": {"title": {"type": "string"}, "description": {"type": "string"}},
-    "required": ["title", "description"],
+    "properties": {
+        "topic": {"type": "string"}, "focus": {"type": "string"}, "description": {"type": "string"},
+    },
+    "required": ["topic", "focus", "description"],
     "additionalProperties": False,
 }
 
@@ -105,6 +117,72 @@ def connect():
     db = sqlite3.connect(f"file:{USERDATA / 'statev2.sqlite'}?mode=ro", uri=True, timeout=5)
     db.execute("pragma query_only = on")
     return db
+
+
+def timestamp():
+    return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+class NativeTitles:
+    """Read the durable thread titles without asking a model or editing T3 Code's database."""
+
+    def __init__(self):
+        saved = read_json(SAVED_NATIVE_TITLES, {})
+        self.sequence = saved.get("sequence", 0)
+        self.threads = saved.get("threads", {})
+        self.reconcile = True
+
+    def refresh(self, db):
+        high_water = db.execute("select coalesce(max(sequence), 0) from orchestration_events").fetchone()[0]
+        reset = high_water < self.sequence
+        start = 0 if reset else self.sequence
+        rows = db.execute(
+            "select stream_id, event_type, occurred_at, json_extract(payload_json, '$.title')"
+            " from orchestration_events where sequence > ? and sequence <= ?"
+            " and aggregate_kind = 'thread'"
+            " and event_type in ('thread.created', 'thread.metadata-updated', 'thread.deleted')"
+            " order by sequence",
+            (start, high_water),
+        ).fetchall()
+        current = None
+        if self.reconcile or reset:
+            current = db.execute(
+                "select thread_id, title, updated_at from orchestration_v2_projection_threads"
+                " where deleted_at is null"
+            ).fetchall()
+        changed = reset
+        for thread_id, kind, at, title in rows:
+            if kind == "thread.deleted":
+                changed = self.threads.pop(thread_id, None) is not None or changed
+            elif isinstance(title, str) and title.strip():
+                history = self.threads.setdefault(thread_id, [])
+                if reset and [at, title] in history:
+                    continue
+                if not history or history[-1][1] != title:
+                    history.append([at, title])
+                    changed = True
+        if current is not None:
+            active = {thread_id for thread_id, _, _ in current}
+            for thread_id in self.threads.keys() - active:
+                del self.threads[thread_id]
+                changed = True
+            for thread_id, title, at in current:
+                history = self.threads.setdefault(thread_id, [])
+                if title and (not history or history[-1][1] != title):
+                    history.append([at, title])
+                    changed = True
+            self.reconcile = False
+        self.sequence = high_water
+        return changed
+
+
+def previous_titles(native, generated):
+    """Merge the two sources and collapse repetitions from adjacent events."""
+    titles = []
+    for _, title in sorted([*native, *generated], key=lambda entry: entry[0]):
+        if not titles or titles[-1] != title:
+            titles.append(title)
+    return titles[::-1]
 
 
 def is_prompt(message):
@@ -172,9 +250,16 @@ def last_answer(db, run_id):
     return ""
 
 
-def build_prompt(db, title, state, names):
+def build_prompt(db, title, state, names, previous, allow_new_topic):
     answer = last_answer(db, state["run"])
-    parts = [f"State: {state['state']}", f"Initial title (may be stale): {title}"]
+    parts = [f"State: {state['state']}", f"T3 Code title (may be stale): {title}"]
+    if previous.get("topic"):
+        parts.append(f"Established topic: {previous['topic']}")
+        if previous.get("focus"):
+            parts.append(f"Previous focus: {previous['focus']}")
+        parts.append(f"Topic reassessment allowed: {'yes' if allow_new_topic else 'no'}")
+    elif previous.get("title") or previous.get("subtitle"):
+        parts.append(f"Previous label (may be too narrow): {previous.get('title') or previous['subtitle']}")
     if names:
         parts.append("Known names: " + ", ".join(names))
     earlier = [clip(message["text"], 500) for _, message in reversed(state["prompts"][1:])]
@@ -252,19 +337,31 @@ def tidy(text, limit):
     return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
 
 
-def generate(config, prompt):
+def generate(config, prompt, established_topic, allow_new_topic):
     ask = {"claude": ask_claude, "codex": ask_codex}[config["provider"]]
     labels, cost = ask(config, prompt)
-    title = tidy(labels["title"], TITLE_LIMIT).rstrip(".")
+    proposed_topic = tidy(labels["topic"], TOPIC_LIMIT).rstrip(".")
+    topic = (proposed_topic if allow_new_topic else "") or established_topic
+    focus = tidy(labels["focus"], TITLE_LIMIT - len(topic) - len(" → ")).rstrip(".")
+    if focus.casefold() == topic.casefold():
+        focus = ""
+    title = f"{topic} → {focus}" if focus else topic
     description = tidy(labels["description"], DESCRIPTION_LIMIT)
-    if not title or not description:
+    if not topic or not description:
         raise RuntimeError("the model returned an empty label")
-    return {"title": title, "description": description}, cost
+    return {"title": title, "topic": topic, "focus": focus, "description": description}, cost
 
 
 class Watcher:
     def __init__(self):
         self.saved = read_json(SAVED, {})
+        self.native_titles = NativeTitles()
+        # Earlier releases retained only the most recent generated title.
+        observed_at = timestamp()
+        for entry in self.saved.values():
+            title = entry.get("title") or entry.get("subtitle")
+            if title and "titleHistory" not in entry:
+                entry["titleHistory"] = [[observed_at, title]]
         self.seen = {}  # settled thread -> updated_at already checked
         self.failures = 0
         self.paused_until = 0.0
@@ -301,6 +398,9 @@ class Watcher:
 
     def publish(self):
         write_json(SAVED, self.saved)
+        write_json(SAVED_NATIVE_TITLES, {
+            "sequence": self.native_titles.sequence, "threads": self.native_titles.threads,
+        })
         if OUTPUT.parent.is_dir():
             environment = (USERDATA / "environment-id").read_text().strip()
             threads = {
@@ -311,21 +411,59 @@ class Watcher:
                 for thread_id, entry in self.saved.items()
                 if (entry.get("title") or entry.get("subtitle")) and entry.get("description")
             }
-            write_json(OUTPUT, {"version": 1, "environmentId": environment, "threads": threads})
+            native = self.native_titles.threads
+            history = {
+                thread_id: previous_titles(
+                    native.get(thread_id, []),
+                    self.saved.get(thread_id, {}).get("titleHistory", []),
+                )
+                for thread_id in native.keys() | self.saved.keys()
+            }
+            write_json(OUTPUT, {
+                "version": 1, "environmentId": environment, "threads": threads, "titleHistory": history,
+            })
+
+    def refresh_native_titles(self):
+        with contextlib.closing(connect()) as db:
+            db.execute("begin")
+            return self.native_titles.refresh(db)
+
+    def save_summary(self, thread_id, labels, state):
+        previous = self.saved.get(thread_id, {})
+        history = previous.get("titleHistory", [])
+        title = labels["title"]
+        if not history or history[-1][1] != title:
+            history.append([timestamp(), title])
+        topic_prompt_at = previous.get("topicPromptAt")
+        if labels["topic"] != previous.get("topic") or not topic_prompt_at:
+            topic_prompt_at = state["prompts"][0][0]
+        self.saved[thread_id] = {
+            **labels, "key": state["key"], "titleHistory": history, "topicPromptAt": topic_prompt_at,
+        }
 
     def step(self):
         """Generates one small batch. Returns whether there may be more to do."""
         config = {**DEFAULTS, **read_json(CONFIG_FILE, {})}
-        db = connect()
-        try:
+        with contextlib.closing(connect()) as db:
             jobs = self.pending(db, config)[:PARALLEL_CALLS]
-            batch = [(job[1], job[3], build_prompt(db, job[2], job[3], config["names"])) for job in jobs]
-        finally:
-            db.close()  # never hold a read open during a model call
+            batch = []
+            for _, thread_id, title, state in jobs:
+                previous = self.saved.get(thread_id, {})
+                topic = previous.get("topic", "")
+                prompts = state["prompts"]
+                allow_new_topic = not topic or (
+                    len(prompts) >= TOPIC_SHIFT_PROMPTS
+                    and prompts[TOPIC_SHIFT_PROMPTS - 1][0] > previous.get("topicPromptAt", "")
+                )
+                prompt = build_prompt(db, title, state, config["names"], previous, allow_new_topic)
+                batch.append((thread_id, state, prompt, topic, allow_new_topic))
         if not batch:
             return False
         with concurrent.futures.ThreadPoolExecutor(PARALLEL_CALLS) as pool:
-            calls = [(t, s, pool.submit(generate, config, prompt)) for t, s, prompt in batch]
+            calls = [
+                (thread_id, state, pool.submit(generate, config, prompt, topic, allow_new_topic))
+                for thread_id, state, prompt, topic, allow_new_topic in batch
+            ]
         error = None
         for thread_id, state, call in calls:
             try:
@@ -333,7 +471,7 @@ class Watcher:
             except Exception as reason:  # any failure keeps the old labels and retries later
                 error = reason
                 continue
-            self.saved[thread_id] = {**labels, "key": state["key"]}
+            self.save_summary(thread_id, labels, state)
             log(f"{state['state']} {thread_id[:8]} ${cost:.4f}")
         self.publish()
         if error is None:
@@ -356,22 +494,27 @@ def main():
         for _, thread_id, title, state in watcher.pending(db, {**DEFAULTS, **read_json(CONFIG_FILE, {})}):
             print(state["state"], thread_id[:8], title)
         return 0
-    watcher.publish()
     if "--once" in sys.argv:
+        watcher.refresh_native_titles()
+        watcher.publish()
         while watcher.step():
             pass
         return 1 if watcher.failures else 0
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    publish_needed = True
     while True:
         more = False
-        if time.monotonic() >= watcher.paused_until:
-            try:
+        try:
+            publish_needed = watcher.refresh_native_titles() or publish_needed
+            if publish_needed or (not OUTPUT.exists() and OUTPUT.parent.is_dir()):
+                watcher.publish()
+                publish_needed = False
+            if time.monotonic() >= watcher.paused_until:
                 more = watcher.step()
-            except (sqlite3.Error, OSError) as reason:  # T3 Code is updating or closed
+        except (sqlite3.Error, OSError) as reason:  # T3 Code is updating or closed
+            if time.monotonic() >= watcher.paused_until:
                 log(f"{type(reason).__name__}: {reason}")
                 watcher.paused_until = time.monotonic() + 30
-        if not OUTPUT.exists() and OUTPUT.parent.is_dir():
-            watcher.publish()
         if not more:
             time.sleep(POLL_SECONDS)
 

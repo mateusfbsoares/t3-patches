@@ -2,12 +2,13 @@
 
 A small local service that writes a fresh title and description for [Thread Snippet](../../patches/frontend/thread-snippet) to show on every thread:
 
-- **Title:** what the thread is about now (the current topic or step), in a few words. Replaces T3 Code's own title in the sidebar, hovers and chat header.
+- **Title:** the thread's main topic, followed by an arrow and the current focus when it adds useful context. At least three subsequent user prompts are needed before the model can move the title to a sustained new topic. Existing summaries adopt this format on their next normal refresh.
 - **Description:** one sentence on what is being done, was just done, or how the thread ended.
+- **Title history:** reads earlier native titles from T3 Code's local event log and keeps each generated title change on disk. Older versions saved only the latest generated title. Backfilling native titles and saving generated titles require no extra model calls.
 
 It never edits T3 Code's database. Without this service, rows keep T3 Code's own title and show the start of the latest message underneath instead.
 
-**This one uses AI.** Each time you send a prompt, an answer ends or a thread is settled, it sends the thread's title, its last four prompts and the latest answer, all shortened, to the provider you choose, through that provider's own command-line tool and your existing login. That applies to every thread, including ones that ran on another provider. Nothing else in this repository calls a model.
+**This one uses AI.** Each time you send a prompt, an answer ends or a thread is settled, it sends the thread's title, the previous generated topic and focus, its last four prompts and the latest answer, all shortened, to the provider you choose, through that provider's own command-line tool and your existing login. That applies to every thread, including ones that ran on another provider. Nothing else in this repository calls a model.
 
 ## Use
 

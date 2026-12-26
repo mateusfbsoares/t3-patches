@@ -3,11 +3,12 @@
 Replaces each thread's stale title with a live generated title and description, in **Inbox**, **Working**, **Snoozed**, **Archived**, **Settled**, thread groups, every hover, the chat header, the composer's `@` picker, thread chips and the command palette:
 
 ```text
-Adding time labels to hovers
+Thread hovers → Time labels
 Showing how long each thread has been working, snoozed or settled.
 ```
 
-- **Title and description (shown in full):** regenerated when you send a prompt, an answer ends or the thread is settled. They come from the optional [Thread Summaries](../../../services/thread-summaries) service, which uses a low-usage AI model. The title wraps onto as many lines as it needs; only a card set to one fixed height, or with the title on its top or bottom line, still cuts it. On hover, a row that shares the title's line with its buttons (grouped, settled and snoozed rows) cuts the title at the lines it already had, so nothing below it moves.
+- **Title and description (shown in full):** regenerated when you send a prompt, an answer ends or the thread is settled. The title keeps the main topic and adds a distinct current focus after an arrow when useful. The labels come from the optional [Thread Summaries](../../../services/thread-summaries) service, which uses a low-usage AI model. The title wraps onto as many lines as it needs; only a card set to one fixed height, or with the title on its top or bottom line, still cuts it. On hover, a row that shares the title's line with its buttons (grouped, settled and snoozed rows) cuts the title at the lines it already had, so nothing below it moves.
+- **Previous titles:** the sidebar details card and the chat header title show a scrollable history, newest first. The history includes local T3 Code titles from the event log and each generated title saved by the service from this patch onward.
 - **Manual rename lock:** renaming a thread manually—or clicking the discreet anchor button right after its title in the sidebar—keeps that title permanently everywhere (sidebar, hovers, chat header, pop-out window list, `@` picker, thread chips and command palette) while still keeping its generated description live. Click the anchor again, or right-click the thread (or open the header title menu) and choose **Resume generated title** (or **Regenerate title**), to return to live generated titles.
 - **Details line:** the row layout's bottom line comes last, after the description, with the device name in a smaller font.
 - **Without that service**, or before it reaches a thread, rows keep T3 Code's own title, and the description is the start of the latest message (`You:` marks a prompt). That needs no AI.

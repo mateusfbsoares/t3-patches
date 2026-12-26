@@ -6,4 +6,4 @@ systemctl --user disable --now t3code-thread-summaries.service || true
 rm -f "${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/t3code-thread-summaries.service"
 systemctl --user daemon-reload
 rm -f "$DATA/t3code-custom-ui/frontend/thread-summaries.json"
-rm -f "$DATA/t3code-thread-summaries/"{summaries,schema}.json
+rm -f "$DATA/t3code-thread-summaries/"{summaries,native-titles,schema}.json
