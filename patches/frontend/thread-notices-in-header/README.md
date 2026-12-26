@@ -1,6 +1,6 @@
 # Thread Notices in Header
 
-"Thread completed", "Approval needed", "Input needed" and the other thread notices show as a small pill in the empty part of the chat header, between the thread title and the header buttons, instead of a toast floating over the window.
+"Thread completed", "Approval needed", "Input needed" and the other thread notices show as a pill that fills the empty part of the chat header, between the thread title and the header buttons, instead of a toast floating over the window.
 
 - A completed thread that is settled, by itself or by you, also carries a **Settled** label, added even if it is settled after the notice appears. The fallback toast and system notification say "Thread completed and settled" if it is already settled by then.
 - With [Thread Snippet](../thread-snippet) installed, hover a completion notice to read the full thread title and description. The preview refreshes as later answers update the description.

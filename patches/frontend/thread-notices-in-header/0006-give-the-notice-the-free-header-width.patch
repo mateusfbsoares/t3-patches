@@ -1,0 +1,120 @@
+diff --git a/apps/web/src/components/chat/ChatHeader.tsx b/apps/web/src/components/chat/ChatHeader.tsx
+index 8a28ed6834f..9a6352582b3 100644
+--- a/apps/web/src/components/chat/ChatHeader.tsx
++++ b/apps/web/src/components/chat/ChatHeader.tsx
+@@ -324,6 +324,8 @@ export const ChatHeader = memo(function ChatHeader({
+       ref={breadcrumbContainerRef}
+       className={cn(
+         "@container/chat-header flex min-w-0 flex-1 items-center gap-2 sm:gap-3",
++        // With a notice up, the title takes only what it needs.
++        "[&:has(>[data-slot=header-thread-notices])>:first-child]:flex-initial",
+         rightPanelOpen ? "pr-10" : "pr-24",
+       )}
+       onContextMenu={handleHeaderContextMenu}
+diff --git a/apps/web/src/components/chat/HeaderThreadNotices.tsx b/apps/web/src/components/chat/HeaderThreadNotices.tsx
+index 83cb5708f9c..4e2bbd1c347 100644
+--- a/apps/web/src/components/chat/HeaderThreadNotices.tsx
++++ b/apps/web/src/components/chat/HeaderThreadNotices.tsx
+@@ -38,7 +38,11 @@ function CompletedThreadPreview({
+   );
+ }
+ 
+-function NoticeRow(props: { notice: HeaderThreadNotice; onOpened?: () => void }) {
++function NoticeRow(props: {
++  notice: HeaderThreadNotice;
++  className?: string;
++  onOpened?: () => void;
++}) {
+   const gt = useGT();
+   const { notice } = props;
+   // Read live: a thread can settle itself before this notice shows, or be settled after.
+@@ -53,12 +57,12 @@ function NoticeRow(props: { notice: HeaderThreadNotice; onOpened?: () => void })
+     <>
+       <span className="shrink-0">{notice.icon}</span>
+       <span className="min-w-0 truncate font-medium text-foreground">{notice.title}</span>
+-        {settled ? (
+-          <span className="flex shrink-0 items-center gap-0.5 rounded-full bg-foreground/10 px-1.5 font-medium text-[11px] text-foreground leading-4">
+-            <CheckCheckIcon aria-hidden className="size-3" />
+-            {gt`Settled`}
+-          </span>
+-        ) : null}
++      {settled ? (
++        <span className="flex shrink-0 items-center gap-0.5 rounded-full bg-foreground/10 px-1.5 font-medium text-[11px] text-foreground leading-4">
++          <CheckCheckIcon aria-hidden className="size-3" />
++          {gt`Settled`}
++        </span>
++      ) : null}
+       {notice.description ? (
+         <span className="min-w-0 truncate text-muted-foreground">{notice.description}</span>
+       ) : null}
+@@ -80,6 +84,7 @@ function NoticeRow(props: { notice: HeaderThreadNotice; onOpened?: () => void })
+       className={cn(
+         "flex h-6 min-w-0 items-center gap-1 rounded-full border pr-1 pl-2 text-xs",
+         toneClass[notice.tone],
++        props.className,
+       )}
+     >
+       {openButton ? (
+@@ -141,11 +146,12 @@ export function HeaderThreadNotices(props: { className?: string }) {
+     <div
+       data-slot="header-thread-notices"
+       className={cn(
+-        "relative flex min-w-0 max-w-[min(28rem,45%)] shrink items-center gap-1 [-webkit-app-region:no-drag]",
++        // Everything the title leaves free, and never squeezed out by a long one.
++        "relative flex min-w-[min(16rem,35%)] flex-1 items-center gap-1 [-webkit-app-region:no-drag]",
+         props.className,
+       )}
+     >
+-      <NoticeRow notice={newest} />
++      <NoticeRow notice={newest} className="flex-1" />
+       {older.length > 0 ? (
+         <div
+           className="relative shrink-0"
+diff --git a/apps/web/src/components/chat/headerThreadNotices.browser.test.tsx b/apps/web/src/components/chat/headerThreadNotices.browser.test.tsx
+index 82025cf6804..b8016617a6b 100644
+--- a/apps/web/src/components/chat/headerThreadNotices.browser.test.tsx
++++ b/apps/web/src/components/chat/headerThreadNotices.browser.test.tsx
+@@ -181,11 +181,15 @@ it("shows the complete title and refreshes the description while a completion no
+   const title = "The complete title " + "with a detail ".repeat(10) + "at the end";
+   const summary = { title, description: "The first answer" };
+   const fetch = globalThis.fetch;
+-  const fetchSummary = vi.spyOn(globalThis, "fetch").mockImplementation((input, options) =>
+-    input === "/thread-summaries.json"
+-      ? Promise.resolve(Response.json({ environmentId, threads: { "hover-completion": summary } }))
+-      : fetch(input, options),
+-  );
++  const fetchSummary = vi
++    .spyOn(globalThis, "fetch")
++    .mockImplementation((input, options) =>
++      input === "/thread-summaries.json"
++        ? Promise.resolve(
++            Response.json({ environmentId, threads: { "hover-completion": summary } }),
++          )
++        : fetch(input, options),
++    );
+   using _fetch = { [Symbol.dispose]: () => fetchSummary.mockRestore() };
+   await using _screen = await render(
+     <SharedTooltipProvider>
+@@ -214,3 +218,22 @@ it("shows the complete title and refreshes the description while a completion no
+   await button.click();
+   expect(open).toHaveBeenCalledOnce();
+ });
++
++it("gives the notice all the room the title leaves free", async () => {
++  await page.viewport(1200, 400);
++  using _notices = { [Symbol.dispose]: () => headerThreadNotices.closeAll() };
++  await using screen = await render(<Header />);
++  add("Short");
++  await expect.element(page.getByRole("button", { name: "Thread completed: Short" })).toBeVisible();
++  const notice = screen.container.querySelector('[data-slot="header-thread-notices"]')!;
++  const header = notice.parentElement!;
++  const style = getComputedStyle(header);
++  const free =
++    header.getBoundingClientRect().right -
++    Number.parseFloat(style.paddingRight) -
++    header.firstElementChild!.getBoundingClientRect().right -
++    Number.parseFloat(style.columnGap);
++  expect(notice.getBoundingClientRect().width).toBeCloseTo(free, 0);
++  const pill = notice.querySelector("[data-header-thread-notice]")!;
++  expect(pill.getBoundingClientRect().width).toBeCloseTo(free, 0);
++});
