@@ -1,0 +1,50 @@
+diff --git a/apps/web/src/components/ChatView.tsx b/apps/web/src/components/ChatView.tsx
+index 7677221f3a1..10173b975ae 100644
+--- a/apps/web/src/components/ChatView.tsx
++++ b/apps/web/src/components/ChatView.tsx
+@@ -7,6 +7,7 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell
+ import { msg, useGT, useMessages, plural, part as gtPart } from "gt-react";
+ import { resolveThreadOrigin } from "@t3tools/client-runtime/thread-origin";
+ import { useThreadTitle } from "../state/threadTitles";
++import { isModelPickerOpen } from "../modelPickerVisibility";
+ import { ChildThreadApprovals } from "./chat/ChildThreadApprovals";
+ import {
+   draftRuntimeModeLimitsInstance,
+@@ -3355,7 +3356,8 @@ export default function ChatView(props: ChatViewProps) {
+       previewOpen: previewPanelOpen,
+       rightPanelOpen,
+       editableFocus: isEditableFocused(eventTarget),
+-      modelPickerOpen: composerRef.current?.isModelPickerOpen() ?? false,
++      modelPickerOpen:
++        (composerRef.current?.isModelPickerOpen() ?? false) || isModelPickerOpen(ownerDocument),
+       composerFocus:
+         activeElement?.getAttribute("data-testid") === "composer-editor" &&
+         isInSideChatPane(activeElement) === embedded,
+diff --git a/apps/web/src/components/sidebar/SidebarThreadModelPicker.browser.test.tsx b/apps/web/src/components/sidebar/SidebarThreadModelPicker.browser.test.tsx
+index 9c1d442fece..debedcae38d 100644
+--- a/apps/web/src/components/sidebar/SidebarThreadModelPicker.browser.test.tsx
++++ b/apps/web/src/components/sidebar/SidebarThreadModelPicker.browser.test.tsx
+@@ -10,6 +10,7 @@ import { page, userEvent } from "vite-plus/test/browser";
+ import "~/index.css";
+ import { render } from "../../../test/render";
+ import { useComposerDraftStore } from "../../composerDraftStore";
++import { isModelPickerOpen } from "../../modelPickerVisibility";
+ import { serverEnvironment } from "../../state/server";
+ import { makeThreadFixture } from "../../test-fixtures";
+ import { readProviderLocks, setProviderLock } from "../chat/providerLocks";
+@@ -146,6 +147,7 @@ it("opens the model picker on left-click, supports Ctrl+Shift+H/J/K/L + Enter, a
+   await screen.getByTestId("sidebar-thread-model").click();
+   const search = page.getByPlaceholder("Search models...");
+   await expect.element(search).toBeVisible();
++  expect(isModelPickerOpen()).toBe(true);
+   expect(onOpenRow).not.toHaveBeenCalled();
+ 
+   // Navigate to GPT-5.4 Mini with Ctrl+Shift+J, pick it with Enter, move to High effort and close with Enter.
+@@ -158,6 +160,7 @@ it("opens the model picker on left-click, supports Ctrl+Shift+H/J/K/L + Enter, a
+   await userEvent.keyboard("{Control>}{Shift>}J{/Shift}{/Control}{Enter}");
+ 
+   await expect.element(search).not.toBeInTheDocument();
++  expect(isModelPickerOpen()).toBe(false);
+   expect(onOpenRow).not.toHaveBeenCalled();
+   await expect.element(screen.getByTestId("sidebar-thread-model")).toHaveTextContent("5.4 Mini High");
+ 
