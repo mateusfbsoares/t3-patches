@@ -30,7 +30,15 @@ def log(message):
     print(message, file=sys.stderr, flush=True)
 
 
+last_pruned = None
+
+
 def prune():
+    global last_pruned
+    now = time.monotonic()
+    if last_pruned is not None and now - last_pruned < 3600:
+        return
+    last_pruned = now
     cutoff = time.time() - KEEP_DAYS * 86400
     for path in FOLDER.glob("*.txt"):
         try:

@@ -1,0 +1,979 @@
+diff --git a/apps/web/src/components/chat/ChatHeader.browser.test.tsx b/apps/web/src/components/chat/ChatHeader.browser.test.tsx
+index ecb6387bf3..e32a0d4876 100644
+--- a/apps/web/src/components/chat/ChatHeader.browser.test.tsx
++++ b/apps/web/src/components/chat/ChatHeader.browser.test.tsx
+@@ -11,7 +11,7 @@ const { openMenu, readMenu, readLocalApi, threadShell } = vi.hoisted(() => ({
+ }));
+ vi.mock(import("../../state/entities"), async (importOriginal) => ({
+   ...(await importOriginal()),
+-  useThreadShell: () => threadShell() as never,
++  useQuietThreadShell: () => threadShell() as never,
+   useServerConfigEnvironmentIds: () => new Set([EnvironmentId.make("environment")]),
+ }));
+ vi.mock(import("~/localApi"), async (importOriginal) => ({
+diff --git a/apps/web/src/components/chat/ChatHeader.tsx b/apps/web/src/components/chat/ChatHeader.tsx
+index 39aa8ab374..e0320118aa 100644
+--- a/apps/web/src/components/chat/ChatHeader.tsx
++++ b/apps/web/src/components/chat/ChatHeader.tsx
+@@ -42,7 +42,7 @@ import { MiddleTruncate } from "../ui/middle-truncate";
+ import { toastManager } from "../ui/toast";
+ import { useThreadActionMenu } from "~/hooks/useThreadActionMenu";
+ import { readLocalApi } from "~/localApi";
+-import { useProjects, useServerConfigEnvironmentIds, useThreadShell } from "../../state/entities";
++import { useProjects, useServerConfigEnvironmentIds, useQuietThreadShell } from "../../state/entities";
+ import { ThreadGroupPath } from "../ThreadGroupPath";
+ import { useProjectIconFallbacks } from "../../state/projects";
+ import { threadEnvironment } from "../../state/threads";
+@@ -151,7 +151,7 @@ export const ChatHeader = memo(function ChatHeader({
+     activeThreadEnvironmentId,
+     AuthOrchestrationOperateScope,
+   );
+-  const thread = useThreadShell(isServerThread ? activeThreadRef : null);
++  const thread = useQuietThreadShell(isServerThread ? activeThreadRef : null);
+   const hasServerConfig = useServerConfigEnvironmentIds().has(activeThreadEnvironmentId);
+   const now = new Date(
+     useNowAfterDeadlines([
+diff --git a/apps/web/src/components/chat/RunUsageLine.tsx b/apps/web/src/components/chat/RunUsageLine.tsx
+index 86c84b7475..c66b333446 100644
+--- a/apps/web/src/components/chat/RunUsageLine.tsx
++++ b/apps/web/src/components/chat/RunUsageLine.tsx
+@@ -214,7 +214,7 @@ export function NewChatUsage({
+ function UsageRows({
+   threadId,
+   environmentId,
+-  interactive = threadId !== null,
++  interactive: interactiveProp,
+   compact = false,
+   className,
+   rows,
+@@ -230,6 +230,7 @@ function UsageRows({
+   readonly rows: ReadonlyArray<RunUsageGridRow>;
+   readonly ownLabel: string;
+ }) {
++  const interactive = interactiveProp ?? threadId !== null;
+   return (
+     <div
+       data-run-usage=""
+@@ -272,23 +273,16 @@ function SwitchableGrid({
+   const onUnlock = () => {
+     if (threadId !== null) setProviderLock(threadId, null);
+   };
+-  const { value, threadsOf } = useProviderThreads();
++  const { value, threadsOf, countsOf } = useProviderThreads();
+   const target = (row: RunUsageGridRow) => ({
+     driver: row.driver,
+     instanceId: row.instanceId,
+     pool: row.pool,
+   });
++  const counts = countsOf(rows.map(target));
+   return (
+     <RunUsageGrid
+-      rows={rows.map((row) => {
+-        const groups = threadsOf(target(row));
+-        return groups
+-          ? {
+-              ...row,
+-              threads: { working: groups.working.length, inbox: groups.inbox.length },
+-            }
+-          : row;
+-      })}
++      rows={counts ? rows.map((row, index) => ({ ...row, threads: counts[index]! })) : rows}
+       // The menu belongs to the sidebar's rows; the chat's rows only switch.
+       wrapRow={
+         value && compact
+@@ -452,14 +446,25 @@ function RunUsage({
+   const locale = useFormattingLocale();
+   const thread = useQuietThreadProjection(threadRef);
+   const threadShell = useQuietThreadShell(threadRef);
+-  const composerDraft = useComposerDraftStore((store) => store.getComposerDraft(threadRef));
++  // What is left describes the account now, so only the newest response follows model picks.
++  const newest =
++    thread?.projection.runs.findLast(
++      ({ completedAt, status }) => completedAt !== null && status !== "rolled_back",
++    )?.id === runId;
++  const queuedSelection = useComposerDraftStore((store) => {
++    if (!newest) return undefined;
++    const draft = store.getComposerDraft(threadRef);
++    return draft?.modelSelectionExplicit && draft.activeProvider
++      ? draft.modelSelectionByProvider[draft.activeProvider]
++      : undefined;
++  });
+   const providers = useAtomValue(serverEnvironment.providersValueAtom(threadRef.environmentId));
+   const providerInstances = useEnvironmentSettings(
+     threadRef.environmentId,
+     (settings) => settings.providerInstances,
+   );
+   const defaultTarget = useDefaultTarget(threadRef.environmentId, providers);
+-  const stored = useRunLimits();
++  const stored = useRunLimits(runId);
+   const knownResets = useKnownResets(threadRef.environmentId);
+   const now = Date.parse(`${useNowMinute()}:00Z`);
+   const text = usePlanText(now);
+@@ -474,28 +479,16 @@ function RunUsage({
+ 
+   const provider = providers?.find(({ instanceId }) => instanceId === run.providerInstanceId);
+   const driver = provider?.driver ?? run.providerInstanceId;
+-  // What is left describes the account now, not this turn, so only the newest response shows it.
+-  const newest =
+-    thread.projection.runs.findLast(
+-      ({ completedAt, status }) => completedAt !== null && status !== "rolled_back",
+-    )?.id === runId;
+   const resets = newest ? usableResets(knownResets, now) : [];
+   const selectedInstanceId =
+-    composerDraft?.modelSelectionExplicit === true && composerDraft.activeProvider
+-      ? composerDraft.activeProvider
+-      : (threadShell?.modelSelection.instanceId ?? run.providerInstanceId);
++    queuedSelection?.instanceId ?? threadShell?.modelSelection.instanceId ?? run.providerInstanceId;
+   const selectedModel =
+-    composerDraft?.modelSelectionExplicit === true && composerDraft.activeProvider
+-      ? (composerDraft.modelSelectionByProvider[composerDraft.activeProvider]?.model ??
+-        run.modelSelection.model)
+-      : (threadShell?.modelSelection.model ?? run.modelSelection.model);
++    queuedSelection?.model ?? threadShell?.modelSelection.model ?? run.modelSelection.model;
+   const selectedProvider = providers?.find(({ instanceId }) => instanceId === selectedInstanceId);
+   const selectedDriver = selectedProvider?.driver ?? driver;
+   // The newest response's row is what the next message uses; an older one, what its own run used.
+   const ownSelection = newest
+-    ? composerDraft?.modelSelectionExplicit === true && composerDraft.activeProvider
+-      ? composerDraft.modelSelectionByProvider[composerDraft.activeProvider]
+-      : (threadShell?.modelSelection ?? run.modelSelection)
++    ? (queuedSelection ?? threadShell?.modelSelection ?? run.modelSelection)
+     : run.modelSelection;
+   const ownProvider = newest ? selectedProvider : provider;
+   const ownEffort = getModelEffortLabel(ownSelection, ownProvider?.models, ownProvider?.driver);
+diff --git a/apps/web/src/components/chat/ThreadHighlightsLayer.tsx b/apps/web/src/components/chat/ThreadHighlightsLayer.tsx
+index e2d032d446..e7808bc473 100644
+--- a/apps/web/src/components/chat/ThreadHighlightsLayer.tsx
++++ b/apps/web/src/components/chat/ThreadHighlightsLayer.tsx
+@@ -57,6 +57,37 @@ interface HighlightGeometry {
+   inView: boolean;
+ }
+ 
++type HighlightRanges = { normal: Range[]; active: Range[] };
++const documentLayers = new WeakMap<Document, Map<symbol, HighlightRanges>>();
++
++function updateDocumentHighlights(doc: Document, layer: symbol, ranges: HighlightRanges | null) {
++  const owner = doc.defaultView as (Window & typeof globalThis) | null;
++  const registry = owner?.CSS?.highlights;
++  if (!registry || !owner?.Highlight) return;
++  let layers = documentLayers.get(doc);
++  if (!layers) {
++    if (!ranges) return;
++    layers = new Map();
++    documentLayers.set(doc, layers);
++  }
++  if (ranges) layers.set(layer, ranges);
++  else if (!layers.delete(layer)) return;
++  const paint = (name: string, kind: keyof HighlightRanges) => {
++    const combined = new owner.Highlight();
++    for (const ranges of layers.values()) {
++      for (const range of ranges[kind]) combined.add(range);
++    }
++    if (combined.size > 0) registry.set(name, combined);
++    else registry.delete(name);
++  };
++  paint("t3-thread-highlight", "normal");
++  paint("t3-thread-highlight-active", "active");
++}
++
++type ResolvedHighlight = Pick<HighlightGeometry, "highlight" | "range">;
++const NO_RESOLVED_HIGHLIGHTS: ResolvedHighlight[] = [];
++const NOTE_SURFACES = "[data-thread-details-card], [data-chat-composer-stack]";
++
+ interface MarginCardLayout {
+   geometry: HighlightGeometry;
+   cardTop: number;
+@@ -236,7 +267,9 @@ export function ThreadHighlightsLayer({
+   }, [embedded, hiddenThread, threadKey, view]);
+ 
+   const geometriesRef = useRef<HighlightGeometry[]>([]);
+-  geometriesRef.current = geometries;
++  useLayoutEffect(() => {
++    geometriesRef.current = geometries;
++  }, [geometries]);
+ 
+   const editInputRef = useRef<HTMLTextAreaElement | null>(null);
+   const noteInputRef = useRef<HTMLTextAreaElement | null>(null);
+@@ -277,10 +310,12 @@ export function ThreadHighlightsLayer({
+   const noteTabRef = useRef<HTMLButtonElement | null>(null);
+   const [noteTab, setNoteTab] = useState<NoteTabPlacement | null>(null);
+ 
+-  // The details card and the composer live outside the chat, so this watches the whole page.
++  // The details card and composer may mount outside the timeline.
+   useLayoutEffect(() => {
+     if (!viewport) return;
+     const doc = viewport.ownerDocument;
++    const owner = doc.defaultView;
++    if (!owner) return;
+     let rafId = 0;
+     const measure = () => {
+       rafId = 0;
+@@ -311,156 +346,200 @@ export function ThreadHighlightsLayer({
+       );
+     };
+     const schedule = () => {
+-      rafId ||= requestAnimationFrame(measure);
++      rafId ||= owner.requestAnimationFrame(measure);
+     };
+     measure();
+     const resizeObserver = new ResizeObserver(schedule);
+-    resizeObserver.observe(viewport);
+-    const mutationObserver = new MutationObserver(schedule);
+-    mutationObserver.observe(doc.body, {
+-      childList: true,
+-      subtree: true,
+-      attributes: true,
+-      attributeFilter: ["style"],
++    const styles = new MutationObserver(schedule);
++    const observeSurfaces = () => {
++      resizeObserver.disconnect();
++      styles.disconnect();
++      resizeObserver.observe(viewport);
++      for (const element of doc.querySelectorAll(NOTE_SURFACES)) {
++        resizeObserver.observe(element);
++        styles.observe(element, { attributes: true, attributeFilter: ["style", "class"] });
++      }
++    };
++    observeSurfaces();
++    const hasSurface = (node: Node) => {
++      if (node.nodeType !== Node.ELEMENT_NODE) return false;
++      const element = node as Element;
++      return element.matches(NOTE_SURFACES) || element.querySelector(NOTE_SURFACES) !== null;
++    };
++    const structure = new MutationObserver((records) => {
++      if (
++        records.some(
++          (record) =>
++            Array.from(record.addedNodes).some(hasSurface) ||
++            Array.from(record.removedNodes).some(hasSurface),
++        )
++      ) {
++        observeSurfaces();
++        schedule();
++      }
+     });
+-    // The card slides in: measure again once it stops moving.
+-    doc.addEventListener("transitionend", schedule, true);
+-    doc.addEventListener("animationend", schedule, true);
++    structure.observe(doc.body, { childList: true, subtree: true });
++    const onMotionEnd = (event: Event) => {
++      const target = event.target as Element | null;
++      if (target?.closest?.(NOTE_SURFACES)) schedule();
++    };
++    doc.addEventListener("transitionend", onMotionEnd, true);
++    doc.addEventListener("animationend", onMotionEnd, true);
+     return () => {
+-      if (rafId) cancelAnimationFrame(rafId);
++      if (rafId) owner.cancelAnimationFrame(rafId);
+       resizeObserver.disconnect();
+-      mutationObserver.disconnect();
+-      doc.removeEventListener("transitionend", schedule, true);
+-      doc.removeEventListener("animationend", schedule, true);
++      styles.disconnect();
++      structure.disconnect();
++      doc.removeEventListener("transitionend", onMotionEnd, true);
++      doc.removeEventListener("animationend", onMotionEnd, true);
+     };
+   }, [viewport, threadKey, annotations.length]);
+ 
+-  const recomputeLayout = useCallback(() => {
+-    if (!viewport) {
+-      setGeometries([]);
+-      setMarginLeft(null);
+-      return;
+-    }
++  const rangeCache = useRef<ResolvedHighlight[]>(NO_RESOLVED_HIGHLIGHTS);
++  const [resolved, setResolved] = useState(NO_RESOLVED_HIGHLIGHTS);
++  const [layer] = useState(() => Symbol());
++  const recomputeLayout = useCallback(
++    (resolve: boolean) => {
++      if (!viewport || highlights.length === 0) {
++        rangeCache.current = NO_RESOLVED_HIGHLIGHTS;
++        setResolved(NO_RESOLVED_HIGHLIGHTS);
++        setGeometries((current) => (current.length === 0 ? current : []));
++        setMarginLeft(null);
++        return;
++      }
+ 
+-    const vpRect = viewport.getBoundingClientRect();
+-    setViewportSize({ width: vpRect.width, height: vpRect.height });
++      const vpRect = viewport.getBoundingClientRect();
++      setViewportSize((current) =>
++        current.width === vpRect.width && current.height === vpRect.height
++          ? current
++          : { width: vpRect.width, height: vpRect.height },
++      );
+ 
+-    const lane = viewport.querySelector<HTMLElement>("[data-timeline-root]");
+-    if (lane) {
+-      const laneRect = lane.getBoundingClientRect();
+-      const rightSpace = vpRect.right - laneRect.right;
+-      if (rightSpace >= MARGIN_MIN_WIDTH) {
+-        setMarginLeft(laneRect.right - vpRect.left + 16);
++      const lane = viewport.querySelector<HTMLElement>("[data-timeline-root]");
++      if (lane) {
++        const laneRect = lane.getBoundingClientRect();
++        const rightSpace = vpRect.right - laneRect.right;
++        if (rightSpace >= MARGIN_MIN_WIDTH) {
++          setMarginLeft(laneRect.right - vpRect.left + 16);
++        } else {
++          setMarginLeft(null);
++        }
+       } else {
+         setMarginLeft(null);
+       }
+-    } else {
+-      setMarginLeft(null);
+-    }
+ 
+-    const nextGeometries: HighlightGeometry[] = [];
+-    for (const hl of highlights) {
+-      const range = resolveHighlightRange(viewport, hl);
+-      if (!range) continue;
+-      const rect = range.getBoundingClientRect();
+-      if (rect.width === 0 && rect.height === 0) continue;
+-      const anchorTop = rect.top - vpRect.top;
+-      const anchorBottom = rect.bottom - vpRect.top;
+-      const anchorLeft = rect.left - vpRect.left;
+-      const anchorRight = rect.right - vpRect.left;
+-      const inView = anchorBottom >= 0 && anchorTop <= vpRect.height;
+-      nextGeometries.push({
+-        highlight: hl,
+-        range,
+-        anchorTop,
+-        anchorBottom,
+-        anchorLeft,
+-        anchorRight,
+-        inView,
+-      });
+-    }
+-    setGeometries(nextGeometries);
+-  }, [viewport, highlights]);
++      const nextGeometries: HighlightGeometry[] = [];
++      if (resolve) {
++        rangeCache.current = highlights.flatMap((highlight) => {
++          const range = resolveHighlightRange(viewport, highlight);
++          return range ? [{ highlight, range }] : [];
++        });
++        setResolved(rangeCache.current);
++      }
++      for (const { highlight, range } of rangeCache.current) {
++        const rect = range.getBoundingClientRect();
++        if (rect.width === 0 && rect.height === 0) continue;
++        const anchorTop = rect.top - vpRect.top;
++        const anchorBottom = rect.bottom - vpRect.top;
++        const anchorLeft = rect.left - vpRect.left;
++        const anchorRight = rect.right - vpRect.left;
++        const inView = anchorBottom >= 0 && anchorTop <= vpRect.height;
++        nextGeometries.push({
++          highlight,
++          range,
++          anchorTop,
++          anchorBottom,
++          anchorLeft,
++          anchorRight,
++          inView,
++        });
++      }
++      setGeometries((current) =>
++        current.length === nextGeometries.length &&
++        current.every((item, index) => {
++          const next = nextGeometries[index]!;
++          return (
++            item.highlight === next.highlight &&
++            item.range === next.range &&
++            item.anchorTop === next.anchorTop &&
++            item.anchorBottom === next.anchorBottom &&
++            item.anchorLeft === next.anchorLeft &&
++            item.anchorRight === next.anchorRight &&
++            item.inView === next.inView
++          );
++        })
++          ? current
++          : nextGeometries,
++      );
++    },
++    [viewport, highlights],
++  );
+ 
+   useLayoutEffect(() => {
+-    recomputeLayout();
++    recomputeLayout(true);
+   }, [recomputeLayout]);
+ 
+-  // Keep CSS Custom Highlight API in sync with resolved ranges.
+   useEffect(() => {
+     if (!viewport) return;
+-    const activeId = editingHighlightId ?? hoveredId;
+-    if (geometries.length > 0) {
+-      viewport.setAttribute("data-thread-highlights", "");
+-    } else {
+-      viewport.removeAttribute("data-thread-highlights");
+-    }
+-
+-    const cssHighlights = typeof CSS !== "undefined" ? CSS.highlights : undefined;
+-    if (!cssHighlights || typeof Highlight === "undefined") {
+-      return () => {
+-        viewport.removeAttribute("data-thread-highlights");
+-      };
+-    }
+-
+-    const normalRanges: Range[] = [];
+-    const activeRanges: Range[] = [];
+-    for (const item of geometries) {
+-      if (item.highlight.id === activeId) {
+-        activeRanges.push(item.range);
+-      } else {
+-        normalRanges.push(item.range);
+-      }
+-    }
+-
+-    if (normalRanges.length > 0) {
+-      cssHighlights.set("t3-thread-highlight", new Highlight(...normalRanges));
+-    } else {
+-      cssHighlights.delete("t3-thread-highlight");
+-    }
+-
+-    if (activeRanges.length > 0) {
+-      cssHighlights.set("t3-thread-highlight-active", new Highlight(...activeRanges));
+-    } else {
+-      cssHighlights.delete("t3-thread-highlight-active");
+-    }
+-
+     return () => {
+-      cssHighlights.delete("t3-thread-highlight");
+-      cssHighlights.delete("t3-thread-highlight-active");
+       viewport.removeAttribute("data-thread-highlights");
++      updateDocumentHighlights(viewport.ownerDocument, layer, null);
+     };
+-  }, [viewport, geometries, hoveredId, editingHighlightId]);
++  }, [viewport, layer]);
+ 
+-  // Observe scroll, resize, and DOM mutations inside the timeline viewport.
+   useEffect(() => {
+     if (!viewport) return;
++    viewport.toggleAttribute("data-thread-highlights", resolved.length > 0);
++    if (resolved.length === 0) {
++      updateDocumentHighlights(viewport.ownerDocument, layer, null);
++      return;
++    }
++    const activeId = editingHighlightId ?? hoveredId;
++    const normal: Range[] = [];
++    const active: Range[] = [];
++    for (const { highlight, range } of resolved) {
++      (highlight.id === activeId ? active : normal).push(range);
++    }
++    updateDocumentHighlights(viewport.ownerDocument, layer, { normal, active });
++  }, [viewport, layer, resolved, hoveredId, editingHighlightId]);
++
++  useEffect(() => {
++    const owner = viewport?.ownerDocument.defaultView;
++    if (!viewport || !owner || highlights.length === 0) return;
+     let rafId = 0;
++    let resolve = false;
+     const schedule = () => {
+       if (rafId) return;
+-      rafId = requestAnimationFrame(() => {
++      rafId = owner.requestAnimationFrame(() => {
+         rafId = 0;
+-        recomputeLayout();
++        const resolveNow = resolve;
++        resolve = false;
++        recomputeLayout(resolveNow);
+       });
+     };
+ 
+     viewport.addEventListener("scroll", schedule, { passive: true, capture: true });
+     const resizeObserver = new ResizeObserver(schedule);
+     resizeObserver.observe(viewport);
+-    const mutationObserver = new MutationObserver(schedule);
++    const mutationObserver = new MutationObserver(() => {
++      resolve = true;
++      schedule();
++    });
+     mutationObserver.observe(viewport, {
++      attributes: true,
++      attributeFilter: ["data-message-id", "data-timeline-row-id"],
+       childList: true,
+       subtree: true,
+       characterData: true,
+     });
+ 
+     return () => {
+-      if (rafId) cancelAnimationFrame(rafId);
++      if (rafId) owner.cancelAnimationFrame(rafId);
+       viewport.removeEventListener("scroll", schedule, true);
+       resizeObserver.disconnect();
+       mutationObserver.disconnect();
+     };
+-  }, [viewport, recomputeLayout]);
++  }, [viewport, highlights.length, recomputeLayout]);
+ 
+   const highlightCurrentSelection = useCallback(
+     (openComment: boolean) => {
+diff --git a/apps/web/src/components/chat/resetCredits.ts b/apps/web/src/components/chat/resetCredits.ts
+index d4fc68a0cb..751d8d0328 100644
+--- a/apps/web/src/components/chat/resetCredits.ts
++++ b/apps/web/src/components/chat/resetCredits.ts
+@@ -79,10 +79,25 @@ export function recordResets(
+   environmentId: EnvironmentId,
+   providers: ReadonlyArray<ServerProvider>,
+ ): void {
+-  stored = {
+-    ...current(),
+-    [environmentId]: rememberResets(current()[environmentId] ?? NONE, providers, Date.now()),
+-  };
++  const previous = current()[environmentId] ?? NONE;
++  const next = rememberResets(previous, providers, Date.now());
++  if (
++    next.length === previous.length &&
++    next.every((entry, index) => {
++      const old = previous[index]!;
++      return (
++        entry.driver === old.driver &&
++        entry.name === old.name &&
++        entry.count === old.count &&
++        entry.expiresAt === old.expiresAt &&
++        (entry.expiresAt !== undefined || entry.seenAt === old.seenAt) &&
++        entry.labels.length === old.labels.length &&
++        entry.labels.every((label, labelIndex) => label === old.labels[labelIndex])
++      );
++    })
++  )
++    return;
++  stored = { ...current(), [environmentId]: next };
+   try {
+     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(stored));
+   } catch {
+diff --git a/apps/web/src/components/chat/runUsageStore.ts b/apps/web/src/components/chat/runUsageStore.ts
+index a0460168f7..9187a5fb4d 100644
+--- a/apps/web/src/components/chat/runUsageStore.ts
++++ b/apps/web/src/components/chat/runUsageStore.ts
+@@ -1,4 +1,4 @@
+-import { useSyncExternalStore } from "react";
++import { useMemo, useSyncExternalStore } from "react";
+ import type { RunId } from "@t3tools/contracts/baseSchemas";
+ import type { RunLimitReadings } from "./runUsage.logic";
+ 
+@@ -7,10 +7,24 @@ const MAX_RUNS = 1_500;
+ 
+ type Readings = Readonly<Record<string, RunLimitReadings>>;
+ 
++let loadedRaw: string | null | undefined;
++let loadedReadings: Readings = {};
++
+ function load(): Readings {
+   try {
+-    const parsed: unknown = JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? "{}");
+-    return typeof parsed === "object" && parsed !== null ? (parsed as Readings) : {};
++    const raw = window.localStorage.getItem(STORAGE_KEY);
++    if (raw === loadedRaw) return loadedReadings;
++    const parsed: unknown = JSON.parse(raw ?? "{}");
++    const previous = readings ?? loadedReadings;
++    const records = typeof parsed === "object" && parsed !== null ? (parsed as Readings) : {};
++    loadedReadings = Object.fromEntries(
++      Object.entries(records).map(([id, record]) => [
++        id,
++        JSON.stringify(record) === JSON.stringify(previous[id]) ? previous[id]! : record,
++      ]),
++    );
++    loadedRaw = raw;
++    return loadedReadings;
+   } catch {
+     return {};
+   }
+@@ -34,40 +48,101 @@ export function markRunsOverlapping(left: RunId, right: RunId): void {
+   }
+ }
+ 
+-export function updateRunLimits(runId: RunId, patch: Partial<RunLimitReadings>): void {
+-  // Another window may have written since; keep its runs.
+-  const latest = { ...current(), ...load() };
+-  const merged = { ...latest, [runId]: { at: Date.now(), ...latest[runId], ...patch } };
++const pending = new Map<RunId, Partial<RunLimitReadings> & { at: number }>();
++let writeTimer: ReturnType<typeof setTimeout> | undefined;
++
++function boundedReadings(merged: Readings): Readings {
+   const entries = Object.entries(merged);
+-  readings =
+-    entries.length <= MAX_RUNS
+-      ? merged
+-      : Object.fromEntries(
+-          entries.sort(([, left], [, right]) => right.at - left.at).slice(0, MAX_RUNS),
+-        );
++  return entries.length <= MAX_RUNS
++    ? merged
++    : Object.fromEntries(entries.sort(([, a], [, b]) => b.at - a.at).slice(0, MAX_RUNS));
++}
++
++function mergePending(latest: Readings): Readings {
++  const merged = { ...latest };
++  for (const [id, patch] of pending) {
++    const previous = latest[id];
++    const overlaps = new Set([...(previous?.overlaps ?? []), ...(patch.overlaps ?? [])]);
++    merged[id] = {
++      ...previous,
++      ...patch,
++      at: previous?.at ?? patch.at,
++      ...(overlaps.size ? { overlaps: [...overlaps] } : {}),
++    };
++  }
++  return boundedReadings(merged);
++}
++
++function flushReadings() {
++  clearTimeout(writeTimer);
++  writeTimer = undefined;
++  if (pending.size === 0) return;
++  readings = mergePending(load());
+   try {
+-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(readings));
++    const raw = JSON.stringify(readings);
++    window.localStorage.setItem(STORAGE_KEY, raw);
++    loadedRaw = raw;
++    loadedReadings = readings;
++    pending.clear();
+   } catch {
+-    // Storage is full or blocked: this session still shows the readings.
++    // Keep unsaved readings available in this session.
+   }
+   for (const listener of listeners) listener();
+ }
+ 
++if (typeof window !== "undefined") window.addEventListener("pagehide", flushReadings);
++
++export function updateRunLimits(runId: RunId, patch: Partial<RunLimitReadings>): void {
++  const latest = current();
++  const reading = { at: Date.now(), ...latest[runId], ...patch };
++  pending.set(runId, { at: reading.at, ...pending.get(runId), ...patch });
++  readings = { ...latest, [runId]: reading };
++  writeTimer ??= setTimeout(flushReadings, 250);
++  for (const listener of listeners) listener();
++}
++
++function handleStorage(event: StorageEvent) {
++  if (event.key !== null && event.key !== STORAGE_KEY) return;
++  readings = pending.size > 0 ? mergePending(load()) : load();
++  for (const listener of listeners) listener();
++}
++
+ function subscribe(listener: () => void) {
+   listeners.add(listener);
+-  const onStorage = (event: StorageEvent) => {
+-    if (event.key !== STORAGE_KEY) return;
+-    readings = null;
+-    listener();
+-  };
+-  window.addEventListener("storage", onStorage);
++  if (listeners.size === 1) {
++    window.addEventListener("storage", handleStorage);
++    readings = pending.size > 0 ? mergePending(load()) : load();
++  }
+   return () => {
+     listeners.delete(listener);
+-    window.removeEventListener("storage", onStorage);
++    if (listeners.size === 0) window.removeEventListener("storage", handleStorage);
++  };
++}
++
++function createRunSnapshot(runId: RunId) {
++  let source: Readings | undefined;
++  let snapshot: Readings = {};
++  return () => {
++    const next = current();
++    if (next === source) return snapshot;
++    source = next;
++    const ids = new Set<string>([runId]);
++    for (const id of ids) {
++      for (const other of next[id]?.overlaps ?? []) ids.add(other);
++    }
++    const entries = [...ids].filter((id) => next[id] !== undefined);
++    if (
++      entries.length !== Object.keys(snapshot).length ||
++      entries.some((id) => snapshot[id] !== next[id])
++    ) {
++      snapshot = Object.fromEntries(entries.map((id) => [id, next[id]!]));
++    }
++    return snapshot;
+   };
+ }
+ 
+-/** Every stored run: an overlapping run's share depends on the runs it overlapped. */
+-export function useRunLimits(): Readings {
+-  return useSyncExternalStore(subscribe, current);
++/** This run and the transitive overlaps that affect its share. */
++export function useRunLimits(runId: RunId): Readings {
++  const snapshot = useMemo(() => createRunSnapshot(runId), [runId]);
++  return useSyncExternalStore(subscribe, snapshot);
+ }
+diff --git a/apps/web/src/components/chat/useComposerMenuItems.ts b/apps/web/src/components/chat/useComposerMenuItems.ts
+index 21a914ee5b..933b1c8f2a 100644
+--- a/apps/web/src/components/chat/useComposerMenuItems.ts
++++ b/apps/web/src/components/chat/useComposerMenuItems.ts
+@@ -143,7 +143,10 @@ export function useComposerMenuItems({
+   const settledPullRequestTextQuery =
+     pullRequestTextQuery === debouncedPullRequestTextQuery ? pullRequestTextQuery : null;
+   const isPathTrigger = composerTriggerKind === "path";
+-  const environmentThreadShells = useThreadSummaryShells(useVisibleThreadShells(isPathTrigger));
++  const environmentThreadShells = useThreadSummaryShells(
++    useVisibleThreadShells(isPathTrigger),
++    isPathTrigger,
++  );
+   const projects = useProjects();
+   // Mounts older settled threads matching the mention, here and on linked machines, which shells
+   // may leave out.
+diff --git a/apps/web/src/components/sidebar/idleTime.ts b/apps/web/src/components/sidebar/idleTime.ts
+index 0127a5cedc..db3c75bf48 100644
+--- a/apps/web/src/components/sidebar/idleTime.ts
++++ b/apps/web/src/components/sidebar/idleTime.ts
+@@ -41,13 +41,22 @@ export function recordAwake(state: IdleState, now: number): IdleState {
+ /** Idle milliseconds inside [from, to], counting a gap still open since `lastMark` as idle. */
+ export function idleOverlapMs(state: IdleState, from: number, to: number): number {
+   if (!(to > from)) return 0;
+-  const spans =
++  const openStart =
+     state.lastMark !== null && to - state.lastMark > IDLE_GAP_MS
+-      ? [...state.spans, [state.lastMark, to] as const]
+-      : state.spans;
+-  let total = 0;
+-  for (const [start, end] of mergeSpans(spans)) {
+-    total += Math.max(0, Math.min(end, to) - Math.max(start, from));
++      ? Math.max(from, state.lastMark)
++      : to;
++  let total = to - openStart;
++  const spans = state.spans.some(
++    ([start], index) => index > 0 && start < state.spans[index - 1]![0],
++  )
++    ? mergeSpans(state.spans)
++    : state.spans;
++  let coveredUntil = from;
++  for (const [start, end] of spans) {
++    if (start >= openStart) break;
++    const clippedEnd = Math.min(end, openStart);
++    total += Math.max(0, clippedEnd - Math.max(start, coveredUntil));
++    coveredUntil = Math.max(coveredUntil, clippedEnd);
+   }
+   return total;
+ }
+@@ -60,11 +69,13 @@ function parseState(raw: string | null): IdleState {
+   return {
+     lastMark: typeof lastMark === "number" && Number.isFinite(lastMark) ? lastMark : null,
+     spans: Array.isArray(spans)
+-      ? spans.filter(
+-          (span): span is IdleSpan =>
+-            Array.isArray(span) &&
+-            span.length === 2 &&
+-            span.every((part) => typeof part === "number" && Number.isFinite(part)),
++      ? mergeSpans(
++          spans.filter(
++            (span): span is IdleSpan =>
++              Array.isArray(span) &&
++              span.length === 2 &&
++              span.every((part) => typeof part === "number" && Number.isFinite(part)),
++          ),
+         )
+       : [],
+   };
+diff --git a/apps/web/src/components/sidebar/threadSnippetStore.ts b/apps/web/src/components/sidebar/threadSnippetStore.ts
+index 0ff699ec7c..1d73301c1e 100644
+--- a/apps/web/src/components/sidebar/threadSnippetStore.ts
++++ b/apps/web/src/components/sidebar/threadSnippetStore.ts
+@@ -105,6 +105,7 @@ function loadStorageOnce() {
+         });
+       }
+     }
++    trimMemory();
+   } catch {
+     // Ignore corrupt or unavailable localStorage.
+   }
+@@ -131,6 +132,17 @@ function notifyKey(key: string) {
+   for (const listener of listeners) listener();
+ }
+ 
++function trimMemory() {
++  for (const key of cache.keys()) {
++    if (cache.size <= MAX_CACHED_SNIPPETS) break;
++    if (!listenersByKey.has(key)) cache.delete(key);
++  }
++  for (const key of fetchedUpdatedAt.keys()) {
++    if (fetchedUpdatedAt.size <= MAX_CACHED_SNIPPETS) break;
++    if (!listenersByKey.has(key) && !cache.has(key)) fetchedUpdatedAt.delete(key);
++  }
++}
++
+ function setCachedSnippet(key: string, next: CachedThreadSnippet | null) {
+   const prev = cache.get(key) ?? null;
+   if (
+@@ -146,6 +158,7 @@ function setCachedSnippet(key: string, next: CachedThreadSnippet | null) {
+   // Keep recently updated entries at the end so eviction drops the oldest ones.
+   cache.delete(key);
+   cache.set(key, next);
++  trimMemory();
+   notifyKey(key);
+   schedulePersist();
+ }
+@@ -175,6 +188,7 @@ function startFetch(item: QueueItem) {
+     unsubscribe?.();
+     unmount?.();
+     inFlight.delete(item.key);
++    trimMemory();
+     pumpQueue();
+   };
+ 
+@@ -256,7 +270,10 @@ export function useThreadSnippet(input: {
+       set.add(onStoreChange);
+       return () => {
+         set.delete(onStoreChange);
+-        if (set.size === 0) listenersByKey.delete(key);
++        if (set.size === 0) {
++          listenersByKey.delete(key);
++          trimMemory();
++        }
+       };
+     },
+     () => cache.get(key) ?? null,
+diff --git a/apps/web/src/lib/threadHighlights.ts b/apps/web/src/lib/threadHighlights.ts
+index 9287228d2f..89175b331c 100644
+--- a/apps/web/src/lib/threadHighlights.ts
++++ b/apps/web/src/lib/threadHighlights.ts
+@@ -127,29 +127,30 @@ function generateId(): string {
+   return `hl-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+ }
+ 
++function onStorage(event: StorageEvent) {
++  if (event.key !== null && event.key !== THREAD_HIGHLIGHTS_STORAGE_KEY) return;
++  const before = cachedMap;
++  if (readStoreMap() !== before) notifyListeners();
++}
++
+ export function subscribeThreadAnnotations(listener: () => void): () => void {
+-  listeners.add(listener);
+-  if (typeof window === "undefined") {
+-    return () => {
+-      listeners.delete(listener);
+-    };
++  if (typeof window !== "undefined" && listeners.size === 0) {
++    window.addEventListener("storage", onStorage);
++    readStoreMap();
+   }
+-  const onStorage = (event: StorageEvent) => {
+-    if (event.key === null || event.key === THREAD_HIGHLIGHTS_STORAGE_KEY) {
+-      cachedRaw = undefined;
+-      notifyListeners();
+-    }
+-  };
+-  window.addEventListener("storage", onStorage);
++  listeners.add(listener);
+   return () => {
+     listeners.delete(listener);
+-    window.removeEventListener("storage", onStorage);
++    if (typeof window !== "undefined" && listeners.size === 0) {
++      window.removeEventListener("storage", onStorage);
++    }
+   };
+ }
+ 
+ export function getThreadAnnotations(threadKey: string | null): readonly ThreadAnnotation[] {
+   if (!threadKey) return EMPTY_ANNOTATIONS;
+-  return readStoreMap()[threadKey] ?? EMPTY_ANNOTATIONS;
++  const map = listeners.size === 0 ? readStoreMap() : cachedMap;
++  return map[threadKey] ?? EMPTY_ANNOTATIONS;
+ }
+ 
+ export function addThreadHighlight(
+diff --git a/packages/client-runtime/src/state/threadShell.ts b/packages/client-runtime/src/state/threadShell.ts
+index 383a8e5601..8f9d85086d 100644
+--- a/packages/client-runtime/src/state/threadShell.ts
++++ b/packages/client-runtime/src/state/threadShell.ts
+@@ -16,7 +16,7 @@ import * as Option from "effect/Option";
+ import * as AsyncResult from "effect/reactivity/AsyncResult";
+ import * as Atom from "effect/reactivity/Atom";
+ import { sameData, sameDataIgnoring } from "./sameData.ts";
+-import { getShellArrayReplacementIndex } from "./shellReducer.ts";
++import { getShellArrayReplacementIndex, replaceShellArrayAt } from "./shellReducer.ts";
+ 
+ import type { EnvironmentThreadShell, PendingSubagentRequest, WorkingSideChat } from "./models.ts";
+ import {
+@@ -662,34 +662,63 @@ export function createEnvironmentThreadShellAtoms(input: {
+ 
+   // One copy for each thread, so rows keep their identity between snapshots.
+   const ungrouped = new WeakMap<OrchestrationV2ThreadShell, OrchestrationV2ThreadShell>();
+-  const environmentThreadsAtom = Atom.family((environmentId: EnvironmentId) =>
+-    Atom.make((get): ReadonlyArray<OrchestrationV2ThreadShell> => {
+-      let threads = get(input.snapshotAtom(environmentId))?.threads ?? EMPTY_THREADS;
++  const environmentThreadsAtom = Atom.family((environmentId: EnvironmentId) => {
++    let previous:
++      | {
++          source: ReadonlyArray<OrchestrationV2ThreadShell>;
++          threads: ReadonlyArray<OrchestrationV2ThreadShell>;
++          promoted: ReadonlySet<string>;
++          groupsEnabled: boolean;
++        }
++      | undefined;
++    return Atom.make((get): ReadonlyArray<OrchestrationV2ThreadShell> => {
++      const source = get(input.snapshotAtom(environmentId))?.threads ?? EMPTY_THREADS;
+       const promoted = get(promotedSideChatsAtom);
+-      if (promoted.size > 0 && threads.some((thread) => promoted.has(thread.id))) {
+-        threads = threads.map((thread) =>
++      const groupsEnabled = get(input.threadGroupsEnabledAtom(environmentId));
++      const projectThread = (thread: OrchestrationV2ThreadShell) => {
++        const listed =
+           thread.lineage.sideChat === true && promoted.has(thread.id)
+             ? asOwnThread(thread)
+-            : thread,
+-        );
+-      }
+-      if (
+-        !get(input.threadGroupsEnabledAtom(environmentId)) &&
+-        threads.some((thread) => thread.group)
++            : thread;
++        if (groupsEnabled || !listed.group) return listed;
++        let copy = ungrouped.get(listed);
++        if (!copy) ungrouped.set(listed, (copy = { ...listed, group: null }));
++        return copy;
++      };
++
++      let threads = source;
++      const cached =
++        previous?.promoted === promoted && previous.groupsEnabled === groupsEnabled
++          ? previous
++          : undefined;
++      const index = cached ? getShellArrayReplacementIndex(cached.source, source) : undefined;
++      if (cached?.source === source) {
++        threads = cached.threads;
++      } else if (cached && index !== undefined) {
++        const next = projectThread(source[index]!);
++        if (cached.threads === cached.source && next === source[index]) {
++          threads = source;
++        } else if (cached.threads[index] === next) {
++          threads = cached.threads;
++        } else {
++          threads = replaceShellArrayAt(cached.threads, index, next);
++        }
++      } else if (
++        source.some(
++          (thread) =>
++            (!groupsEnabled && thread.group) ||
++            (thread.lineage.sideChat === true && promoted.has(thread.id)),
++        )
+       ) {
+-        threads = threads.map((thread) => {
+-          if (!thread.group) return thread;
+-          let copy = ungrouped.get(thread);
+-          if (!copy) ungrouped.set(thread, (copy = { ...thread, group: null }));
+-          return copy;
+-        });
++        threads = source.map(projectThread);
+       }
++      previous = { source, threads, promoted, groupsEnabled };
+       // A family changes the list and its visibility filter together. Publish inside
+       // the batch so subscribers never see new children with the old hidden keys.
+       Atom.batch(() => get.setSelf(threads));
+       return threads;
+-    }).pipe(Atom.withLabel(`environment-threads:${environmentId}`)),
+-  );
++    }).pipe(Atom.withLabel(`environment-threads:${environmentId}`));
++  });
+ 
+   // Parents with a task at work on another connected environment.
+   const EMPTY_REMOTE_WORK: ReadonlySet<string> = new Set();

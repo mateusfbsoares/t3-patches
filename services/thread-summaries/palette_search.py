@@ -1,6 +1,5 @@
 """Read-only desktop search snapshots, independent of model calls and retries."""
 
-import contextlib
 import json
 import re
 import sqlite3
@@ -144,23 +143,60 @@ class SearchIndex:
         self.version, self.rows, self.changes = version, rows, changes
 
 
-def watch_search(connect, output, write, environment, log):
+class ReadOnlySnapshot:
+    """Reuse a read-only connection, reopening it when the database file is replaced."""
+
+    def __init__(self, path, connect):
+        self.path = path
+        self.connect = connect
+        self.db = None
+        self.identity = None
+
+    def current(self):
+        stat = self.path.stat()
+        identity = (stat.st_dev, stat.st_ino)
+        if self.db is None or self.identity != identity:
+            self.close()
+            self.db = self.connect()
+            self.identity = identity
+        version, = self.db.execute("pragma data_version").fetchone()
+        return self.db, (*identity, version)
+
+    def close(self):
+        if self.db is not None:
+            self.db.close()
+            self.db = None
+        self.identity = None
+
+
+def watch_search(connect, database, output, write, environment, log):
     index = SearchIndex(output, write)
+    source = ReadOnlySnapshot(database, connect)
     stamp = None
+    published = None
     summaries = {}
     while True:
         try:
-            modified = output.stat().st_mtime_ns
+            stat = output.stat()
+            modified = (stat.st_ino, stat.st_size, stat.st_mtime_ns)
             if modified != stamp:
                 summaries = json.loads(output.read_text())
                 stamp = modified
-            with contextlib.closing(connect()) as db:
+            db, version = source.current()
+            revision = (version, stamp)
+            if revision != published or not index.base.exists() or not index.delta.exists():
                 db.execute('begin')
-                rows = search_rows(db, index.rows, summaries)
-            index.publish(environment, rows)
+                try:
+                    rows = search_rows(db, index.rows, summaries)
+                finally:
+                    db.rollback()
+                index.publish(environment, rows)
+                published = revision
         except FileNotFoundError:
             pass  # Waiting for the first summary file or a frontend switch.
         except (sqlite3.Error, OSError, ValueError, KeyError) as error:
+            source.close()
+            published = None
             log(f'Palette search refresh failed ({type(error).__name__})')
             time.sleep(10)
         time.sleep(1)

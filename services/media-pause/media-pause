@@ -26,7 +26,7 @@ ORIGIN = re.compile(r"^(t3code://app|https?://(localhost|127\.0\.0\.1)(:\d+)?)$"
 MPRIS = "org.mpris.MediaPlayer2."
 PLAYER = "org.mpris.MediaPlayer2.Player"
 
-lock = threading.Lock()
+lock = threading.Condition()
 holders = {}  # client id -> last time it was heard from
 paused_by_us = set()  # bus names
 
@@ -78,29 +78,38 @@ def resume_ours(bus):
 
 def act(action, client):
     with lock:
-        if action == "pause":
-            holders[client] = time.monotonic()
-            with connect() as bus:
-                pause_playing(bus)
-        elif action == "hold":
-            if client in holders:
+        try:
+            if action == "pause":
                 holders[client] = time.monotonic()
-        elif action == "resume":
-            holders.pop(client, None)
-            if not holders:
                 with connect() as bus:
-                    resume_ours(bus)
+                    pause_playing(bus)
+            elif action == "hold":
+                if client in holders:
+                    holders[client] = time.monotonic()
+            elif action == "resume":
+                holders.pop(client, None)
+                if not holders:
+                    with connect() as bus:
+                        resume_ours(bus)
+        finally:
+            lock.notify()
 
 
 def expire():
-    while True:
-        time.sleep(5)
-        with lock:
-            cutoff = time.monotonic() - HOLD_SECONDS
-            stale = [client for client, seen in holders.items() if seen < cutoff]
+    with lock:
+        while True:
+            if not holders:
+                lock.wait()
+                continue
+            now = time.monotonic()
+            remaining = min(holders.values()) + HOLD_SECONDS - now
+            if remaining > 0:
+                lock.wait(timeout=remaining)
+                continue
+            stale = [client for client, seen in holders.items() if seen + HOLD_SECONDS <= now]
             for client in stale:
                 del holders[client]
-            if stale and not holders:
+            if not holders:
                 log("a dictating window went quiet; resuming")
                 try:
                     with connect() as bus:

@@ -64,6 +64,22 @@ def parse_until(text):
     return moment if moment.tzinfo else moment.astimezone()
 
 
+entry_cache = (None, [])
+
+
+def read_entries():
+    global entry_cache
+    try:
+        info = FILE.stat()
+        version = (info.st_ino, info.st_mtime_ns, info.st_size)
+        if version != entry_cache[0]:
+            data = json.loads(FILE.read_text(encoding="utf-8"))
+            entry_cache = (version, list(data.get("entries", [])))
+        return entry_cache[1]
+    except (FileNotFoundError, ValueError):
+        return []
+
+
 @contextmanager
 def state():
     """The list, under a lock. Changes are written when the block ends."""
@@ -249,8 +265,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, {"items": desk_items()})
         if self.path != "/now" or not self.origin_ok():
             return self.reply(403)
-        with state() as data:
-            entries = data["entries"]
+        FILE.parent.mkdir(parents=True, exist_ok=True)
+        with open(FILE.with_suffix(".lock"), "a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_SH)
+            entries = read_entries()
         self.reply(200, {"entries": entries})
 
     def do_POST(self):

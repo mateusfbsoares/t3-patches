@@ -12,7 +12,7 @@ It never edits T3 Code's database. Without this service, rows keep T3 Code's own
 
 ## Ctrl+K search
 
-While the service runs, a separate read-only loop checks for recent messages every second, including streamed text. Search works locally during model calls and retries. It uses the latest two human prompts and the final replies from the two most recent answered runs, plus visible text from the active run. It also keeps each distinct description starting with the one already on disk. Earlier overwritten descriptions are unavailable.
+While the service runs, a separate read-only loop checks the database version every second and queries recent messages when it changes, including streamed text. Search works locally during model calls and retries. It uses the latest two human prompts and the final replies from the two most recent answered runs, plus visible text from the active run. It also keeps each distinct description starting with the one already on disk. Earlier overwritten descriptions are unavailable.
 
 The desktop reads two owner-only files in the custom frontend folder while the palette is open. `thread-search-base.json` contains the searchable titles, descriptions and recent message text. `thread-search.json` contains changed rows so a streaming update only rewrites a small file. Removing a thread from search rebuilds the base. Uninstalling removes both files. Search queries and indexing require no model calls.
 
@@ -50,7 +50,7 @@ All options go in the same file, and changes apply from the next update. In one 
 
 ## How it works
 
-1. Every two seconds it reads T3 Code's local database, read-only.
+1. Every two seconds it checks T3 Code's local database through a read-only connection. After the queue is drained, it skips scans until the database or configuration changes.
 2. When a thread's last prompt, last finished answer or settled state changed, it asks the model for both lines. The model gets no tools, and its session is not saved.
 3. It writes `thread-summaries.json` into the custom frontend folder, readable only by you. The sidebar reads that file every three seconds while visible. No port is opened.
 
