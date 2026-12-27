@@ -281,9 +281,9 @@ index 7eb22a240f..83b00da6c4 100644
    },
  ];
  
-@@ -600,6 +608,22 @@ const SETTINGS_SEARCH_ITEMS = [
-     searchTerms: [msg("beta popout pop out detach floating standalone thread window")],
-     desktopOnly: true,
+@@ -605,6 +613,22 @@ const SETTINGS_SEARCH_ITEMS = [
+     to: "/settings/labs",
+     searchTerms: [msg("beta collapse hide subagent review pull request watch status replies chat")],
    },
 +  {
 +    id: "patch-show-previous-thread-titles",

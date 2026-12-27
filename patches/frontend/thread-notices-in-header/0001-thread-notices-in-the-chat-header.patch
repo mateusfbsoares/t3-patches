@@ -2,11 +2,12 @@ diff --git a/apps/web/src/components/ThreadNotificationCoordinator.tsx b/apps/we
 index 159b81e..e6c00b4 100644
 --- a/apps/web/src/components/ThreadNotificationCoordinator.tsx
 +++ b/apps/web/src/components/ThreadNotificationCoordinator.tsx
-@@ -50,6 +50,7 @@ import {
+@@ -50,7 +50,8 @@ import {
  } from "./ThreadNotificationCoordinator.logic";
  import { isThreadPoppedOut, isThreadPopoutFocused, revealThreadPopout } from "../threadPopoutStore";
  import { toastManager } from "./ui/toast";
 +import { headerThreadNotices } from "../headerThreadNotices";
+ import { hasUnseenPermissionDenial } from "@t3tools/client-runtime/state/thread-settled";
  import { selectProjectGroupingSettings } from "@t3tools/client-runtime/state/project-grouping";
  import {
    buildSidebarProjectSnapshots,

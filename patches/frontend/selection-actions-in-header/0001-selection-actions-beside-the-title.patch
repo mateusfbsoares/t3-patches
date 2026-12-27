@@ -19,8 +19,9 @@ index 961824f6b1..29e7509790 100644
    citeButtonRef?: Ref<HTMLButtonElement>;
    tooLong: boolean;
    onCite: MouseEventHandler<HTMLButtonElement> | undefined;
-@@ -33,7 +36,14 @@ export function AssistantSelectionMenu({
+@@ -33,8 +36,15 @@ export function AssistantSelectionMenu({
        role="toolbar"
+       data-assistant-selection-menu=""
        tabIndex={-1}
        aria-label={gt`Selection actions`}
 -      className={`${className} z-50 flex flex-wrap gap-0.5 rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-lg`}
