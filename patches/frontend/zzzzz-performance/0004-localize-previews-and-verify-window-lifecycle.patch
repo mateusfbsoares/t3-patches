@@ -1,0 +1,239 @@
+diff --git a/apps/web/src/components/ComposerPromptEditorTiptap.citationReload.browser.test.tsx b/apps/web/src/components/ComposerPromptEditorTiptap.citationReload.browser.test.tsx
+index 9b30b6fba3..ff1900bd62 100644
+--- a/apps/web/src/components/ComposerPromptEditorTiptap.citationReload.browser.test.tsx
++++ b/apps/web/src/components/ComposerPromptEditorTiptap.citationReload.browser.test.tsx
+@@ -49,13 +49,14 @@ beforeEach(() => window.localStorage.removeItem(STORAGE_KEY));
+ 
+ const comment = () => page.getByLabelText("Comment on selected text");
+ 
+-/** What a reload leaves behind: storage as it was, without any unmount having run. */
++/** What a reload leaves behind after pagehide, without any React unmount having run. */
+ async function typeThenReload(text: string) {
+   const editorRef = createRef<ComposerPromptEditorHandle>();
+   const first = await render(<Composer editorRef={editorRef} />);
+   await page.getByRole("button", { name: "Edit citation comment" }).click();
+   await expect.element(comment()).toHaveFocus();
+   if (text) await userEvent.keyboard(text);
++  window.dispatchEvent(new Event("pagehide"));
+   const left = window.localStorage.getItem(STORAGE_KEY);
+   await first.unmount();
+   window.localStorage.setItem(STORAGE_KEY, left!);
+diff --git a/apps/web/src/components/UiContextTrackerCoordinator.tsx b/apps/web/src/components/UiContextTrackerCoordinator.tsx
+index 885bd68173..1f4ec9f842 100644
+--- a/apps/web/src/components/UiContextTrackerCoordinator.tsx
++++ b/apps/web/src/components/UiContextTrackerCoordinator.tsx
+@@ -30,7 +30,7 @@ export function UiContextTrackerCoordinator() {
+           popouts.delete(doc);
+         }
+         for (const doc of documents) {
+-          if (!popouts.has(doc))
++          if (doc !== document && !popouts.has(doc))
+             popouts.set(doc, attachGlobalUiContextListeners(uiContextTracker, doc));
+         }
+       };
+diff --git a/apps/web/src/components/sidebar/SidebarThreadRow.tsx b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
+index 5d57de3548..be40a8b3ea 100644
+--- a/apps/web/src/components/sidebar/SidebarThreadRow.tsx
++++ b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
+@@ -1435,9 +1435,13 @@ function observeTitleLines(container: HTMLSpanElement | null) {
+   if (!container || !view || typeof ResizeObserver === "undefined") return;
+   let observer = titleObservers.get(view);
+   if (observer === undefined) {
+-    observer = new ResizeObserver((entries) => {
++    const pending = new Set<Element>();
++    let frame = 0;
++    const measure = () => {
++      frame = 0;
+       const updates: Array<[HTMLElement, string]> = [];
+-      for (const { target } of entries) {
++      for (const target of pending) {
++        if (!target.isConnected) continue;
+         const title = target.querySelector("[data-thread-title-text]") ?? target.firstElementChild;
+         const row = target.closest("[data-sidebar-row]");
+         if (!isHTMLElementOfAnyWindow(title) || row?.matches(":hover, :has(:focus-visible)"))
+@@ -1447,7 +1451,16 @@ function observeTitleLines(container: HTMLSpanElement | null) {
+         );
+         if (lines > 0) updates.push([target as HTMLElement, String(lines)]);
+       }
+-      for (const [target, lines] of updates) target.style.setProperty("--title-lines", lines);
++      pending.clear();
++      for (const [target, lines] of updates) {
++        if (target.style.getPropertyValue("--title-lines") !== lines) {
++          target.style.setProperty("--title-lines", lines);
++        }
++      }
++    };
++    observer = new ResizeObserver((entries) => {
++      for (const { target } of entries) pending.add(target);
++      frame ||= view.requestAnimationFrame(measure);
+     });
+     titleObservers.set(view, observer);
+   }
+diff --git a/apps/web/src/components/sidebar/ThreadPopoutList.browser.test.tsx b/apps/web/src/components/sidebar/ThreadPopoutList.browser.test.tsx
+index 547c1913bb..970aea1d3c 100644
+--- a/apps/web/src/components/sidebar/ThreadPopoutList.browser.test.tsx
++++ b/apps/web/src/components/sidebar/ThreadPopoutList.browser.test.tsx
+@@ -10,6 +10,7 @@ function openWindows(count: number) {
+   const popouts = Array.from({ length: count }, (_, index) => ({
+     key: `popout-${index}`,
+     name: `popout-${index}`,
++    window,
+     threadRef: {
+       environmentId: EnvironmentId.make("environment"),
+       threadId: ThreadId.make(`thread-${index}`),
+diff --git a/apps/web/src/i18n/translations/de.json b/apps/web/src/i18n/translations/de.json
+index 82b0b6b479..723cc1b77b 100644
+--- a/apps/web/src/i18n/translations/de.json
++++ b/apps/web/src/i18n/translations/de.json
+@@ -13407,5 +13407,7 @@
+   "bb1270b2126e33f3": ["Auf ", ["count"], " Umgebungen"],
+   "7411bdeb7cecff5d": ["Alle anderen Clients auf ", ["environment"], " abmelden?"],
+   "a3ba97233cdeb61c": ["Alle anderen Clients auf ", ["count"], " Umgebungen abmelden?"],
+-  "5effc6199cade99e": ["Verknüpfungen von anderen Rechnern funktionieren dann nicht mehr: ", ["machines"], "."]
++  "5effc6199cade99e": ["Verknüpfungen von anderen Rechnern funktionieren dann nicht mehr: ", ["machines"], "."],
++  "0b76560e9ba64a3e": "Frühere Nachrichten anzeigen",
++  "5a8e0fa2d83ebd0d": "Spätere Nachrichten anzeigen"
+ }
+diff --git a/apps/web/src/i18n/translations/en.json b/apps/web/src/i18n/translations/en.json
+index 71520489c9..dfc5477474 100644
+--- a/apps/web/src/i18n/translations/en.json
++++ b/apps/web/src/i18n/translations/en.json
+@@ -12619,5 +12619,7 @@
+   "bb1270b2126e33f3": ["On ", ["count"], " environments"],
+   "7411bdeb7cecff5d": ["Sign out all other clients on ", ["environment"], "?"],
+   "a3ba97233cdeb61c": ["Sign out all other clients on ", ["count"], " environments?"],
+-  "5effc6199cade99e": ["Links from other machines stop working: ", ["machines"], "."]
++  "5effc6199cade99e": ["Links from other machines stop working: ", ["machines"], "."],
++  "0b76560e9ba64a3e": "Show earlier messages",
++  "5a8e0fa2d83ebd0d": "Show later messages"
+ }
+diff --git a/apps/web/src/i18n/translations/es.json b/apps/web/src/i18n/translations/es.json
+index a9bd1cf637..9c6ef1b06f 100644
+--- a/apps/web/src/i18n/translations/es.json
++++ b/apps/web/src/i18n/translations/es.json
+@@ -13153,5 +13153,7 @@
+   "bb1270b2126e33f3": ["En ", ["count"], " entornos"],
+   "7411bdeb7cecff5d": ["¿Cerrar la sesión de los demás clientes en ", ["environment"], "?"],
+   "a3ba97233cdeb61c": ["¿Cerrar la sesión de los demás clientes en ", ["count"], " entornos?"],
+-  "5effc6199cade99e": ["Los vínculos de otros equipos dejan de funcionar: ", ["machines"], "."]
++  "5effc6199cade99e": ["Los vínculos de otros equipos dejan de funcionar: ", ["machines"], "."],
++  "0b76560e9ba64a3e": "Mostrar mensajes anteriores",
++  "5a8e0fa2d83ebd0d": "Mostrar mensajes posteriores"
+ }
+diff --git a/apps/web/src/i18n/translations/fr.json b/apps/web/src/i18n/translations/fr.json
+index 50d3d47662..4f55c4657c 100644
+--- a/apps/web/src/i18n/translations/fr.json
++++ b/apps/web/src/i18n/translations/fr.json
+@@ -13212,5 +13212,7 @@
+   "bb1270b2126e33f3": ["Sur ", ["count"], " environnements"],
+   "7411bdeb7cecff5d": ["Déconnecter tous les autres clients sur ", ["environment"], " ?"],
+   "a3ba97233cdeb61c": ["Déconnecter tous les autres clients sur ", ["count"], " environnements ?"],
+-  "5effc6199cade99e": ["Les liens d’autres machines cessent de fonctionner : ", ["machines"], "."]
++  "5effc6199cade99e": ["Les liens d’autres machines cessent de fonctionner : ", ["machines"], "."],
++  "0b76560e9ba64a3e": "Afficher les messages précédents",
++  "5a8e0fa2d83ebd0d": "Afficher les messages suivants"
+ }
+diff --git a/apps/web/src/i18n/translations/ja.json b/apps/web/src/i18n/translations/ja.json
+index 6545d922f4..3c3a6e74eb 100644
+--- a/apps/web/src/i18n/translations/ja.json
++++ b/apps/web/src/i18n/translations/ja.json
+@@ -13235,5 +13235,7 @@
+   "bb1270b2126e33f3": [["count"], " 個の環境"],
+   "7411bdeb7cecff5d": [["environment"], " の他のクライアントをすべてサインアウトしますか？"],
+   "a3ba97233cdeb61c": [["count"], " 個の環境で他のクライアントをすべてサインアウトしますか？"],
+-  "5effc6199cade99e": ["他のマシンからのリンクは使えなくなります：", ["machines"], "。"]
++  "5effc6199cade99e": ["他のマシンからのリンクは使えなくなります：", ["machines"], "。"],
++  "0b76560e9ba64a3e": "前のメッセージを表示",
++  "5a8e0fa2d83ebd0d": "後のメッセージを表示"
+ }
+diff --git a/apps/web/src/i18n/translations/ko.json b/apps/web/src/i18n/translations/ko.json
+index 157a969634..9a2b87cae0 100644
+--- a/apps/web/src/i18n/translations/ko.json
++++ b/apps/web/src/i18n/translations/ko.json
+@@ -12393,5 +12393,7 @@
+   "bb1270b2126e33f3": ["환경 ", ["count"], "개에서"],
+   "7411bdeb7cecff5d": [["environment"], "에서 다른 클라이언트를 모두 로그아웃할까요?"],
+   "a3ba97233cdeb61c": ["환경 ", ["count"], "개에서 다른 클라이언트를 모두 로그아웃할까요?"],
+-  "5effc6199cade99e": ["다른 컴퓨터에서의 연결이 작동하지 않게 됩니다: ", ["machines"], "."]
++  "5effc6199cade99e": ["다른 컴퓨터에서의 연결이 작동하지 않게 됩니다: ", ["machines"], "."],
++  "0b76560e9ba64a3e": "이전 메시지 표시",
++  "5a8e0fa2d83ebd0d": "이후 메시지 표시"
+ }
+diff --git a/apps/web/src/i18n/translations/pl.json b/apps/web/src/i18n/translations/pl.json
+index f3e8061442..3a685da012 100644
+--- a/apps/web/src/i18n/translations/pl.json
++++ b/apps/web/src/i18n/translations/pl.json
+@@ -13978,5 +13978,7 @@
+   "bb1270b2126e33f3": ["W środowiskach: ", ["count"]],
+   "7411bdeb7cecff5d": ["Wylogować wszystkich pozostałych klientów na ", ["environment"], "?"],
+   "a3ba97233cdeb61c": ["Wylogować wszystkich pozostałych klientów w środowiskach (", ["count"], ")?"],
+-  "5effc6199cade99e": ["Połączenia z innych komputerów przestaną działać: ", ["machines"], "."]
++  "5effc6199cade99e": ["Połączenia z innych komputerów przestaną działać: ", ["machines"], "."],
++  "0b76560e9ba64a3e": "Pokaż wcześniejsze wiadomości",
++  "5a8e0fa2d83ebd0d": "Pokaż późniejsze wiadomości"
+ }
+diff --git a/apps/web/src/i18n/translations/pt-BR.json b/apps/web/src/i18n/translations/pt-BR.json
+index ecbf205aa2..33ddd49a6d 100644
+--- a/apps/web/src/i18n/translations/pt-BR.json
++++ b/apps/web/src/i18n/translations/pt-BR.json
+@@ -13113,5 +13113,7 @@
+   "bb1270b2126e33f3": ["Em ", ["count"], " ambientes"],
+   "7411bdeb7cecff5d": ["Desconectar todos os outros clientes em ", ["environment"], "?"],
+   "a3ba97233cdeb61c": ["Desconectar todos os outros clientes em ", ["count"], " ambientes?"],
+-  "5effc6199cade99e": ["Os vínculos de outras máquinas param de funcionar: ", ["machines"], "."]
++  "5effc6199cade99e": ["Os vínculos de outras máquinas param de funcionar: ", ["machines"], "."],
++  "0b76560e9ba64a3e": "Mostrar mensagens anteriores",
++  "5a8e0fa2d83ebd0d": "Mostrar mensagens posteriores"
+ }
+diff --git a/apps/web/src/i18n/translations/ru.json b/apps/web/src/i18n/translations/ru.json
+index 1ceadc1c9a..ba88dc9e04 100644
+--- a/apps/web/src/i18n/translations/ru.json
++++ b/apps/web/src/i18n/translations/ru.json
+@@ -13908,5 +13908,7 @@
+   "bb1270b2126e33f3": ["В средах: ", ["count"]],
+   "7411bdeb7cecff5d": ["Выйти на всех остальных клиентах в ", ["environment"], "?"],
+   "a3ba97233cdeb61c": ["Выйти на всех остальных клиентах в средах (", ["count"], ")?"],
+-  "5effc6199cade99e": ["Связи с других компьютеров перестанут работать: ", ["machines"], "."]
++  "5effc6199cade99e": ["Связи с других компьютеров перестанут работать: ", ["machines"], "."],
++  "0b76560e9ba64a3e": "Показать предыдущие сообщения",
++  "5a8e0fa2d83ebd0d": "Показать последующие сообщения"
+ }
+diff --git a/apps/web/src/i18n/translations/sv.json b/apps/web/src/i18n/translations/sv.json
+index d4ebf30edf..a16990fd1d 100644
+--- a/apps/web/src/i18n/translations/sv.json
++++ b/apps/web/src/i18n/translations/sv.json
+@@ -12893,5 +12893,7 @@
+   "bb1270b2126e33f3": ["På ", ["count"], " miljöer"],
+   "7411bdeb7cecff5d": ["Logga ut alla andra klienter på ", ["environment"], "?"],
+   "a3ba97233cdeb61c": ["Logga ut alla andra klienter på ", ["count"], " miljöer?"],
+-  "5effc6199cade99e": ["Länkar från andra datorer slutar fungera: ", ["machines"], "."]
++  "5effc6199cade99e": ["Länkar från andra datorer slutar fungera: ", ["machines"], "."],
++  "0b76560e9ba64a3e": "Visa tidigare meddelanden",
++  "5a8e0fa2d83ebd0d": "Visa senare meddelanden"
+ }
+diff --git a/apps/web/src/i18n/translations/zh.json b/apps/web/src/i18n/translations/zh.json
+index 4940811405..37c726394b 100644
+--- a/apps/web/src/i18n/translations/zh.json
++++ b/apps/web/src/i18n/translations/zh.json
+@@ -12180,5 +12180,7 @@
+   "bb1270b2126e33f3": ["在 ", ["count"], " 个环境上"],
+   "7411bdeb7cecff5d": ["退出 ", ["environment"], " 上的其他所有客户端？"],
+   "a3ba97233cdeb61c": ["退出 ", ["count"], " 个环境上的其他所有客户端？"],
+-  "5effc6199cade99e": ["来自其他机器的关联将失效：", ["machines"], "。"]
++  "5effc6199cade99e": ["来自其他机器的关联将失效：", ["machines"], "。"],
++  "0b76560e9ba64a3e": "显示较早的消息",
++  "5a8e0fa2d83ebd0d": "显示较晚的消息"
+ }
+diff --git a/apps/web/src/threadPopoutStore.ts b/apps/web/src/threadPopoutStore.ts
+index 17295e902c..cfe52ddfb4 100644
+--- a/apps/web/src/threadPopoutStore.ts
++++ b/apps/web/src/threadPopoutStore.ts
+@@ -436,7 +436,7 @@ export function subscribeThreadWindowVisibility(listener: () => void): () => voi
+       releases.delete(view);
+     }
+     for (const view of live) {
+-      if (!view.closed && !releases.has(view))
++      if (view !== window && !view.closed && !releases.has(view))
+         releases.set(view, subscribeWindowInView(listener, view));
+     }
+   };
