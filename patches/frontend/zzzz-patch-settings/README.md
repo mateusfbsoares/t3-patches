@@ -6,3 +6,5 @@ Adds a **Patches** section to T3 Code's Settings (`/settings/patches`) for toggl
 - **Sidebar hover preview details:** toggle the top title and details section above the conversation in sidebar thread hover previews. Turning it off removes the top section completely so only the conversation and composer appear.
 
 Requires [Thread Snippet](../thread-snippet), [Sidebar Thread Hover Preview](../z-sidebar-thread-hover-preview) and [Thread Preview Layout](../zzz-thread-preview-layout).
+
+[Fork branch](https://github.com/mateusfbsoares/t3code/tree/zzzz-patch-settings)

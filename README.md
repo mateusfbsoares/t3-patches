@@ -84,7 +84,7 @@ Each entry links its folder and its branch in the [fork](https://github.com/mate
 | [Usage Row Threads](patches/frontend/workspace-z-usage-row-threads) · [branch](https://github.com/mateusfbsoares/t3code/tree/workspace-z-usage-row-threads) | Each usage row counts its working and inbox threads. Requires Response Usage and Sidebar Tabs. |
 | [Sidebar Thread Hover Preview](patches/frontend/z-sidebar-thread-hover-preview) · [branch](https://github.com/mateusfbsoares/t3code/tree/z-sidebar-thread-hover-preview) | Hover a thread in the sidebar or a tab popup to see its details and conversation beside it. |
 | [Thread Preview Layout](patches/frontend/zzz-thread-preview-layout) · [branch](https://github.com/mateusfbsoares/t3code/tree/zzz-thread-preview-layout) | The hover preview uses the open thread's timeline and composer with smaller type. Previous titles sit beside the current title. |
-| [Patch Settings](patches/frontend/zzzz-patch-settings) | Adds a **Patches** section in Settings (`/settings/patches`) to toggle and configure local patches, starting with hiding previous thread titles and removing the top details section from sidebar thread hover previews. |
+| [Patch Settings](patches/frontend/zzzz-patch-settings) · [branch](https://github.com/mateusfbsoares/t3code/tree/zzzz-patch-settings) | Adds a **Patches** section in Settings (`/settings/patches`) to toggle and configure local patches, starting with hiding previous thread titles and removing the top details section from sidebar thread hover previews. |
 
 | Server (the installer does not apply these) | What changes |
 | --- | --- |
