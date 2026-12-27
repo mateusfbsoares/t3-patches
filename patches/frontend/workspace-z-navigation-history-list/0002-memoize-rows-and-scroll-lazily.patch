@@ -1,5 +1,5 @@
 diff --git a/apps/web/src/components/navigationHistory/NavigationHistoryList.tsx b/apps/web/src/components/navigationHistory/NavigationHistoryList.tsx
-index 53511bf..f8543c7 100644
+index 53511bf..4dd5993 100644
 --- a/apps/web/src/components/navigationHistory/NavigationHistoryList.tsx
 +++ b/apps/web/src/components/navigationHistory/NavigationHistoryList.tsx
 @@ -6,7 +6,7 @@ import { resolveThreadActivityTimestamp } from "@t3tools/client-runtime/state/th
@@ -284,7 +284,7 @@ index 53511bf..f8543c7 100644
  }
  
  type RowLookups = {
-@@ -278,45 +324,120 @@ type RowLookups = {
+@@ -278,45 +324,128 @@ type RowLookups = {
    readonly now: string;
  };
  
@@ -355,7 +355,15 @@ index 53511bf..f8543c7 100644
    );
 +});
 +
-+function DraftHistoryRow(props: RowFrameProps & RowLookups & { readonly draftId: string }) {
++function DraftHistoryRow(
++  props: RowFrameProps &
++    RowLookups & {
++      readonly draftId: Extract<
++        NonNullable<ResolvedStopTarget>,
++        { readonly kind: "draft" }
++      >["draftId"];
++    },
++) {
 +  const draft = useComposerDraftStore((state) => state.getDraftSession(props.draftId));
    const gt = useGT();
 -  const ref = target?.kind === "server" ? target.threadRef : (draft?.promotedTo ?? null);
@@ -437,7 +445,7 @@ index 53511bf..f8543c7 100644
        <span className="size-4 shrink-0" />
        <span className="min-w-0 flex-1 truncate text-muted-foreground">{label}</span>
      </RowFrame>
-@@ -329,7 +450,13 @@ function ThreadHistoryRow(
+@@ -329,7 +458,13 @@ function ThreadHistoryRow(
    const thread = useQuietThreadShell(props.threadRef);
    if (thread === null) {
      return (
@@ -452,7 +460,7 @@ index 53511bf..f8543c7 100644
          <span className="size-4 shrink-0" />
          <span className="min-w-0 flex-1 truncate text-muted-foreground">
            <T>Unavailable thread</T>
-@@ -362,12 +489,19 @@ function LoadedThreadRow(
+@@ -362,12 +497,19 @@ function LoadedThreadRow(
    );
  
    return (
@@ -473,7 +481,7 @@ index 53511bf..f8543c7 100644
          />
        ) : (
          <span className="size-4 shrink-0" />
-@@ -402,14 +536,25 @@ function LoadedThreadRow(
+@@ -402,14 +544,25 @@ function LoadedThreadRow(
  }
  
  function RowFrame(props: RowFrameProps & { readonly children: React.ReactNode }) {
