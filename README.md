@@ -85,7 +85,7 @@ Each entry links its folder and its branch in the [fork](https://github.com/mate
 | [Sidebar Thread Hover Preview](patches/frontend/z-sidebar-thread-hover-preview) · [branch](https://github.com/mateusfbsoares/t3code/tree/z-sidebar-thread-hover-preview) | Hover a thread in the sidebar or a tab popup to see its details and conversation beside it. |
 | [Thread Preview Layout](patches/frontend/zzz-thread-preview-layout) · [branch](https://github.com/mateusfbsoares/t3code/tree/zzz-thread-preview-layout) | The hover preview uses the open thread's timeline and composer with smaller type. Previous titles sit beside the current title. |
 | [Patch Settings](patches/frontend/zzzz-patch-settings) · [branch](https://github.com/mateusfbsoares/t3code/tree/zzzz-patch-settings) | Adds a **Patches** section in Settings (`/settings/patches`) to toggle and configure local patches, starting with hiding previous thread titles and removing the top details section from sidebar thread hover previews. |
-| [Patch Stack Performance](patches/frontend/zzzzz-performance) | Limits preview rendering, skips idle work, and batches storage updates across the full patch stack. |
+| [Patch Stack Performance](patches/frontend/zzzzz-performance) · [branch](https://github.com/mateusfbsoares/t3code/tree/zzzzz-performance) | Limits preview rendering, skips idle work, and batches storage updates across the full patch stack. |
 
 | Server (the installer does not apply these) | What changes |
 | --- | --- |
