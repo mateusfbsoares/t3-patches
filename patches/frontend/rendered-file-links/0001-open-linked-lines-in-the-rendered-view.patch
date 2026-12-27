@@ -298,9 +298,9 @@ index e85c53cf71..c20e2942a7 100644
  }) {
    const { text, pieces } = props;
    const containerRef = useRef<HTMLDivElement | null>(null);
-@@ -243,6 +293,116 @@ export function ChunkedMarkdown(props: {
-     configAtom,
-     (config) => config?.environment.capabilities.windowsDrivePaths,
+@@ -250,6 +300,116 @@ export function ChunkedMarkdown(props: {
+     props.cwd,
+     props.relativePath,
    );
 +  const math = useClientSettings((settings) => settings.mathRenderingEnabled);
 +  const revealDone = useEffectEvent((requestId: number, found: boolean) =>
@@ -412,9 +412,9 @@ index e85c53cf71..c20e2942a7 100644
 +  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- removes the CSS highlight this list painted
 +  useEffect(() => () => clearRevealPaint.current?.(), []);
 +
-   const positionKey = previewPositionKey(
-     props.threadRef.environmentId,
-     props.threadRef.threadId,
+   const saved = savedPositions.get(positionKey);
+   // The list applies its initial index once, so wait for the saved piece to stream in.
+   const awaitingSaved = props.loading && saved !== undefined && saved.index >= pieces.length;
 @@ -330,6 +490,10 @@ export function ChunkedMarkdown(props: {
          return () => ownerDocument.removeEventListener("copy", copyWholeFile);
        }}

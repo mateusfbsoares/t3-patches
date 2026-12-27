@@ -158,10 +158,10 @@ index 8796c17a63..5910652c55 100644
        if (headerThreadNotices.hasHost()) {
          const noticeId = headerThreadNotices.add({
            onRemove: () => forgetToast(toastKey, noticeId),
-@@ -472,6 +504,15 @@ export function startThreadNotifications(
+@@ -471,4 +503,13 @@ export function startThreadNotifications(
+         completedAt: settled ? completedAt : null,
+         backgroundWake: rawThread.latestRunBackgroundWake === true,
        };
-       next.set(thread.id, state);
-       changed.push([prior, state]);
 +      const key = threadKey({ environmentId, threadId: thread.id });
 +      const wasSettled = prior?.thread.settledOverride === "settled";
 +      if (prior && wasSettled !== (thread.settledOverride === "settled")) {
@@ -171,9 +171,7 @@ index 8796c17a63..5910652c55 100644
 +      if (prior && state.completedAt !== null && isViewing(environmentId, thread)) {
 +        watchedCompletions.set(key, state.completedAt);
 +      }
-       closeVisitedPending(environmentId, thread);
-     }
-     entry.reconnecting = false;
+       next.set(thread.id, state);
 @@ -501,6 +542,18 @@ export function startThreadNotifications(
          void getMessages().then((m) => {
            if (watched.get(environmentId) !== entry) return;

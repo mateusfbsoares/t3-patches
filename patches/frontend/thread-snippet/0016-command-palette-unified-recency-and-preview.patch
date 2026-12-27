@@ -78,7 +78,7 @@ index bd782a7fd24..930bea60d89 100644
 -  const otherMessages = unlistedMessages.filter((item) => item !== lead);
 -  const label = resolve(msg("In messages"));
 +  const mergedThreads = [
-+    ...wholeNames.flatMap((group) => (group.value.startsWith("threads-") ? group.items : [])),
++    ...namePhrases.flatMap((group) => (group.value.startsWith("threads-") ? group.items : [])),
 +    ...groups.flatMap((group) => (group.value.startsWith("threads-") ? group.items : [])),
 +    ...phrases,
 +    ...unlistedMessages,
@@ -88,15 +88,15 @@ index bd782a7fd24..930bea60d89 100644
 +    return (right.activityAt ?? "").localeCompare(left.activityAt ?? "");
 +  });
 +  const otherGroups = [
-+    ...wholeNames.filter((group) => !group.value.startsWith("threads-")),
++    ...namePhrases.filter((group) => !group.value.startsWith("threads-")),
 +    ...groups.filter((group) => !group.value.startsWith("threads-")),
 +  ];
 +  const threadsLabel =
 +    groups.find((group) => group.value === "threads-search")?.label ??
-+    wholeNames.find((group) => group.value === "threads-search-exact")?.label ??
++    namePhrases.find((group) => group.value === "threads-search-exact")?.label ??
 +    resolve(msg("Threads"));
    return [
--    ...wholeNames,
+-    ...namePhrases,
 -    ...(phrases.length > 0 ? [{ value: "threads-message-phrases", label, items: phrases }] : []),
 -    ...groups.map((group) =>
 -      lead === undefined || group.value !== "threads-search"
