@@ -16,7 +16,7 @@ Run `./install.sh composer-ui-context` from the repository root, then [activate 
 
 ## Pointer gestures
 
-While recording, the pointer position is sampled about 30 times a second. On send, plain geometry with no AI turns those samples into a short list, newest kept:
+While recording, the pointer position is sampled about 30 times a second. Sampling pauses while the window is out of view or after 30 minutes without typing or dictation. On send, plain geometry with no AI turns those samples into a short list, newest kept:
 
 - **circled** or **scribbled** over an area: its box, the region it is centered in, what was under the pointer and the labeled elements inside the box at send.
 - **waved** back and forth between two spots, with what is under each end.

@@ -50,8 +50,8 @@ All options go in the same file, and changes apply from the next update. In one 
 
 ## How it works
 
-1. Every two seconds it checks T3 Code's local database through a read-only connection. After the queue is drained, it skips scans until the database or configuration changes.
-2. When a thread's last prompt, last finished answer or settled state changed, it asks the model for both lines. The model gets no tools, and its session is not saved.
-3. It writes `thread-summaries.json` into the custom frontend folder, readable only by you. The sidebar reads that file every three seconds while visible. No port is opened.
+1. Every two seconds it checks T3 Code's local database through a reused read-only connection, updating only threads touched by new events and falling back to a full scan on projection rewrites, database replacements or cross-thread changes. After the queue is drained, it skips scans until the database or configuration changes.
+2. When a thread's last prompt, last finished answer or settled state changed, it closes the read transaction before asking the model for both lines. The model gets no tools, and its session is not saved.
+3. It writes `thread-summaries.json` and a tiny content-hash `thread-summaries.version` file into the custom frontend folder, readable only by you, skipping unchanged writes and updating the version file only after the JSON file is in place. No port is opened.
 
 If a call fails, for example at a usage limit, the old lines stay and it tries again after 1, 5, 15 and then 60 minutes. Only threads of this computer's T3 Code get summaries, and only in the desktop app; other connected machines and the phone do not show them. A T3 Code update that changes its database can stop the service from working until it is adapted.

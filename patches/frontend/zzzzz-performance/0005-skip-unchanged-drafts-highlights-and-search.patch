@@ -1,0 +1,2764 @@
+diff --git a/apps/web/src/components/CommandPalette.tsx b/apps/web/src/components/CommandPalette.tsx
+index 8aba3bb258..209accfc00 100644
+--- a/apps/web/src/components/CommandPalette.tsx
++++ b/apps/web/src/components/CommandPalette.tsx
+@@ -318,6 +318,22 @@ const ADD_PROJECT_ENTRY_GROUP = "add-project";
+ const NEW_THREAD_IN_GROUP = "projects";
+ const latestProjectOpen = new Map<DraftId | null, symbol>();
+ 
++async function withProjectOpen<Resource extends Disposable, Value>(
++  resource: Resource,
++  run: (resource: Resource) => Promise<Value>,
++): Promise<Value> {
++  using open = resource;
++  return await run(open);
++}
++
++async function withSubmissionCleanup(run: () => Promise<void>, cleanup: () => void) {
++  try {
++    await run();
++  } finally {
++    cleanup();
++  }
++}
++
+ /** The submenu an open intent starts in; its groups resolve while rendering. */
+ function openIntentView(
+   intent: CommandPaletteOpenIntent | null,
+@@ -486,7 +502,9 @@ function OpenCommandPaletteDialog(props: {
+   const deferredQuery = enteredSearch === searchState ? query : lazyQuery;
+   const isActionsOnly = deferredQuery.startsWith(">");
+   const [highlight] = useState(createPaletteHighlight);
+-  const setHighlightedItemValue = (value: string | null) => highlight.setState({ value });
++  const setHighlightedItemValue = (value: string | null) => {
++    if (highlight.getState().value !== value) highlight.setState({ value });
++  };
+   const [interactedSearchQuery, setInteractedSearchQuery] = useState<string | null>(null);
+   const resultListRef = useRef<LegendListRef | null>(null);
+   // A pushed view drops the typed highlight until the user moves it again.
+@@ -498,6 +516,7 @@ function OpenCommandPaletteDialog(props: {
+     setHighlightedItemValue(null);
+   }
+   function highlightItem(value: string | null): void {
++    if (highlight.getState().value === value) return;
+     setHighlightedItemValue(value);
+     if (value === "action:open-thread-pull-requests") preloadThreadPullRequestsPanel();
+   }
+@@ -2336,22 +2355,23 @@ function OpenCommandPaletteDialog(props: {
+     pendingAddProjects.current.set(key, submission);
+     addProjectSubmission.current = submission;
+     const isLatest = () => addProjectSubmission.current === submission;
+-    try {
+-      await addProjectForEnvironment(
+-        input,
+-        () => {
+-          if (isLatest()) closeProjectView();
+-        },
+-        (claimOpen) => {
+-          submission.claimOpen = claimOpen;
+-        },
+-      );
+-    } finally {
+-      if (pendingAddProjects.current.get(key) === submission) {
+-        pendingAddProjects.current.delete(key);
+-      }
+-      if (isLatest()) addProjectSubmission.current = null;
+-    }
++    await withSubmissionCleanup(
++      () =>
++        addProjectForEnvironment(
++          input,
++          () => {
++            if (isLatest()) closeProjectView();
++          },
++          (claimOpen) => {
++            submission.claimOpen = claimOpen;
++          },
++        ),
++      () => {
++        if (pendingAddProjects.current.get(key) === submission)
++          pendingAddProjects.current.delete(key);
++        if (isLatest()) addProjectSubmission.current = null;
++      },
++    );
+   };
+   const addProjectForEnvironment = async (
+     input: AddProjectInput,
+@@ -2462,22 +2482,42 @@ function OpenCommandPaletteDialog(props: {
+       );
+       return;
+     }
+-    using projectOpen = captureProjectOpen();
+-    onProjectOpen(projectOpen.claim);
+-    const projectId = newProjectId();
+-    const createResult = await createProject({
+-      environmentId: input.environmentId,
+-      input: {
+-        projectId,
+-        title: inferProjectTitleFromPath(cwd),
+-        workspaceRoot: cwd,
+-        createWorkspaceRootIfMissing: true,
+-        defaultModelSelection: null,
+-      },
+-    });
+-    if (createResult._tag === "Failure") {
+-      if (!isAtomCommandInterrupted(createResult)) {
+-        const error = squashAtomCommandFailure(createResult);
++    await withProjectOpen(captureProjectOpen(), async (projectOpen) => {
++      onProjectOpen(projectOpen.claim);
++      const projectId = newProjectId();
++      const createResult = await createProject({
++        environmentId: input.environmentId,
++        input: {
++          projectId,
++          title: inferProjectTitleFromPath(cwd),
++          workspaceRoot: cwd,
++          createWorkspaceRootIfMissing: true,
++          defaultModelSelection: null,
++        },
++      });
++      if (createResult._tag === "Failure") {
++        if (!isAtomCommandInterrupted(createResult)) {
++          const error = squashAtomCommandFailure(createResult);
++          toastManager.add(
++            stackedThreadToast({
++              type: "error",
++              title: gt`Failed to add project`,
++              description: thrownErrorMessage(error, messages) ?? gt`An error occurred.`,
++            }),
++          );
++        }
++        return;
++      }
++
++      const navigationResult = await settlePromise(() =>
++        openAddedProject(
++          scopeProjectRef(input.environmentId, projectId),
++          createResult.value,
++          projectOpen,
++        ),
++      );
++      if (navigationResult._tag === "Failure") {
++        const error = squashAtomCommandFailure(navigationResult);
+         toastManager.add(
+           stackedThreadToast({
+             type: "error",
+@@ -2485,29 +2525,10 @@ function OpenCommandPaletteDialog(props: {
+             description: thrownErrorMessage(error, messages) ?? gt`An error occurred.`,
+           }),
+         );
++        return;
+       }
+-      return;
+-    }
+-
+-    const navigationResult = await settlePromise(() =>
+-      openAddedProject(
+-        scopeProjectRef(input.environmentId, projectId),
+-        createResult.value,
+-        projectOpen,
+-      ),
+-    );
+-    if (navigationResult._tag === "Failure") {
+-      const error = squashAtomCommandFailure(navigationResult);
+-      toastManager.add(
+-        stackedThreadToast({
+-          type: "error",
+-          title: gt`Failed to add project`,
+-          description: thrownErrorMessage(error, messages) ?? gt`An error occurred.`,
+-        }),
+-      );
+-      return;
+-    }
+-    closeProjectView();
++      closeProjectView();
++    });
+   };
+ 
+   const submitBrowseFolder = async (
+@@ -2600,23 +2621,24 @@ function OpenCommandPaletteDialog(props: {
+       return;
+     }
+     const closeProjectView = captureProjectViewClose();
+-    using projectOpen = captureProjectOpen();
+-    newProjectSubmittingRef.current = true;
+-    setIsCreatingNewProject(true);
+-    const created = await settlePromise(() =>
+-      createNewProject(
+-        {
+-          environmentId: newProjectFlow.environmentId,
+-          name: newProjectName,
+-          publishTo: newProjectPublishes ? newProjectPublishTarget : null,
+-        },
+-        (projectRef, project) => openSyncedProject(projectRef, project, projectOpen),
+-      ),
+-    );
+-    newProjectSubmittingRef.current = false;
+-    setIsCreatingNewProject(false);
+-    if (created._tag === "Failure") throw squashAtomCommandFailure(created);
+-    if (created.value) closeProjectView();
++    await withProjectOpen(captureProjectOpen(), async (projectOpen) => {
++      newProjectSubmittingRef.current = true;
++      setIsCreatingNewProject(true);
++      const created = await settlePromise(() =>
++        createNewProject(
++          {
++            environmentId: newProjectFlow.environmentId,
++            name: newProjectName,
++            publishTo: newProjectPublishes ? newProjectPublishTarget : null,
++          },
++          (projectRef, project) => openSyncedProject(projectRef, project, projectOpen),
++        ),
++      );
++      newProjectSubmittingRef.current = false;
++      setIsCreatingNewProject(false);
++      if (created._tag === "Failure") throw squashAtomCommandFailure(created);
++      if (created.value) closeProjectView();
++    });
+   }
+ 
+   function getDefaultCloneDestination(
+@@ -2792,67 +2814,68 @@ function OpenCommandPaletteDialog(props: {
+ 
+     const paletteAtStart = useCommandPaletteStore.getState();
+     const flowGeneration = cloneLookupGeneration.current;
+-    using projectOpen = captureProjectOpen();
+-    setIsRemoteProjectCloning(true);
+-    const startResult = await startProjectClone({
+-      environmentId: addProjectCloneFlow.environmentId,
+-      input: {
+-        projectId: newProjectId(),
+-        title: inferProjectTitleFromPath(destinationPath),
+-        createdAt: new Date().toISOString(),
+-        remoteUrl: addProjectCloneFlow.remoteUrl,
+-        destinationPath,
+-      },
+-    });
+-    setIsRemoteProjectCloning(false);
+-    if (startResult._tag === "Failure") {
+-      if (!isAtomCommandInterrupted(startResult)) {
++    await withProjectOpen(captureProjectOpen(), async (projectOpen) => {
++      setIsRemoteProjectCloning(true);
++      const startResult = await startProjectClone({
++        environmentId: addProjectCloneFlow.environmentId,
++        input: {
++          projectId: newProjectId(),
++          title: inferProjectTitleFromPath(destinationPath),
++          createdAt: new Date().toISOString(),
++          remoteUrl: addProjectCloneFlow.remoteUrl,
++          destinationPath,
++        },
++      });
++      setIsRemoteProjectCloning(false);
++      if (startResult._tag === "Failure") {
++        if (!isAtomCommandInterrupted(startResult)) {
++          toastManager.add(
++            stackedThreadToast({
++              type: "error",
++              title: gt`Clone failed`,
++              description: errorMessage(squashAtomCommandFailure(startResult), messages),
++            }),
++          );
++        }
++        return;
++      }
++      void suggestAppAccessForRemote(
++        addProjectCloneFlow.environmentId,
++        addProjectCloneFlow.remoteUrl,
++      );
++      const palette = useCommandPaletteStore.getState();
++      if (
++        palette.session !== paletteAtStart.session ||
++        (palette.open &&
++          (palette !== paletteAtStart || cloneLookupGeneration.current !== flowGeneration))
++      ) {
++        return;
++      }
++      if (palette.open) setOpen(false);
++      const projectRef = scopeProjectRef(
++        addProjectCloneFlow.environmentId,
++        startResult.value.projectId,
++      );
++      const project = await waitForProject(
++        projectRef,
++        addProjectDraftId === null ? 3_000 : 6_000,
++      ).catch(() => null);
++      const paletteAfterSync = useCommandPaletteStore.getState();
++      if (paletteAfterSync.open || paletteAfterSync.session !== paletteAtStart.session) return;
++      const navigationResult = await settlePromise(() =>
++        openSyncedProject(projectRef, project, projectOpen),
++      );
++      if (navigationResult._tag === "Failure") {
++        const error = squashAtomCommandFailure(navigationResult);
+         toastManager.add(
+           stackedThreadToast({
+             type: "error",
+-            title: gt`Clone failed`,
+-            description: errorMessage(squashAtomCommandFailure(startResult), messages),
++            title: gt`Failed to open project`,
++            description: thrownErrorMessage(error, messages) ?? gt`An error occurred.`,
+           }),
+         );
+       }
+-      return;
+-    }
+-    void suggestAppAccessForRemote(
+-      addProjectCloneFlow.environmentId,
+-      addProjectCloneFlow.remoteUrl,
+-    );
+-    const palette = useCommandPaletteStore.getState();
+-    if (
+-      palette.session !== paletteAtStart.session ||
+-      (palette.open &&
+-        (palette !== paletteAtStart || cloneLookupGeneration.current !== flowGeneration))
+-    ) {
+-      return;
+-    }
+-    if (palette.open) setOpen(false);
+-    const projectRef = scopeProjectRef(
+-      addProjectCloneFlow.environmentId,
+-      startResult.value.projectId,
+-    );
+-    const project = await waitForProject(
+-      projectRef,
+-      addProjectDraftId === null ? 3_000 : 6_000,
+-    ).catch(() => null);
+-    const paletteAfterSync = useCommandPaletteStore.getState();
+-    if (paletteAfterSync.open || paletteAfterSync.session !== paletteAtStart.session) return;
+-    const navigationResult = await settlePromise(() =>
+-      openSyncedProject(projectRef, project, projectOpen),
+-    );
+-    if (navigationResult._tag === "Failure") {
+-      const error = squashAtomCommandFailure(navigationResult);
+-      toastManager.add(
+-        stackedThreadToast({
+-          type: "error",
+-          title: gt`Failed to open project`,
+-          description: thrownErrorMessage(error, messages) ?? gt`An error occurred.`,
+-        }),
+-      );
+-    }
++    });
+   }
+ 
+   const browseTo = async (name: string): Promise<void> => {
+diff --git a/apps/web/src/components/CommandPaletteThreadItems.tsx b/apps/web/src/components/CommandPaletteThreadItems.tsx
+index cef3e88348..55ce016190 100644
+--- a/apps/web/src/components/CommandPaletteThreadItems.tsx
++++ b/apps/web/src/components/CommandPaletteThreadItems.tsx
+@@ -353,7 +353,6 @@ export function useCommandPaletteThreadItems(input: {
+       if (!hit) continue;
+       hits.push({ item, value, title, threadId, hit, activity: row.activity, row });
+     }
+-    hits.sort((a, b) => b.activity.localeCompare(a.activity));
+     for (const { item, value, title, threadId, hit, activity, row } of hits) {
+       const ref = scopeThreadRef(environmentId, threadId);
+       historyItems.push({
+diff --git a/apps/web/src/components/CommandPaletteThreadPreview.tsx b/apps/web/src/components/CommandPaletteThreadPreview.tsx
+index 08d568e50d..6584af35fc 100644
+--- a/apps/web/src/components/CommandPaletteThreadPreview.tsx
++++ b/apps/web/src/components/CommandPaletteThreadPreview.tsx
+@@ -5,7 +5,7 @@ import {
+ } from "@t3tools/shared/paletteSearch";
+ import * as Option from "effect/Option";
+ import { T } from "gt-react";
+-import { useDeferredValue, useEffect, useRef, useState } from "react";
++import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+ import { useStore } from "zustand";
+ import { cn } from "~/lib/utils";
+ import { useEnvironmentThread } from "~/state/threads";
+@@ -70,17 +70,24 @@ function ThreadPreviewBody({ item, query }: { item: CommandPaletteActionItem; qu
+         null)
+       : null;
+ 
+-  const messages = (projection?.messages ?? []).filter(
+-    (message) =>
+-      (message.role === "user" || message.role === "assistant") && message.text.trim().length > 0,
+-  );
++  const sourceMessages = projection?.messages;
++  const { messages, positionById } = useMemo(() => {
++    const messages = (sourceMessages ?? []).filter(
++      (message) =>
++        (message.role === "user" || message.role === "assistant") && message.text.trim().length > 0,
++    );
++    return {
++      messages,
++      positionById: new Map<string, number>(messages.map((message, index) => [message.id, index])),
++    };
++  }, [sourceMessages]);
+ 
+   const matchId = item.threadContentMatch?.id;
+   const trimmedQuery = query.trim();
+ 
+   let targetIndex = -1;
+   if (matchId) {
+-    targetIndex = messages.findIndex((message) => message.id === matchId);
++    targetIndex = positionById.get(matchId) ?? -1;
+   }
+   if (targetIndex === -1 && trimmedQuery.length > 0) {
+     for (let index = messages.length - 1; index >= 0; index -= 1) {
+diff --git a/apps/web/src/components/LimitFailoverCoordinator.tsx b/apps/web/src/components/LimitFailoverCoordinator.tsx
+index fab6734b60..7149315829 100644
+--- a/apps/web/src/components/LimitFailoverCoordinator.tsx
++++ b/apps/web/src/components/LimitFailoverCoordinator.tsx
+@@ -40,6 +40,15 @@ function markHandled(runId: string) {
+ 
+ const handledThisSession = new Set<string>();
+ 
++function needsUsageLimitCheck(thread: EnvironmentThreadShell) {
++  return (
++    thread.runtime?.status === "failed" &&
++    thread.runtime.lastErrorClass === "usage_limit" &&
++    thread.latestRun !== null &&
++    !handledThisSession.has(thread.latestRun.runId)
++  );
++}
++
+ /**
+  * When a thread's run stops at a usage limit and the Default Model is another model with limit
+  * left, continues that run on the Default Model, unless the thread is locked to its provider.
+@@ -115,13 +124,7 @@ export function LimitFailoverCoordinator() {
+   };
+ 
+   const check = useEffectEvent((shells: ReadonlyArray<EnvironmentThreadShell>) => {
+-    const stopped = shells.filter(
+-      (thread) =>
+-        thread.runtime?.status === "failed" &&
+-        thread.runtime.lastErrorClass === "usage_limit" &&
+-        thread.latestRun !== null &&
+-        !handledThisSession.has(thread.latestRun.runId),
+-    );
++    const stopped = shells.filter(needsUsageLimitCheck);
+     if (stopped.length === 0) return;
+     const run = async () => {
+       for (const thread of stopped) await continueThread(thread);
+@@ -134,14 +137,25 @@ export function LimitFailoverCoordinator() {
+       if (lock !== null) await run();
+     });
+   });
+-  const recheck = useEffectEvent(() => check(threads));
++  const recheck = useEffectEvent(() => {
++    if (!threads.some(needsUsageLimitCheck)) return false;
++    check(threads);
++    return true;
++  });
++  const stoppedRuns = threads
++    .filter(needsUsageLimitCheck)
++    .map((thread) => thread.latestRun!.runId)
++    .join("\0");
+   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a run stopping at a limit starts a continuation on the server
+   useEffect(() => check(threads), [threads]);
+   // Settings and limits can arrive after the stop, so look again now and then.
+   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a timer re-reads limits outside React
+   useEffect(() => {
+-    const timer = setInterval(() => recheck(), RECHECK_MS);
++    if (!stoppedRuns) return;
++    const timer = setInterval(() => {
++      if (!recheck()) clearInterval(timer);
++    }, RECHECK_MS);
+     return () => clearInterval(timer);
+-  }, []);
++  }, [stoppedRuns]);
+   return null;
+ }
+diff --git a/apps/web/src/components/RunUsageCoordinator.tsx b/apps/web/src/components/RunUsageCoordinator.tsx
+index 84846cc181..61edf76f99 100644
+--- a/apps/web/src/components/RunUsageCoordinator.tsx
++++ b/apps/web/src/components/RunUsageCoordinator.tsx
+@@ -141,9 +141,18 @@ function ProviderLimitsWatcher({ environmentId }: { readonly environmentId: Envi
+   useEffect(() => {
+     const check = () => readDueLimits();
+     const onOnline = () => readDueLimits(true);
+-    check();
+-    const timer = setInterval(check, LIMITS_CHECK_MS);
+-    const release = subscribeThreadWindowVisibility(check);
++    let timer: ReturnType<typeof setInterval> | undefined;
++    const sync = () => {
++      if (!isAnyThreadWindowInView()) {
++        clearInterval(timer);
++        timer = undefined;
++      } else if (timer === undefined) {
++        check();
++        timer = setInterval(check, LIMITS_CHECK_MS);
++      }
++    };
++    const release = subscribeThreadWindowVisibility(sync);
++    sync();
+     window.addEventListener("online", onOnline);
+     return () => {
+       clearInterval(timer);
+diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
+index 3d577513ef..6301ace951 100644
+--- a/apps/web/src/components/Sidebar.tsx
++++ b/apps/web/src/components/Sidebar.tsx
+@@ -605,6 +605,92 @@ function useSidebarArchivedThreads(
+   );
+ }
+ 
++// These lists feed memos past later hooks, so each hook reads its own source for the compiler to cache them.
++function useSidebarConnectedEnvironmentIds(excludedEnvironmentIds: ReadonlySet<EnvironmentId>) {
++  const connectedIds = useConnectedEnvironmentIds();
++  return connectedIds.filter((id) => !excludedEnvironmentIds.has(id));
++}
++
++function useSidebarListedThreads(
++  excludedEnvironmentIds: ReadonlySet<EnvironmentId>,
++  isSearching: boolean,
++) {
++  const allThreads = useQuietThreadShells(isSearching);
++  const promotingDraftThreadKeys = usePromotingDraftThreadKeys();
++  const threads =
++    excludedEnvironmentIds.size === 0
++      ? allThreads
++      : allThreads.filter((thread) => !excludedEnvironmentIds.has(thread.environmentId));
++  const listedThreads =
++    promotingDraftThreadKeys.length === 0
++      ? threads
++      : threads.map((thread) =>
++          promotingDraftThreadKeys.includes(threadShellKey(thread))
++            ? asLaunchingThread(thread)
++            : thread,
++        );
++  return { allThreads, threads, listedThreads };
++}
++
++function useSidebarProjectScope(projectGroups: readonly SidebarProjectSnapshot[]) {
++  const persistedProjectScopeKeys = useUiStateStore((store) => store.sidebarProjectScopeKeys);
++  const projectGroupingSettings = useClientSettings(selectProjectGroupingSettings);
++  const allProjectSnapshotsReady = useAllEnvironmentProjectSnapshotsReady();
++  const allProjectConfigsReady = useAtomValue(environmentProjects.projectConfigsReadyAtom);
++  // An archived project's scope reads as all projects, matching the menu.
++  const scopeGroups = pickableProjectGroups(projectGroups);
++  // A scope whose project is gone reads as all projects once every snapshot has
++  // loaded. The stored keys are left alone, so the scope returns with its project.
++  const resolveProjectScope = (keys: readonly string[]) =>
++    resolveSidebarProjectScope({
++      groups: projectGroups,
++      keys,
++      settings: projectGroupingSettings,
++      canClearMissingScope: allProjectSnapshotsReady && allProjectConfigsReady,
++    });
++  const chosenProjectScope = resolveProjectScope(persistedProjectScopeKeys);
++  return { persistedProjectScopeKeys, scopeGroups, resolveProjectScope, chosenProjectScope };
++}
++
++function useSidebarFolderGroups(
++  projectGroups: readonly SidebarProjectSnapshot[],
++  scopeGroups: readonly SidebarProjectSnapshot[],
++  scopedProjectGroups: readonly SidebarProjectSnapshot[],
++): readonly SidebarProjectSnapshot[] | null {
++  const boringSidebarEnabled = useClientSettings((settings) => settings.boringSidebarEnabled);
++  if (!boringSidebarEnabled) return null;
++  return scopedProjectGroups.length === 0
++    ? // An archived project keeps a folder for its active threads, below the rest.
++      [...scopeGroups, ...projectGroups.filter((project) => project.archived)]
++    : scopedProjectGroups;
++}
++
++function useSidebarSectionThreads(partition: ReturnType<typeof partitionSidebarThreads>) {
++  const subgroups = useSubgroupStore((store) => store.byThread);
++  return {
++    // Keep grouped placeholders in the inbox structure so their group headings survive.
++    pinnedThreads: adjacentSubgroupMembers(
++      partition.pinnedThreads.filter((thread) => thread.group || isVisibleThread(thread)),
++      subgroups,
++    ),
++    activeThreads: adjacentSubgroupMembers(
++      partition.activeThreads.filter((thread) => thread.group || isVisibleThread(thread)),
++      subgroups,
++    ),
++    snoozedThreads: adjacentSubgroupMembers(
++      partition.snoozedThreads.filter(isVisibleThread),
++      subgroups,
++    ),
++    settledThreads: partition.settledThreads.filter(isVisibleThread),
++    // The Working tab lists every running thread, also those that keep their place in the inbox
++    // because they are pinned or in a group.
++    workingThreads: adjacentSubgroupMembers(
++      partition.workingTabThreads.filter(isVisibleThread),
++      subgroups,
++    ),
++  };
++}
++
+ // Separate hooks cache maps independently of later Sidebar hooks and preserve dnd-kit inputs.
+ function useSidebarThreads(input: {
+   readonly projectScopeKey: string | null;
+@@ -694,27 +780,8 @@ function useSidebarThreads(input: {
+     ],
+   );
+ 
+-  const subgroups = useSubgroupStore((store) => store.byThread);
+-  // Keep grouped placeholders in the inbox structure so their group headings survive.
+-  const pinnedThreads = adjacentSubgroupMembers(
+-    partition.pinnedThreads.filter((thread) => thread.group || isVisibleThread(thread)),
+-    subgroups,
+-  );
+-  const activeThreads = adjacentSubgroupMembers(
+-    partition.activeThreads.filter((thread) => thread.group || isVisibleThread(thread)),
+-    subgroups,
+-  );
+-  const snoozedThreads = adjacentSubgroupMembers(
+-    partition.snoozedThreads.filter(isVisibleThread),
+-    subgroups,
+-  );
+-  const settledThreads = partition.settledThreads.filter(isVisibleThread);
+-  // The Working tab lists every running thread, also those that keep their place in the inbox
+-  // because they are pinned or in a group.
+-  const workingThreads = adjacentSubgroupMembers(
+-    partition.workingTabThreads.filter(isVisibleThread),
+-    subgroups,
+-  );
++  const { pinnedThreads, activeThreads, snoozedThreads, settledThreads, workingThreads } =
++    useSidebarSectionThreads(partition);
+   // Older settled threads load in pages; the shelf lists them only as far as they are loaded.
+   const olderSettledShelf = useOlderSettledShelf({
+     scopes: resolveOlderSettledScopes({
+@@ -1490,7 +1557,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+       );
+     },
+   });
+-  const boringSidebarEnabled = useClientSettings((settings) => settings.boringSidebarEnabled);
+   const manualProjectOrder = useClientSettings(
+     (settings) => settings.sidebarProjectSortOrder === "manual",
+   );
+@@ -1520,10 +1586,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+   );
+   const environmentMachineById = useEnvironmentMachines();
+   const projectGroupsRef = useRef(projectGroups);
+-  const persistedProjectScopeKeys = useUiStateStore((store) => store.sidebarProjectScopeKeys);
+   const setPersistedProjectScopeKeys = useUiStateStore((store) => store.setSidebarProjectScopeKeys);
+-  const allProjectSnapshotsReady = useAllEnvironmentProjectSnapshotsReady();
+-  const allProjectConfigsReady = useAtomValue(environmentProjects.projectConfigsReadyAtom);
+   // Hold dropped rows until server placement is confirmed; block another pickup from replacing the hold.
+   const [optimisticDrop, setOptimisticDrop] = useState<SidebarOptimisticDrop | null>(null);
+   const threadSearchInputRef = useRef<HTMLInputElement>(null);
+@@ -1538,9 +1601,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+   const isSearchHighlightMoved = useStore(searchHighlight, ({ key }) => key !== null);
+   const [lostSearchHighlightKey, setLostSearchHighlightKey] = useState<string | null>(null);
+   const clearSearchHighlight = () => searchHighlight.setState({ key: null, scrollIntoView: true });
+-  const connectedEnvironmentIds = useConnectedEnvironmentIds().filter(
+-    (id) => !excludedEnvironmentIds.has(id),
+-  );
++  const connectedEnvironmentIds = useSidebarConnectedEnvironmentIds(excludedEnvironmentIds);
+   const queuePendingFileDrop = useSidebarPendingFileDropStore((s) => s.queuePendingFileDrop);
+   const clearPendingFileDrop = useSidebarPendingFileDropStore((s) => s.clearPendingFileDrop);
+   const [renamingThreadRef, setRenamingThreadRef] = useState<ScopedThreadRef | null>(null);
+@@ -1616,35 +1677,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+     setPersistedProjectScopeKeys(keys);
+     scrollSidebarToTop(sidebarContentRef.current);
+   });
+-  // A scope whose project is gone reads as all projects once every snapshot has
+-  // loaded. The stored keys are left alone, so the scope returns with its project.
+-  // An archived project's scope reads as all projects, matching the menu.
+-  const scopeGroups = pickableProjectGroups(projectGroups);
+-  const resolveProjectScope = (keys: readonly string[]) =>
+-    resolveSidebarProjectScope({
+-      groups: projectGroups,
+-      keys,
+-      settings: projectGroupingSettings,
+-      canClearMissingScope: allProjectSnapshotsReady && allProjectConfigsReady,
+-    });
+-  const chosenProjectScope = resolveProjectScope(persistedProjectScopeKeys);
++  const { persistedProjectScopeKeys, scopeGroups, resolveProjectScope, chosenProjectScope } =
++    useSidebarProjectScope(projectGroups);
+   const isSearchingThreads = threadSearchQuery.trim().length > 0;
+   const showRecentSearches = searchFocused && !isSearchingThreads && recentSearches.length > 0;
+   const showThreadList = !isSearchingThreads && !showRecentSearches;
+-  const allThreads = useQuietThreadShells(isSearchingThreads);
+-  const threads =
+-    excludedEnvironmentIds.size === 0
+-      ? allThreads
+-      : allThreads.filter((thread) => !excludedEnvironmentIds.has(thread.environmentId));
+-  const promotingDraftThreadKeys = usePromotingDraftThreadKeys();
+-  const listedThreads =
+-    promotingDraftThreadKeys.length === 0
+-      ? threads
+-      : threads.map((thread) =>
+-          promotingDraftThreadKeys.includes(threadShellKey(thread))
+-            ? asLaunchingThread(thread)
+-            : thread,
+-        );
++  const { allThreads, threads, listedThreads } = useSidebarListedThreads(
++    excludedEnvironmentIds,
++    isSearchingThreads,
++  );
+   const routeRowThreadKey =
+     routeThreadRef === null
+       ? null
+@@ -1879,6 +1920,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+     },
+   );
+ 
++  const folderGroups = useSidebarFolderGroups(projectGroups, scopeGroups, scopedProjectGroups);
+   const {
+     pinnedThreads,
+     draggableThreadKeys,
+@@ -1923,12 +1965,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+     delegatedUnderParent,
+     routeRowThreadKey,
+     departingThreadKey,
+-    folderGroups: boringSidebarEnabled
+-      ? scopedProjectGroups.length === 0
+-        ? // An archived project keeps a folder for its active threads, below the rest.
+-          [...scopeGroups, ...projectGroups.filter((project) => project.archived)]
+-        : scopedProjectGroups
+-      : null,
++    folderGroups,
+     keepEmptyFolders: (group) =>
+       scopedProjectGroups.length > 0 || (group.pinned && !group.archived),
+   });
+diff --git a/apps/web/src/components/UiContextTrackerCoordinator.tsx b/apps/web/src/components/UiContextTrackerCoordinator.tsx
+index 1f4ec9f842..0b09f6e28f 100644
+--- a/apps/web/src/components/UiContextTrackerCoordinator.tsx
++++ b/apps/web/src/components/UiContextTrackerCoordinator.tsx
+@@ -6,6 +6,9 @@ import { useComposerDraftStore } from "../composerDraftStore";
+ import { attachGlobalUiContextListeners, uiContextTracker } from "../lib/uiContextTracker";
+ import { subscribeGlobalVoiceInputSnapshot } from "../speech/voiceInputSession";
+ 
++// Long enough to look around before finishing a prompt; hidden windows pause sampling on their own.
++const SAMPLING_IDLE_MS = 30 * 60_000;
++
+ /**
+  * Coordinates global T3 UI context recording from the first keystroke in a composer
+  * or the start of dictation until the prompt is sent or cleared.
+@@ -43,40 +46,69 @@ export function UiContextTrackerCoordinator() {
+         for (const release of popouts.values()) release();
+       });
+ 
++      let draftKey: string | undefined;
++      let idle: ReturnType<typeof setTimeout> | undefined;
++      const resumeSampling = () => {
++        clearTimeout(idle);
++        uiContextTracker.setSamplingPaused(false);
++        if (uiContextTracker.isActive() && !uiContextTracker.isDictationActive()) {
++          idle = setTimeout(
++            () =>
++              optionalRecording("sampling", () => {
++                uiContextTracker.setSamplingPaused(true);
++              }),
++            SAMPLING_IDLE_MS,
++          );
++        }
++      };
++      ownListener(() => clearTimeout(idle));
++      ownListener(
++        uiContextTracker.subscribeActivity((active) => {
++          if (active) resumeSampling();
++          else {
++            draftKey = undefined;
++            clearTimeout(idle);
++          }
++        }),
++      );
+       ownListener(
+         subscribeGlobalVoiceInputSnapshot((snapshot) => {
+           optionalRecording("dictation", () => {
++            const active = uiContextTracker.isDictationActive();
+             uiContextTracker.recordDictationPhase(snapshot.state.phase);
++            if (active !== uiContextTracker.isDictationActive()) resumeSampling();
+           });
+         }),
+       );
+ 
+-      let draftKey: string | undefined;
+-      ownListener(
+-        uiContextTracker.subscribeActivity((active) => {
+-          if (!active) draftKey = undefined;
+-        }),
+-      );
+       ownListener(
+         useComposerDraftStore.subscribe((next, previous) => {
+           if (next.draftsByThreadKey === previous.draftsByThreadKey) return;
+           optionalRecording("draft update", () => {
+             if (draftKey !== undefined) {
++              const update = next.draftsByThreadKey[draftKey]?.prompt;
++              if (!update?.trim() && !uiContextTracker.isDictationActive()) {
++                uiContextTracker.reset();
++              } else if (update !== previous.draftsByThreadKey[draftKey]?.prompt) {
++                resumeSampling();
++                return;
++              }
++            }
++            for (const [key, draft] of Object.entries(next.draftsByThreadKey)) {
++              if (!draft.prompt.trim() || draft.prompt === previous.draftsByThreadKey[key]?.prompt)
++                continue;
+               if (
+-                !next.draftsByThreadKey[draftKey]?.prompt.trim() &&
++                draftKey !== undefined &&
++                draftKey !== key &&
+                 !uiContextTracker.isDictationActive()
+               ) {
+                 uiContextTracker.reset();
+               }
++              draftKey = key;
++              uiContextTracker.start("typing");
++              resumeSampling();
+               return;
+             }
+-            for (const [key, draft] of Object.entries(next.draftsByThreadKey)) {
+-              if (draft.prompt.trim() && draft.prompt !== previous.draftsByThreadKey[key]?.prompt) {
+-                draftKey = key;
+-                uiContextTracker.start("typing");
+-                return;
+-              }
+-            }
+           });
+         }),
+       );
+diff --git a/apps/web/src/components/chat/RunUsageLine.tsx b/apps/web/src/components/chat/RunUsageLine.tsx
+index c66b333446..6fff47ab5d 100644
+--- a/apps/web/src/components/chat/RunUsageLine.tsx
++++ b/apps/web/src/components/chat/RunUsageLine.tsx
+@@ -6,8 +6,9 @@ import { useAtomValue } from "@effect/atom-react";
+ import { formatDuration } from "@t3tools/shared/usageLimitsCopy";
+ import { useGT, useMessages } from "gt-react";
+ import { use } from "react";
++import { useShallow } from "zustand/react/shallow";
+ 
+-import { useComposerDraftStore } from "../../composerDraftStore";
++import { useComposerDraftModelState, useComposerDraftStore } from "../../composerDraftStore";
+ import { useNowMinute } from "../../hooks/useNowMinute";
+ import { useEnvironmentSettings } from "../../hooks/useSettings";
+ import { useShownThreadRouteTarget } from "../../hooks/useShownThreadRouteTarget";
+@@ -320,12 +321,8 @@ export function SidebarUsage() {
+     routeDraftRedirect,
+   );
+   const threadShell = useQuietThreadShell(routeThreadRef);
+-  const composerDraft = useComposerDraftStore((store) =>
+-    routeThreadRef !== null
+-      ? store.getComposerDraft(routeThreadRef)
+-      : routeTarget?.kind === "draft"
+-        ? store.getComposerDraft(routeTarget.draftId)
+-        : null,
++  const composerDraft = useComposerDraftModelState(
++    routeThreadRef ?? (routeTarget?.kind === "draft" ? routeTarget.draftId : null),
+   );
+   const stickyActiveProvider = useComposerDraftStore((store) => store.stickyActiveProvider);
+   const stickyModelSelectionByProvider = useComposerDraftStore(
+@@ -340,7 +337,7 @@ export function SidebarUsage() {
+   let activeInstanceId: ProviderInstanceId | null = null;
+   let activeModel = "";
+   if (routeThreadRef !== null) {
+-    if (composerDraft?.modelSelectionExplicit === true && composerDraft.activeProvider) {
++    if (composerDraft.modelSelectionExplicit === true && composerDraft.activeProvider) {
+       activeInstanceId = composerDraft.activeProvider;
+       activeModel = composerDraft.modelSelectionByProvider[activeInstanceId]?.model ?? "";
+     } else if (threadShell) {
+@@ -348,10 +345,10 @@ export function SidebarUsage() {
+       activeModel = threadShell.modelSelection.model;
+     }
+   } else if (routeTarget?.kind === "draft") {
+-    activeInstanceId = composerDraft?.activeProvider ?? stickyActiveProvider;
++    activeInstanceId = composerDraft.activeProvider ?? stickyActiveProvider;
+     activeModel =
+       (activeInstanceId
+-        ? (composerDraft?.modelSelectionByProvider[activeInstanceId]?.model ??
++        ? (composerDraft.modelSelectionByProvider[activeInstanceId]?.model ??
+           stickyModelSelectionByProvider[activeInstanceId]?.model)
+         : undefined) ?? "";
+   } else {
+@@ -442,17 +439,57 @@ function RunUsage({
+   readonly threadRef: ScopedThreadRef;
+   readonly runId: RunId;
+ }) {
+-  const gt = useGT();
+-  const locale = useFormattingLocale();
+   const thread = useQuietThreadProjection(threadRef);
+-  const threadShell = useQuietThreadShell(threadRef);
+-  // What is left describes the account now, so only the newest response follows model picks.
++  const stored = useRunLimits(runId);
++  const run = thread?.projection.runs.find(({ id }) => id === runId);
++  if (!thread || !run) return null;
+   const newest =
+-    thread?.projection.runs.findLast(
++    thread.projection.runs.findLast(
+       ({ completedAt, status }) => completedAt !== null && status !== "rolled_back",
+     )?.id === runId;
++  const readings = stored[runId];
++  const limits = splitLimitChanges(stored, runId) ?? runLimitChanges(readings);
++  // Even with tokens hidden, a token reading alone can enable the live plan grid.
++  const tokens =
++    SHOW_TOKENS || (newest && limits.length === 0) ? runTokens(thread.projection, runId) : null;
++  if (
++    !tokens &&
++    (newest
++      ? !limits.length
++      : !limits.some(({ change }) => change !== null && change >= NOTABLE_CHANGE))
++  ) {
++    return null;
++  }
++
++  const data = { threadRef, run, tokens, limits, shared: readings?.shared === true };
++  return newest ? <LiveRunUsage {...data} /> : <HistoricalRunUsage {...data} />;
++}
++
++type RunUsageData = {
++  threadRef: ScopedThreadRef;
++  run: NonNullable<ReturnType<typeof useQuietThreadProjection>>["projection"]["runs"][number];
++  tokens: ReturnType<typeof runTokens>;
++  limits: ReturnType<typeof runLimitChanges>;
++  shared: boolean;
++};
++
++function HistoricalRunUsage(data: RunUsageData) {
++  const provider = useAtomValue(
++    serverEnvironment.providersValueAtom(data.threadRef.environmentId),
++    useShallow((providers: ReadonlyArray<ServerProvider> | null | undefined) => {
++      const entry = providers?.find((item) => item.instanceId === data.run.providerInstanceId);
++      if (!entry) return undefined;
++      const { driver, displayName, models } = entry;
++      return { driver, displayName, models };
++    }),
++  );
++  return <RunUsageDetails {...data} provider={provider} />;
++}
++
++function LiveRunUsage(data: RunUsageData) {
++  const { threadRef, run } = data;
++  const threadShell = useQuietThreadShell(threadRef);
+   const queuedSelection = useComposerDraftStore((store) => {
+-    if (!newest) return undefined;
+     const draft = store.getComposerDraft(threadRef);
+     return draft?.modelSelectionExplicit && draft.activeProvider
+       ? draft.modelSelectionByProvider[draft.activeProvider]
+@@ -464,51 +501,82 @@ function RunUsage({
+     (settings) => settings.providerInstances,
+   );
+   const defaultTarget = useDefaultTarget(threadRef.environmentId, providers);
+-  const stored = useRunLimits(runId);
+   const knownResets = useKnownResets(threadRef.environmentId);
+   const now = Date.parse(`${useNowMinute()}:00Z`);
+-  const text = usePlanText(now);
+-  const run = thread?.projection.runs.find(({ id }) => id === runId);
+-  if (!thread || !run) return null;
+-
+-  const tokens = runTokens(thread.projection, runId);
+-  const readings = stored[runId];
+-  const split = splitLimitChanges(stored, runId);
+-  const limits = split ?? runLimitChanges(readings);
+-  if (tokens === null && limits.length === 0) return null;
+-
+   const provider = providers?.find(({ instanceId }) => instanceId === run.providerInstanceId);
+   const driver = provider?.driver ?? run.providerInstanceId;
+-  const resets = newest ? usableResets(knownResets, now) : [];
+   const selectedInstanceId =
+     queuedSelection?.instanceId ?? threadShell?.modelSelection.instanceId ?? run.providerInstanceId;
+   const selectedModel =
+     queuedSelection?.model ?? threadShell?.modelSelection.model ?? run.modelSelection.model;
+   const selectedProvider = providers?.find(({ instanceId }) => instanceId === selectedInstanceId);
+   const selectedDriver = selectedProvider?.driver ?? driver;
+-  // The newest response's row is what the next message uses; an older one, what its own run used.
+-  const ownSelection = newest
+-    ? (queuedSelection ?? threadShell?.modelSelection ?? run.modelSelection)
+-    : run.modelSelection;
+-  const ownProvider = newest ? selectedProvider : provider;
+-  const ownEffort = getModelEffortLabel(ownSelection, ownProvider?.models, ownProvider?.driver);
+-  const own = { driver, name: provider?.displayName ?? driver };
+-  const rows: ReadonlyArray<ProviderRow> = newest
+-    ? liveProviderRows(
+-        providers ?? [],
+-        {
+-          driver: selectedDriver,
+-          name: selectedProvider?.displayName ?? selectedDriver,
+-          instanceId: selectedInstanceId,
+-          model: selectedModel,
+-        },
++  const rows = liveProviderRows(
++    providers ?? [],
++    {
++      driver: selectedDriver,
++      name: selectedProvider?.displayName ?? selectedDriver,
++      instanceId: selectedInstanceId,
++      model: selectedModel,
++    },
++    now,
++  ).map((row) => ({
++    ...row,
++    ...acpRegistryBranding(row.instanceId, providers, providerInstances),
++    isDefault: isDefaultRow(row, defaultTarget),
++  }));
++  return (
++    <RunUsageDetails
++      {...data}
++      provider={provider}
++      live={{
++        rows,
+         now,
+-      )
+-    : [{ ...own, own: true }];
++        resets: usableResets(knownResets, now),
++        selectedDriver,
++        selection: queuedSelection ?? threadShell?.modelSelection ?? run.modelSelection,
++        selectedProvider,
++      }}
++    />
++  );
++}
+ 
++function RunUsageDetails({
++  threadRef,
++  run,
++  tokens,
++  limits,
++  shared,
++  provider,
++  live,
++}: RunUsageData & {
++  provider: Pick<ServerProvider, "driver" | "displayName" | "models"> | undefined;
++  live?: {
++    rows: ReadonlyArray<
++      ProviderRow & Pick<RunUsageGridRow, "acpRegistryAgentId" | "acpRegistryIconUrl" | "isDefault">
++    >;
++    now: number;
++    resets: ReadonlyArray<KnownResets>;
++    selectedDriver: string;
++    selection: RunUsageData["run"]["modelSelection"];
++    selectedProvider: ServerProvider | undefined;
++  };
++}) {
++  const gt = useGT();
++  const locale = useFormattingLocale();
++  const text = usePlanText(live?.now ?? 0);
++  const driver = provider?.driver ?? run.providerInstanceId;
++  const ownProvider = live ? live.selectedProvider : provider;
++  const ownEffort = getModelEffortLabel(
++    live?.selection ?? run.modelSelection,
++    ownProvider?.models,
++    ownProvider?.driver,
++  );
++  const rows: ReadonlyArray<ProviderRow> = live?.rows ?? [
++    { driver, name: provider?.displayName ?? driver, own: true },
++  ];
+   const short = (value: number) => formatContextWindowTokens(value, locale);
+   const atLeast = tokens?.partial ? "≥" : "";
+-  const shared = readings?.shared === true;
+   const changes = limits.map((limit) => ({
+     kind: limitKind(limit),
+     pool: driver === "antigravity" ? antigravityPool(limit.id) : undefined,
+@@ -545,13 +613,7 @@ function RunUsage({
+       return text.cell(row, kind, used?.notable ? used.change : null);
+     };
+     return {
+-      driver: row.driver,
+-      name: row.name,
+-      instanceId: row.instanceId,
+-      ...acpRegistryBranding(row.instanceId, providers, providerInstances),
+-      pool: row.pool,
+-      own: row.own,
+-      isDefault: newest && isDefaultRow(row, defaultTarget),
++      ...row,
+       effort: row.own ? ownEffort : null,
+       session: cell("session"),
+       weekly: cell("weekly"),
+@@ -559,7 +621,7 @@ function RunUsage({
+         SHOW_TOKENS && isRunProvider && tokens
+           ? { input: atLeast + short(tokens.input), output: atLeast + short(tokens.output) }
+           : undefined,
+-      resets: text.resetFigure(resets, row.driver),
++      resets: live && text.resetFigure(live.resets, row.driver),
+     };
+   });
+ 
+@@ -568,11 +630,11 @@ function RunUsage({
+ 
+   return (
+     <UsageRows
+-      threadId={newest ? threadRef.threadId : null}
++      threadId={live ? threadRef.threadId : null}
+       environmentId={threadRef.environmentId}
+       rows={gridRows}
+       ownLabel={
+-        newest && selectedDriver !== driver
++        live && live.selectedDriver !== driver
+           ? gt`Selected for next message`
+           : gt`Used for this response`
+       }
+diff --git a/apps/web/src/components/chat/ThreadHighlightsLayer.browser.test.tsx b/apps/web/src/components/chat/ThreadHighlightsLayer.browser.test.tsx
+index 001c5d1288..4274656ff4 100644
+--- a/apps/web/src/components/chat/ThreadHighlightsLayer.browser.test.tsx
++++ b/apps/web/src/components/chat/ThreadHighlightsLayer.browser.test.tsx
+@@ -1,11 +1,14 @@
+ import { useState } from "react";
+-import { beforeEach, describe, expect, it } from "vite-plus/test";
++import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+ 
+ import "~/index.css";
+ import {
+   addThreadHighlight,
+   addThreadNote,
++  findMessageContainer,
+   THREAD_HIGHLIGHTS_STORAGE_KEY,
++  type ThreadHighlightAnnotation,
++  trackHighlightRanges,
+ } from "~/lib/threadHighlights";
+ import { render } from "../../../test/render";
+ import { ThreadHighlightsLayer } from "./ThreadHighlightsLayer";
+@@ -133,6 +136,15 @@ describe("ThreadHighlightsLayer", () => {
+ 
+     card.remove();
+     await expect.poll(() => tab().getBoundingClientRect().top).toBe(0);
++
++    // A wrapper that was not there when the layer started watching can still mount a card.
++    const wrapper = document.createElement("div");
++    document.body.append(wrapper);
++    await Promise.resolve();
++    wrapper.append(card);
++    await expect.poll(() => tab().getBoundingClientRect().top).toBe(220);
++    wrapper.remove();
++    await expect.poll(() => tab().getBoundingClientRect().top).toBe(0);
+     await screen.unmount();
+   });
+ 
+@@ -308,3 +320,71 @@ describe("ThreadHighlightsLayer", () => {
+     await screen.unmount();
+   });
+ });
++
++describe("trackHighlightRanges", () => {
++  const highlight = (id: string, messageId: string, text: string): ThreadHighlightAnnotation => ({
++    id,
++    threadKey: "env:thread",
++    kind: "highlight",
++    messageId,
++    text,
++    start: 0,
++    end: text.length,
++    prefix: "",
++    suffix: "",
++    comment: "",
++    createdAt: 0,
++    updatedAt: 0,
++  });
++
++  // The iframe stands in for a thread pop-out, whose elements belong to another window.
++  it.each(["page", "pop-out"])("follows rows through reuse and moves in a %s", (kind) => {
++    const frame = document.createElement("iframe");
++    document.body.append(frame);
++    const doc = kind === "page" ? document : frame.contentDocument!;
++    const viewport = doc.createElement("div");
++    viewport.innerHTML =
++      '<div data-message-id="a"><p>alpha one</p></div><div data-message-id="b"><p>beta</p></div>';
++    doc.body.append(viewport);
++    const [rowA, rowB] = viewport.children as unknown as [HTMLElement, HTMLElement];
++    expect(findMessageContainer(rowA.querySelector("p")!.firstChild, viewport)).toBe(rowA);
++
++    const walks = vi.spyOn(doc, "createTreeWalker");
++    const tracker = trackHighlightRanges(viewport, () => {});
++    const highlights = [
++      highlight("1", "a", "alpha"),
++      highlight("2", "a", "one"),
++      highlight("3", "b", "beta"),
++    ];
++    const texts = () => tracker.resolve(highlights).map(({ range }) => range.toString());
++    const first = tracker.resolve(highlights);
++    expect(texts()).toEqual(["alpha", "one", "beta"]);
++    expect(walks).toHaveBeenCalledTimes(2);
++
++    // Streaming into one message leaves the other message's ranges alone.
++    rowB.append(" more");
++    expect(tracker.resolve(highlights)).toBe(first);
++    expect(walks).toHaveBeenCalledTimes(3);
++
++    // A moved row collapses its live ranges although its text never changed.
++    viewport.append(rowA);
++    expect(texts()).toEqual(["alpha", "one", "beta"]);
++
++    // The list hands the same element to another message.
++    rowA.dataset.messageId = "c";
++    expect(texts()).toEqual(["beta"]);
++    rowA.dataset.messageId = "a";
++    rowA.querySelector("p")!.firstChild!.nodeValue = "now alpha one";
++    expect(texts()).toEqual(["alpha", "one", "beta"]);
++
++    rowA.remove();
++    expect(texts()).toEqual(["beta"]);
++    viewport.prepend(rowA);
++    expect(texts()).toEqual(["alpha", "one", "beta"]);
++
++    tracker.disconnect();
++    walks.mockRestore();
++    viewport.remove();
++    frame.remove();
++  });
++});
+diff --git a/apps/web/src/components/chat/ThreadHighlightsLayer.tsx b/apps/web/src/components/chat/ThreadHighlightsLayer.tsx
+index e7808bc473..aeddfdd73c 100644
+--- a/apps/web/src/components/chat/ThreadHighlightsLayer.tsx
++++ b/apps/web/src/components/chat/ThreadHighlightsLayer.tsx
+@@ -18,6 +18,7 @@ import {
+ } from "react";
+ import { createPortal } from "react-dom";
+ 
++import { useStableCallback } from "~/hooks/useStableCallback";
+ import { useOwnerWindow } from "~/lib/ownerWindow";
+ import { cn } from "~/lib/utils";
+ import { registerCommands } from "~/shortcuts/dispatcher";
+@@ -36,7 +37,10 @@ import {
+   removeThreadAnnotation,
+   resolveHighlightRange,
+   subscribeThreadAnnotations,
++  type HighlightRangeTracker,
++  type ResolvedHighlight,
+   type ThreadHighlightAnnotation,
++  trackHighlightRanges,
+   updateThreadAnnotationComment,
+ } from "~/lib/threadHighlights";
+ 
+@@ -84,8 +88,7 @@ function updateDocumentHighlights(doc: Document, layer: symbol, ranges: Highligh
+   paint("t3-thread-highlight-active", "active");
+ }
+ 
+-type ResolvedHighlight = Pick<HighlightGeometry, "highlight" | "range">;
+-const NO_RESOLVED_HIGHLIGHTS: ResolvedHighlight[] = [];
++const NO_RESOLVED_HIGHLIGHTS: readonly ResolvedHighlight[] = [];
+ const NOTE_SURFACES = "[data-thread-details-card], [data-chat-composer-stack]";
+ 
+ interface MarginCardLayout {
+@@ -366,7 +369,22 @@ export function ThreadHighlightsLayer({
+       const element = node as Element;
+       return element.matches(NOTE_SURFACES) || element.querySelector(NOTE_SURFACES) !== null;
+     };
++    // Watches everything around the timeline but not the timeline, whose rows change on every
++    // streamed update and never hold a surface: each ancestor's children, and siblings in full.
++    const observeStructure = () => {
++      structure.disconnect();
++      let inside: Element = viewport;
++      while (inside !== doc.body && inside.parentElement) {
++        const parent = inside.parentElement;
++        structure.observe(parent, { childList: true });
++        for (const sibling of parent.children) {
++          if (sibling !== inside) structure.observe(sibling, { childList: true, subtree: true });
++        }
++        inside = parent;
++      }
++    };
+     const structure = new MutationObserver((records) => {
++      if (records.some((record) => record.target.contains(viewport))) observeStructure();
+       if (
+         records.some(
+           (record) =>
+@@ -378,7 +396,7 @@ export function ThreadHighlightsLayer({
+         schedule();
+       }
+     });
+-    structure.observe(doc.body, { childList: true, subtree: true });
++    observeStructure();
+     const onMotionEnd = (event: Event) => {
+       const target = event.target as Element | null;
+       if (target?.closest?.(NOTE_SURFACES)) schedule();
+@@ -395,88 +413,109 @@ export function ThreadHighlightsLayer({
+     };
+   }, [viewport, threadKey, annotations.length]);
+ 
+-  const rangeCache = useRef<ResolvedHighlight[]>(NO_RESOLVED_HIGHLIGHTS);
++  const trackerRef = useRef<HighlightRangeTracker | null>(null);
+   const [resolved, setResolved] = useState(NO_RESOLVED_HIGHLIGHTS);
+   const [layer] = useState(() => Symbol());
+-  const recomputeLayout = useCallback(
+-    (resolve: boolean) => {
+-      if (!viewport || highlights.length === 0) {
+-        rangeCache.current = NO_RESOLVED_HIGHLIGHTS;
+-        setResolved(NO_RESOLVED_HIGHLIGHTS);
+-        setGeometries((current) => (current.length === 0 ? current : []));
+-        setMarginLeft(null);
+-        return;
+-      }
++  const recomputeLayout = useCallback(() => {
++    const tracker = trackerRef.current;
++    if (!viewport || !tracker || highlights.length === 0) {
++      setResolved(NO_RESOLVED_HIGHLIGHTS);
++      setGeometries((current) => (current.length === 0 ? current : []));
++      setMarginLeft(null);
++      return;
++    }
+ 
+-      const vpRect = viewport.getBoundingClientRect();
+-      setViewportSize((current) =>
+-        current.width === vpRect.width && current.height === vpRect.height
+-          ? current
+-          : { width: vpRect.width, height: vpRect.height },
+-      );
++    const vpRect = viewport.getBoundingClientRect();
++    setViewportSize((current) =>
++      current.width === vpRect.width && current.height === vpRect.height
++        ? current
++        : { width: vpRect.width, height: vpRect.height },
++    );
+ 
+-      const lane = viewport.querySelector<HTMLElement>("[data-timeline-root]");
+-      if (lane) {
+-        const laneRect = lane.getBoundingClientRect();
+-        const rightSpace = vpRect.right - laneRect.right;
+-        if (rightSpace >= MARGIN_MIN_WIDTH) {
+-          setMarginLeft(laneRect.right - vpRect.left + 16);
+-        } else {
+-          setMarginLeft(null);
+-        }
++    const lane = viewport.querySelector<HTMLElement>("[data-timeline-root]");
++    if (lane) {
++      const laneRect = lane.getBoundingClientRect();
++      const rightSpace = vpRect.right - laneRect.right;
++      if (rightSpace >= MARGIN_MIN_WIDTH) {
++        setMarginLeft(laneRect.right - vpRect.left + 16);
+       } else {
+         setMarginLeft(null);
+       }
++    } else {
++      setMarginLeft(null);
++    }
+ 
+-      const nextGeometries: HighlightGeometry[] = [];
+-      if (resolve) {
+-        rangeCache.current = highlights.flatMap((highlight) => {
+-          const range = resolveHighlightRange(viewport, highlight);
+-          return range ? [{ highlight, range }] : [];
+-        });
+-        setResolved(rangeCache.current);
+-      }
+-      for (const { highlight, range } of rangeCache.current) {
+-        const rect = range.getBoundingClientRect();
+-        if (rect.width === 0 && rect.height === 0) continue;
+-        const anchorTop = rect.top - vpRect.top;
+-        const anchorBottom = rect.bottom - vpRect.top;
+-        const anchorLeft = rect.left - vpRect.left;
+-        const anchorRight = rect.right - vpRect.left;
+-        const inView = anchorBottom >= 0 && anchorTop <= vpRect.height;
+-        nextGeometries.push({
+-          highlight,
+-          range,
+-          anchorTop,
+-          anchorBottom,
+-          anchorLeft,
+-          anchorRight,
+-          inView,
+-        });
+-      }
+-      setGeometries((current) =>
+-        current.length === nextGeometries.length &&
+-        current.every((item, index) => {
+-          const next = nextGeometries[index]!;
+-          return (
+-            item.highlight === next.highlight &&
+-            item.range === next.range &&
+-            item.anchorTop === next.anchorTop &&
+-            item.anchorBottom === next.anchorBottom &&
+-            item.anchorLeft === next.anchorLeft &&
+-            item.anchorRight === next.anchorRight &&
+-            item.inView === next.inView
+-          );
+-        })
+-          ? current
+-          : nextGeometries,
+-      );
+-    },
+-    [viewport, highlights],
+-  );
++    const nextGeometries: HighlightGeometry[] = [];
++    const ranges = tracker.resolve(highlights);
++    setResolved(ranges);
++    for (const { highlight, range } of ranges) {
++      const rect = range.getBoundingClientRect();
++      if (rect.width === 0 && rect.height === 0) continue;
++      const anchorTop = rect.top - vpRect.top;
++      const anchorBottom = rect.bottom - vpRect.top;
++      const anchorLeft = rect.left - vpRect.left;
++      const anchorRight = rect.right - vpRect.left;
++      const inView = anchorBottom >= 0 && anchorTop <= vpRect.height;
++      nextGeometries.push({
++        highlight,
++        range,
++        anchorTop,
++        anchorBottom,
++        anchorLeft,
++        anchorRight,
++        inView,
++      });
++    }
++    setGeometries((current) =>
++      current.length === nextGeometries.length &&
++      current.every((item, index) => {
++        const next = nextGeometries[index]!;
++        return (
++          item.highlight === next.highlight &&
++          item.range === next.range &&
++          item.anchorTop === next.anchorTop &&
++          item.anchorBottom === next.anchorBottom &&
++          item.anchorLeft === next.anchorLeft &&
++          item.anchorRight === next.anchorRight &&
++          item.inView === next.inView
++        );
++      })
++        ? current
++        : nextGeometries,
++    );
++  }, [viewport, highlights]);
+ 
++  const recomputeLatestLayout = useStableCallback(recomputeLayout);
++  const hasHighlights = highlights.length > 0;
++  // Declared before the effect below, which needs the tracker on its first run.
+   useLayoutEffect(() => {
+-    recomputeLayout(true);
++    const owner = viewport?.ownerDocument.defaultView;
++    if (!viewport || !owner || !hasHighlights) return;
++    let rafId = 0;
++    const schedule = () => {
++      rafId ||= owner.requestAnimationFrame(() => {
++        rafId = 0;
++        recomputeLatestLayout();
++      });
++    };
++    const tracker = trackHighlightRanges(viewport, schedule);
++    trackerRef.current = tracker;
++    viewport.addEventListener("scroll", schedule, { passive: true, capture: true });
++    const resizeObserver = new ResizeObserver(schedule);
++    resizeObserver.observe(viewport);
++
++    return () => {
++      if (rafId) owner.cancelAnimationFrame(rafId);
++      viewport.removeEventListener("scroll", schedule, true);
++      resizeObserver.disconnect();
++      tracker.disconnect();
++      trackerRef.current = null;
++    };
++  }, [viewport, hasHighlights, recomputeLatestLayout]);
++
++  useLayoutEffect(() => {
++    // oxlint-disable-next-line react/set-state-in-effect -- measures the DOM this commit produced
++    recomputeLayout();
+   }, [recomputeLayout]);
+ 
+   useEffect(() => {
+@@ -503,44 +542,6 @@ export function ThreadHighlightsLayer({
+     updateDocumentHighlights(viewport.ownerDocument, layer, { normal, active });
+   }, [viewport, layer, resolved, hoveredId, editingHighlightId]);
+ 
+-  useEffect(() => {
+-    const owner = viewport?.ownerDocument.defaultView;
+-    if (!viewport || !owner || highlights.length === 0) return;
+-    let rafId = 0;
+-    let resolve = false;
+-    const schedule = () => {
+-      if (rafId) return;
+-      rafId = owner.requestAnimationFrame(() => {
+-        rafId = 0;
+-        const resolveNow = resolve;
+-        resolve = false;
+-        recomputeLayout(resolveNow);
+-      });
+-    };
+-
+-    viewport.addEventListener("scroll", schedule, { passive: true, capture: true });
+-    const resizeObserver = new ResizeObserver(schedule);
+-    resizeObserver.observe(viewport);
+-    const mutationObserver = new MutationObserver(() => {
+-      resolve = true;
+-      schedule();
+-    });
+-    mutationObserver.observe(viewport, {
+-      attributes: true,
+-      attributeFilter: ["data-message-id", "data-timeline-row-id"],
+-      childList: true,
+-      subtree: true,
+-      characterData: true,
+-    });
+-
+-    return () => {
+-      if (rafId) owner.cancelAnimationFrame(rafId);
+-      viewport.removeEventListener("scroll", schedule, true);
+-      resizeObserver.disconnect();
+-      mutationObserver.disconnect();
+-    };
+-  }, [viewport, highlights.length, recomputeLayout]);
+-
+   const highlightCurrentSelection = useCallback(
+     (openComment: boolean) => {
+       if (!viewport || !threadKey) return false;
+diff --git a/apps/web/src/components/chat/runUsageStore.ts b/apps/web/src/components/chat/runUsageStore.ts
+index 9187a5fb4d..44fafc5fad 100644
+--- a/apps/web/src/components/chat/runUsageStore.ts
++++ b/apps/web/src/components/chat/runUsageStore.ts
+@@ -58,39 +58,69 @@ function boundedReadings(merged: Readings): Readings {
+     : Object.fromEntries(entries.sort(([, a], [, b]) => b.at - a.at).slice(0, MAX_RUNS));
+ }
+ 
++function sameReading(left: RunLimitReadings, right: RunLimitReadings): boolean {
++  const keys = Object.keys(right) as Array<keyof RunLimitReadings>;
++  return (
++    keys.length === Object.keys(left).length &&
++    keys.every(
++      (key) => left[key] === right[key] || JSON.stringify(left[key]) === JSON.stringify(right[key]),
++    )
++  );
++}
++
+ function mergePending(latest: Readings): Readings {
+   const merged = { ...latest };
+   for (const [id, patch] of pending) {
+     const previous = latest[id];
+     const overlaps = new Set([...(previous?.overlaps ?? []), ...(patch.overlaps ?? [])]);
+-    merged[id] = {
++    const record = {
+       ...previous,
+       ...patch,
+       at: previous?.at ?? patch.at,
+       ...(overlaps.size ? { overlaps: [...overlaps] } : {}),
+     };
++    const optimistic = readings?.[id];
++    merged[id] = optimistic && sameReading(optimistic, record) ? optimistic : record;
+   }
+   return boundedReadings(merged);
+ }
+ 
++function replaceReadings(next: Readings) {
++  const previous = readings;
++  readings = next;
++  const keys = Object.keys(next);
++  if (
++    previous &&
++    keys.length === Object.keys(previous).length &&
++    keys.every((id) => previous[id] === next[id])
++  ) {
++    readings = previous;
++    return false;
++  }
++  return true;
++}
++
+ function flushReadings() {
+   clearTimeout(writeTimer);
+   writeTimer = undefined;
+   if (pending.size === 0) return;
+-  readings = mergePending(load());
++  const changed = replaceReadings(mergePending(load()));
+   try {
+-    const raw = JSON.stringify(readings);
++    const raw = JSON.stringify(current());
+     window.localStorage.setItem(STORAGE_KEY, raw);
+     loadedRaw = raw;
+-    loadedReadings = readings;
++    loadedReadings = current();
+     pending.clear();
+   } catch {
+     // Keep unsaved readings available in this session.
+   }
+-  for (const listener of listeners) listener();
++  if (changed) for (const listener of listeners) listener();
+ }
+ 
+-if (typeof window !== "undefined") window.addEventListener("pagehide", flushReadings);
++if (typeof window !== "undefined") {
++  window.addEventListener("pagehide", flushReadings);
++  window.addEventListener("storage", handleStorage);
++}
+ 
+ export function updateRunLimits(runId: RunId, patch: Partial<RunLimitReadings>): void {
+   const latest = current();
+@@ -103,20 +133,14 @@ export function updateRunLimits(runId: RunId, patch: Partial<RunLimitReadings>):
+ 
+ function handleStorage(event: StorageEvent) {
+   if (event.key !== null && event.key !== STORAGE_KEY) return;
+-  readings = pending.size > 0 ? mergePending(load()) : load();
+-  for (const listener of listeners) listener();
++  if (replaceReadings(pending.size > 0 ? mergePending(load()) : load())) {
++    for (const listener of listeners) listener();
++  }
+ }
+ 
+ function subscribe(listener: () => void) {
+   listeners.add(listener);
+-  if (listeners.size === 1) {
+-    window.addEventListener("storage", handleStorage);
+-    readings = pending.size > 0 ? mergePending(load()) : load();
+-  }
+-  return () => {
+-    listeners.delete(listener);
+-    if (listeners.size === 0) window.removeEventListener("storage", handleStorage);
+-  };
++  return () => listeners.delete(listener);
+ }
+ 
+ function createRunSnapshot(runId: RunId) {
+diff --git a/apps/web/src/components/files/BrowserDocumentFrame.tsx b/apps/web/src/components/files/BrowserDocumentFrame.tsx
+index 77c7af2394..cedfe1e1a9 100644
+--- a/apps/web/src/components/files/BrowserDocumentFrame.tsx
++++ b/apps/web/src/components/files/BrowserDocumentFrame.tsx
+@@ -441,7 +441,7 @@ export function HtmlRenderDocument(props: {
+       "*",
+     );
+   };
+-  useEffect(() => uiContextTracker.subscribeActivity(postRecording), [frameRef]);
++  useEffect(() => uiContextTracker.subscribeSampling(postRecording), [frameRef]);
+   const postTheme = () => {
+     frameRef.current?.contentWindow?.postMessage(htmlRenderThemeMessage(theme), "*");
+   };
+@@ -640,7 +640,7 @@ export function HtmlRenderDocument(props: {
+           // Covers a theme change that landed while the page was loading.
+           postTheme();
+           postShortcuts();
+-          postRecording(uiContextTracker.isActive());
++          postRecording(uiContextTracker.isSampling());
+         }}
+         // Match the blank document's scheme to avoid dark-mode white flashes, then follow the app after load.
+         className={cn("border-0 scheme-light", reveal, props.className)}
+diff --git a/apps/web/src/components/paletteHistory.ts b/apps/web/src/components/paletteHistory.ts
+index f6b5d18c65..327c961bc6 100644
+--- a/apps/web/src/components/paletteHistory.ts
++++ b/apps/web/src/components/paletteHistory.ts
+@@ -26,10 +26,14 @@ type Snapshot = {
+ type PaletteHistory = { environmentId: string; rows: Map<string, HistoryRow> };
+ let cachedBase: Snapshot | undefined;
+ 
+-async function readSnapshot(name: string, signal: AbortSignal): Promise<Snapshot> {
++async function readSnapshotText(name: string, signal: AbortSignal): Promise<string> {
+   const response = await fetch("/thread-search" + name + ".json", { cache: "no-store", signal });
+   if (!response.ok) throw new Error("Search snapshot unavailable");
+-  const data: Snapshot = await response.json();
++  return response.text();
++}
++
++function parseSnapshot(text: string): Snapshot {
++  const data: Snapshot = JSON.parse(text);
+   if (!data.version || !data.threads) throw new Error("Invalid snapshot");
+   return data;
+ }
+@@ -43,22 +47,32 @@ export function usePaletteHistory(paused: boolean) {
+     const { signal } = controller;
+     let timer: ReturnType<typeof setTimeout>;
+     let last = "";
++    let previousDelta: Snapshot | undefined;
+     async function refresh() {
+       try {
+-        const delta = await readSnapshot("", signal);
+-        const key = JSON.stringify(delta);
+-        if (key !== last) {
++        const text = await readSnapshotText("", signal);
++        if (text !== last) {
++          const delta = parseSnapshot(text);
+           if (cachedBase?.version !== delta.version) {
+-            const candidate = await readSnapshot("-base", signal);
++            const candidate = parseSnapshot(await readSnapshotText("-base", signal));
+             if (!signal.aborted && candidate.version === delta.version) cachedBase = candidate;
+           }
+           if (cachedBase?.version === delta.version && !signal.aborted) {
+             const rows = new Map<string, HistoryRow>();
+             for (const [id, row] of Object.entries({ ...cachedBase.threads, ...delta.threads })) {
+-              if (row) rows.set(id, row);
++              if (!row) continue;
++              const old =
++                previousDelta?.version === delta.version ? previousDelta.threads[id] : null;
++              if (old && delta.threads[id] === row && JSON.stringify(old) === JSON.stringify(row)) {
++                delta.threads[id] = old;
++                rows.set(id, old);
++              } else {
++                rows.set(id, row);
++              }
+             }
+             setHistory({ environmentId: delta.environmentId, rows });
+-            last = key;
++            previousDelta = delta;
++            last = text;
+           }
+         }
+       } catch {
+@@ -91,18 +105,17 @@ function prepare(row: HistoryRow) {
+   const fields: Field[] = [];
+   for (const text of titles) if (text) fields.push({ source: "title", text });
+   for (const text of row.descriptions) if (text) fields.push({ source: "description", text });
+-  for (let index = 0; index < row.messages.length; index += 1) {
++  const messages: Field[] = [];
++  let precedingPrompt: string | undefined;
++  for (let index = row.messages.length - 1; index >= 0; index -= 1) {
+     const message = row.messages[index]!;
+-    let prompt = message.prompt;
+-    if (message.source === "assistant" && !prompt) {
+-      // Messages are newest-first, so the first user message after an assistant reply is its prompt.
+-      const precedingUser = row.messages.slice(index + 1).find((item) => item.source === "user");
+-      if (precedingUser) prompt = precedingUser.text;
+-    }
+-    fields.push(
++    const prompt = message.prompt ?? (message.source === "assistant" ? precedingPrompt : undefined);
++    messages.push(
+       prompt ? { ...message, prompt: prompt.replace(/\s+/g, " ").trim().slice(0, 180) } : message,
+     );
++    if (message.source === "user") precedingPrompt = message.text;
+   }
++  fields.push(...messages.reverse());
+   const folded = fields.map((field) => normalize(field.text)).join("\n");
+   const value = { fields, folded };
+   prepared.set(row, value);
+diff --git a/apps/web/src/components/sidebar/ProviderThreadsPreview.tsx b/apps/web/src/components/sidebar/ProviderThreadsPreview.tsx
+index 17a4c323e6..27e0022f4a 100644
+--- a/apps/web/src/components/sidebar/ProviderThreadsPreview.tsx
++++ b/apps/web/src/components/sidebar/ProviderThreadsPreview.tsx
+@@ -1,12 +1,11 @@
+ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
+ import { isThreadRunWorking } from "@t3tools/client-runtime/state/thread-inbox";
+-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
++import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+ import { useGT } from "gt-react";
+ import { ArchiveRestoreIcon } from "lucide-react";
+ import { useState, type ReactElement } from "react";
+-import { useShallow } from "zustand/react/shallow";
+ 
+-import { resolveComposerDraftKey, useComposerDraftStore } from "../../composerDraftStore";
++import { selectQueuedDraftModels, useComposerDraftStore } from "../../composerDraftStore";
+ import { getModelEffortLabel } from "../chat/modelEffortLabel";
+ import { antigravityModelPool } from "../chat/runUsage.logic";
+ import { PreviewCard, PreviewCardPopup, PreviewCardTrigger } from "../ui/preview-card";
+@@ -34,21 +33,11 @@ const EMPTY_ENTRIES: ProviderThreads["entriesByEnvironment"] extends ReadonlyMap
+ /** The model each thread is on: the running one while it works, else the one picked next. */
+ function useThreadSelection(value: ProviderThreads | null) {
+   // Picking a model only writes a draft, so follow the drafts too.
+-  const drafts = useComposerDraftStore(
+-    useShallow(({ draftsByThreadKey, draftThreadsByThreadKey }) => ({
+-      draftsByThreadKey,
+-      draftThreadsByThreadKey,
+-    })),
+-  );
+-  return (thread: EnvironmentThreadShell): ProviderThreadSelection | null => {
+-    const draftKey = resolveComposerDraftKey(
+-      drafts,
+-      scopeThreadRef(thread.environmentId, thread.id),
+-    );
+-    const draft = draftKey === null ? undefined : drafts.draftsByThreadKey[draftKey];
++  const models = useComposerDraftStore(selectQueuedDraftModels);
++  return (thread: EnvironmentThreadShell, includeEffort = true): ProviderThreadSelection | null => {
+     const queued =
+-      !isThreadRunWorking(thread) && draft?.modelSelectionExplicit && draft.activeProvider
+-        ? draft.modelSelectionByProvider[draft.activeProvider]
++      models.size && !isThreadRunWorking(thread)
++        ? models.get(scopedThreadKey({ environmentId: thread.environmentId, threadId: thread.id }))
+         : undefined;
+     const selection = queued ?? thread.modelSelection;
+     const instanceId =
+@@ -62,7 +51,7 @@ function useThreadSelection(value: ProviderThreads | null) {
+         entry.driverKind === "antigravity"
+           ? (antigravityModelPool(selection.model) ?? "gemini")
+           : undefined,
+-      effort: getModelEffortLabel(selection, entry.models, entry.driverKind),
++      effort: includeEffort ? getModelEffortLabel(selection, entry.models, entry.driverKind) : null,
+     };
+   };
+ }
+@@ -88,7 +77,7 @@ export function useProviderThreads(): {
+       const counts = targets.map(() => ({ working: 0, inbox: 0 }));
+       for (const group of ["working", "inbox"] as const) {
+         for (const thread of value.groups[group]) {
+-          const selection = selectionOf(thread);
++          const selection = selectionOf(thread, false);
+           if (!selection) continue;
+           for (let index = 0; index < targets.length; index += 1) {
+             if (isOnProvider(selection, targets[index]!)) counts[index]![group] += 1;
+diff --git a/apps/web/src/components/sidebar/idleTime.ts b/apps/web/src/components/sidebar/idleTime.ts
+index db3c75bf48..7b5c13ac36 100644
+--- a/apps/web/src/components/sidebar/idleTime.ts
++++ b/apps/web/src/components/sidebar/idleTime.ts
+@@ -85,7 +85,15 @@ let current: IdleState = EMPTY;
+ 
+ function tick(): void {
+   try {
+-    const next = recordAwake(parseState(window.localStorage.getItem(STORAGE_KEY)), Date.now());
++    const stored = parseState(window.localStorage.getItem(STORAGE_KEY));
++    const now = Date.now();
++    const next =
++      stored.lastMark !== null && now - stored.lastMark > IDLE_GAP_MS
++        ? recordAwake(stored, now)
++        : {
++            lastMark: now,
++            spans: stored.spans.filter(([, end]) => end > now - KEEP_MS).slice(-MAX_SPANS),
++          };
+     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+     current = next;
+   } catch {
+diff --git a/apps/web/src/components/sidebar/threadSnippetStore.ts b/apps/web/src/components/sidebar/threadSnippetStore.ts
+index 1d73301c1e..83a53a6724 100644
+--- a/apps/web/src/components/sidebar/threadSnippetStore.ts
++++ b/apps/web/src/components/sidebar/threadSnippetStore.ts
+@@ -135,7 +135,10 @@ function notifyKey(key: string) {
+ function trimMemory() {
+   for (const key of cache.keys()) {
+     if (cache.size <= MAX_CACHED_SNIPPETS) break;
+-    if (!listenersByKey.has(key)) cache.delete(key);
++    if (!listenersByKey.has(key)) {
++      cache.delete(key);
++      fetchedUpdatedAt.delete(key);
++    }
+   }
+   for (const key of fetchedUpdatedAt.keys()) {
+     if (fetchedUpdatedAt.size <= MAX_CACHED_SNIPPETS) break;
+diff --git a/apps/web/src/components/sidebar/threadSummaryStore.ts b/apps/web/src/components/sidebar/threadSummaryStore.ts
+index 5a091cc30f..13bdd33bda 100644
+--- a/apps/web/src/components/sidebar/threadSummaryStore.ts
++++ b/apps/web/src/components/sidebar/threadSummaryStore.ts
+@@ -1,7 +1,7 @@
+ import { isAnyThreadWindowInView, subscribeThreadWindowVisibility } from "~/threadPopoutStore";
+ import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+ import { useGT } from "gt-react";
+-import { useSyncExternalStore } from "react";
++import { useCallback, useSyncExternalStore } from "react";
+ 
+ import { useThreadSnippet } from "./threadSnippetStore";
+ 
+@@ -95,7 +95,7 @@ let titleHistories: ReadonlyMap<string, readonly string[]> = new Map();
+ export function useThreadTitleHistory(environmentId: EnvironmentId, threadId: ThreadId) {
+   const key = `${environmentId}:${threadId}`;
+   return useSyncExternalStore(
+-    subscribe,
++    useThreadSubscription(key),
+     () => titleHistories.get(key) ?? EMPTY_HISTORY,
+     () => EMPTY_HISTORY,
+   );
+@@ -106,14 +106,27 @@ let manualTitleKeys: ReadonlySet<string> = new Set();
+ let manualTitlesLoaded = false;
+ let stateSnapshot = { summaries, manualTitleKeys };
+ let loadedText = "";
++let loadedVersion: string | null = null;
+ let timer: ReturnType<typeof setTimeout> | undefined;
+ let loading = false;
+ let releaseVisibility: (() => void) | undefined;
+ const listeners = new Set<() => void>();
++const threadListeners = new Map<string, Set<() => void>>();
++let readerCount = 0;
+ 
+-function notifyListeners() {
++function notifyListeners(previousHistory = titleHistories) {
++  const previous = stateSnapshot;
+   stateSnapshot = { summaries, manualTitleKeys };
+   for (const listener of listeners) listener();
++  for (const [key, callbacks] of threadListeners) {
++    if (
++      previous.summaries.get(key) === summaries.get(key) &&
++      previous.manualTitleKeys.has(key) === manualTitleKeys.has(key) &&
++      previousHistory.get(key) === titleHistories.get(key)
++    )
++      continue;
++    for (const callback of callbacks) callback();
++  }
+ }
+ 
+ function readManualTitleKeysFromStorage(): ReadonlySet<string> {
+@@ -152,6 +165,15 @@ function handleStorage(event: StorageEvent) {
+   notifyListeners();
+ }
+ 
++async function readVersion() {
++  const response = await fetch("/thread-summaries.version", { cache: "no-store" });
++  if (!response.ok) return null;
++  const size = Number(response.headers.get("content-length"));
++  if (size > 128) return null;
++  const version = (await response.text()).trim();
++  return /^[a-zA-Z0-9_-]{8,96}$/.test(version) ? version : null;
++}
++
+ async function load() {
+   clearTimeout(timer);
+   timer = undefined;
+@@ -159,41 +181,56 @@ async function load() {
+   loading = true;
+   let delay = MISSING_POLL_MS;
+   try {
+-    const response = await fetch("/thread-summaries.json", { cache: "no-cache" });
+-    const text = response.ok ? await response.text() : "";
+-    if (text !== "" && text === loadedText) {
+-      delay = POLL_MS;
+-    } else {
+-      const file: unknown = text ? JSON.parse(text) : null;
+-      const next = readThreadSummaries(file, summaries);
+-      if (next !== null) {
++    const version = await readVersion().catch(() => null);
++    if (version === null || version !== loadedVersion) {
++      const response = await fetch("/thread-summaries.json", { cache: "no-cache" });
++      const text = response.ok ? await response.text() : "";
++      if (text !== "" && text === loadedText) {
+         delay = POLL_MS;
+-        loadedText = text;
+-        summaries = next;
+-        titleHistories = readTitleHistory(file);
+-        notifyListeners();
++        loadedVersion = version;
++      } else {
++        const file: unknown = text ? JSON.parse(text) : null;
++        const next = readThreadSummaries(file, summaries);
++        if (next !== null) {
++          delay = POLL_MS;
++          loadedText = text;
++          loadedVersion = version;
++          const previousHistory = titleHistories;
++          summaries = next;
++          titleHistories = readTitleHistory(file);
++          notifyListeners(previousHistory);
++        }
+       }
++    } else {
++      delay = POLL_MS;
+     }
+   } catch {
+     // The service is optional: rows fall back to the latest message.
++  } finally {
++    loading = false;
++    if (readerCount > 0 && isAnyThreadWindowInView()) timer = setTimeout(() => void load(), delay);
+   }
+-  loading = false;
+-  if (listeners.size > 0) timer = setTimeout(() => void load(), delay);
+ }
+ 
+ const loadWhenVisible = () => void load();
+ 
+-function subscribe(listener: () => void) {
++function subscribe(listener: () => void, key?: string) {
+   ensureManualTitlesLoaded();
+-  if (listeners.size === 0) {
++  if (readerCount++ === 0) {
+     releaseVisibility = subscribeThreadWindowVisibility(loadWhenVisible);
+     window.addEventListener("storage", handleStorage);
+     void load();
+   }
+-  listeners.add(listener);
++  let target = listeners;
++  if (key !== undefined) {
++    target = threadListeners.get(key) ?? new Set();
++    threadListeners.set(key, target);
++  }
++  target.add(listener);
+   return () => {
+-    listeners.delete(listener);
+-    if (listeners.size > 0) return;
++    target.delete(listener);
++    if (key !== undefined && target.size === 0) threadListeners.delete(key);
++    if (--readerCount > 0) return;
+     releaseVisibility?.();
+     releaseVisibility = undefined;
+     window.removeEventListener("storage", handleStorage);
+@@ -202,6 +239,13 @@ function subscribe(listener: () => void) {
+   };
+ }
+ 
++function useThreadSubscription(key: string | null) {
++  return useCallback(
++    (listener: () => void) => (key === null ? () => {} : subscribe(listener, key)),
++    [key],
++  );
++}
++
+ /** Whether the user manually renamed this thread and locked its title against generated titles. */
+ export function hasManualThreadTitle(environmentId: EnvironmentId, threadId: ThreadId): boolean {
+   return ensureManualTitlesLoaded().has(`${environmentId}:${threadId}`);
+@@ -211,7 +255,7 @@ export function hasManualThreadTitle(environmentId: EnvironmentId, threadId: Thr
+ export function useManualThreadTitle(environmentId: EnvironmentId, threadId: ThreadId): boolean {
+   const key = `${environmentId}:${threadId}`;
+   return useSyncExternalStore(
+-    subscribe,
++    useThreadSubscription(key),
+     () => ensureManualTitlesLoaded().has(key),
+     () => false,
+   );
+@@ -304,7 +348,7 @@ export function useThreadSummaryTitle(
+ ): string | null {
+   const key = threadId === null ? null : `${environmentId}:${threadId}`;
+   return useSyncExternalStore(
+-    subscribe,
++    useThreadSubscription(key),
+     () => {
+       if (key === null || ensureManualTitlesLoaded().has(key)) return null;
+       return summaries.get(key)?.title ?? null;
+@@ -330,13 +374,14 @@ export function useThreadLines(
+ ): { readonly title: string | null; readonly description: string | null } {
+   const gt = useGT();
+   const key = `${thread.environmentId}:${thread.id}`;
++  const subscribeToThread = useThreadSubscription(key);
+   const summary = useSyncExternalStore(
+-    subscribe,
++    subscribeToThread,
+     () => summaries.get(key) ?? null,
+     () => null,
+   );
+   const isManualTitle = useSyncExternalStore(
+-    subscribe,
++    subscribeToThread,
+     () => ensureManualTitlesLoaded().has(key),
+     () => false,
+   );
+diff --git a/apps/web/src/composerDraftStore.test.ts b/apps/web/src/composerDraftStore.test.ts
+index 710c9a3451..9dbf74dc96 100644
+--- a/apps/web/src/composerDraftStore.test.ts
++++ b/apps/web/src/composerDraftStore.test.ts
+@@ -86,6 +86,8 @@ import {
+   hydrateImagesFromPersisted,
+   partializeComposerDraftStoreState,
+   queuedRunEditDraftId,
++  selectQueuedDraftModels,
++  resolveComposerDraftKey,
+   useComposerDraftStore,
+   DraftId,
+ } from "./composerDraftStore";
+@@ -1007,6 +1009,34 @@ describe("composerDraftStore project draft thread mapping", () => {
+     resetComposerDraftStore();
+   });
+ 
++  it("keeps queued models through typing and respects scoped overrides and first session order", () => {
++    const store = useComposerDraftStore.getState();
++    const ref = scopeThreadRef(TEST_ENVIRONMENT_ID, threadId);
++    const key = scopedThreadKey(ref);
++    store.setProjectDraftThreadId(projectRef, localDraftId, { threadId });
++    store.setModelSelection(localDraftId, modelSelection(CODEX_DRIVER, "gpt-5.4"), {
++      explicit: true,
++    });
++    const models = selectQueuedDraftModels(useComposerDraftStore.getState());
++    expect(models.get(key)?.model).toBe("gpt-5.4");
++    store.setPrompt(localDraftId, "typing");
++    const state = useComposerDraftStore.getState();
++    expect(selectQueuedDraftModels(state)).toBe(models);
++    const session = state.draftThreadsByThreadKey[localDraftId]!;
++    const duplicate = {
++      ...state,
++      draftThreadsByThreadKey: { first: session, [localDraftId]: session },
++    };
++    expect(resolveComposerDraftKey(duplicate, ref)).toBe("first");
++    expect(selectQueuedDraftModels(duplicate).has(key)).toBe(false);
++    expect(resolveComposerDraftKey(state, ref)).toBe(localDraftId);
++    const override = { ...state.draftsByThreadKey[localDraftId]!, modelSelectionExplicit: false };
++    const scoped = { ...state, draftsByThreadKey: { ...state.draftsByThreadKey, [key]: override } };
++    expect(resolveComposerDraftKey(scoped, ref)).toBe(key);
++    expect(selectQueuedDraftModels(scoped).has(key)).toBe(false);
++    expect(selectQueuedDraftModels(state).get(key)?.model).toBe("gpt-5.4");
++  });
++
+   it("clears composer data for one environment without touching another", () => {
+     const store = useComposerDraftStore.getState();
+     const localThreadRef = scopeThreadRef(TEST_ENVIRONMENT_ID, threadId);
+diff --git a/apps/web/src/composerDraftStore.ts b/apps/web/src/composerDraftStore.ts
+index 22996b55b2..1af92b3352 100644
+--- a/apps/web/src/composerDraftStore.ts
++++ b/apps/web/src/composerDraftStore.ts
+@@ -121,6 +121,7 @@ import {
+ } from "./lib/composerContextRecords";
+ import { create } from "zustand";
+ import { persist, type PersistStorage, type StorageValue } from "zustand/middleware";
++import { shallow } from "zustand/shallow";
+ import { useShallow } from "zustand/react/shallow";
+ import { draftModelSelectionApplies } from "./lib/chatThreadActions";
+ import { createComposerDraftImageStorage } from "./lib/composerDraftImageStorage";
+@@ -1722,6 +1723,30 @@ function normalizeComposerTarget(
+   return target;
+ }
+ 
++// Session maps are immutable snapshots. Keep the first matching session, including
++// promoting drafts, just like the ordered fallback scan.
++const draftSessionIndexes = new WeakMap<
++  ComposerThreadLookupState["draftThreadsByThreadKey"],
++  Map<EnvironmentId, Map<ThreadId, string>>
++>();
++
++function sessionKeyByRef(
++  sessions: ComposerThreadLookupState["draftThreadsByThreadKey"],
++  ref: ScopedThreadRef,
++) {
++  let index = draftSessionIndexes.get(sessions);
++  if (!index) {
++    index = new Map();
++    for (const [key, session] of Object.entries(sessions)) {
++      let threads = index.get(session.environmentId);
++      if (!threads) index.set(session.environmentId, (threads = new Map()));
++      if (!threads.has(session.threadId)) threads.set(session.threadId, key);
++    }
++    draftSessionIndexes.set(sessions, index);
++  }
++  return index.get(ref.environmentId)?.get(ref.threadId);
++}
++
+ export function resolveComposerDraftKey(
+   state: ComposerThreadLookupState,
+   target: ComposerThreadTarget,
+@@ -1735,15 +1760,7 @@ export function resolveComposerDraftKey(
+     if (state.draftsByThreadKey[scopedKey]) {
+       return scopedKey;
+     }
+-    for (const [draftId, draftSession] of Object.entries(state.draftThreadsByThreadKey)) {
+-      if (
+-        draftSession.environmentId === normalizedTarget.environmentId &&
+-        draftSession.threadId === normalizedTarget.threadId
+-      ) {
+-        return draftId;
+-      }
+-    }
+-    return scopedKey;
++    return sessionKeyByRef(state.draftThreadsByThreadKey, normalizedTarget) ?? scopedKey;
+   }
+   const threadKey = composerTargetKey(normalizedTarget);
+   return threadKey.length > 0 ? threadKey : null;
+@@ -3119,26 +3136,13 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
+         },
+         getDraftSession: (draftId) => get().draftThreadsByThreadKey[draftId] ?? null,
+         getDraftSessionByRef: (threadRef) => {
+-          for (const draftSession of Object.values(get().draftThreadsByThreadKey)) {
+-            if (
+-              draftSession.environmentId === threadRef.environmentId &&
+-              draftSession.threadId === threadRef.threadId
+-            ) {
+-              return draftSession;
+-            }
+-          }
+-          return null;
++          const sessions = get().draftThreadsByThreadKey;
++          const key = sessionKeyByRef(sessions, threadRef);
++          return key === undefined ? null : (sessions[key] ?? null);
+         },
+         getDraftIdByRef: (threadRef) => {
+-          for (const [draftId, draftSession] of Object.entries(get().draftThreadsByThreadKey)) {
+-            if (
+-              draftSession.environmentId === threadRef.environmentId &&
+-              draftSession.threadId === threadRef.threadId
+-            ) {
+-              return DraftId.make(draftId);
+-            }
+-          }
+-          return null;
++          const key = sessionKeyByRef(get().draftThreadsByThreadKey, threadRef);
++          return key === undefined ? null : DraftId.make(key);
+         },
+         getPromotedDraftRedirect: (draftId) => get().promotedDraftRedirects[draftId] ?? null,
+         getDraftThread: (threadRef) => {
+@@ -5261,12 +5265,47 @@ export function useThreadHasUnsentDraft(threadRef: ScopedThreadRef | null): bool
+   return useUnsentDraftKeysStore((state) => (key === null ? false : state.keys.has(key)));
+ }
+ 
++// Share one model snapshot across provider grids. A prompt-only scoped draft
++// still masks a session selection, so resolve aliases against the full store.
++const queuedModelsByDrafts = new WeakMap<
++  ComposerThreadLookupState["draftsByThreadKey"],
++  {
++    sessions: ComposerThreadLookupState["draftThreadsByThreadKey"];
++    models: ReadonlyMap<string, ModelSelection>;
++  }
++>();
++let previousQueuedModels: ReadonlyMap<string, ModelSelection> = new Map();
++
++export function selectQueuedDraftModels(
++  state: ComposerThreadLookupState,
++): ReadonlyMap<string, ModelSelection> {
++  const { draftsByThreadKey: drafts, draftThreadsByThreadKey: sessions } = state;
++  const cached = queuedModelsByDrafts.get(drafts);
++  if (cached?.sessions === sessions) return cached.models;
++  const next = new Map<string, ModelSelection>();
++  for (const key in drafts) {
++    const draft = drafts[key]!;
++    if (!draft.modelSelectionExplicit || !draft.activeProvider) continue;
++    const selection = draft.modelSelectionByProvider[draft.activeProvider];
++    if (!selection) continue;
++    next.set(key, selection);
++    const session = sessions[key];
++    if (session) {
++      const ref = scopeThreadRef(session.environmentId, session.threadId);
++      if (resolveComposerDraftKey(state, ref) === key) next.set(scopedThreadKey(ref), selection);
++    }
++  }
++  if (!shallow(previousQueuedModels, next)) previousQueuedModels = next;
++  queuedModelsByDrafts.set(drafts, { sessions, models: previousQueuedModels });
++  return previousQueuedModels;
++}
++
+ export function useComposerDraftModelState(
+-  threadRef: ComposerThreadTarget,
++  threadRef: ComposerThreadTarget | null,
+ ): ComposerDraftModelState {
+   return useComposerDraftStore(
+     useShallow((state) => {
+-      const draft = getComposerDraftState(state, threadRef);
++      const draft = threadRef === null ? null : getComposerDraftState(state, threadRef);
+       return draft
+         ? {
+             activeProvider: draft.activeProvider,
+diff --git a/apps/web/src/headerNoticeHistory.ts b/apps/web/src/headerNoticeHistory.ts
+index a598f71eb6..1d22e9ddc6 100644
+--- a/apps/web/src/headerNoticeHistory.ts
++++ b/apps/web/src/headerNoticeHistory.ts
+@@ -70,9 +70,11 @@ const onStorage = (event: StorageEvent) => {
+ };
+ 
+ const subscribe = (listener: () => void) => {
+-  if (listeners.size === 0) window.addEventListener("storage", onStorage);
++  if (listeners.size === 0) {
++    window.addEventListener("storage", onStorage);
++    read();
++  }
+   listeners.add(listener);
+-  refresh();
+   return () => {
+     listeners.delete(listener);
+     if (listeners.size === 0) window.removeEventListener("storage", onStorage);
+diff --git a/apps/web/src/lib/threadHighlights.ts b/apps/web/src/lib/threadHighlights.ts
+index 89175b331c..3d78ce229c 100644
+--- a/apps/web/src/lib/threadHighlights.ts
++++ b/apps/web/src/lib/threadHighlights.ts
+@@ -1,3 +1,5 @@
++import { isElementOfAnyWindow, isHTMLElementOfAnyWindow } from "./ownerWindow";
++
+ export interface ThreadHighlightAnnotation {
+   id: string;
+   threadKey: string;
+@@ -262,7 +264,7 @@ function rangeOffsetInRoot(root: Element, container: Node, offset: number): numb
+ export function findMessageContainer(node: Node | null, viewport: Element): HTMLElement | null {
+   let current: Node | null = node;
+   while (current && current !== viewport) {
+-    if (current instanceof HTMLElement && current.dataset.messageId) {
++    if (isHTMLElementOfAnyWindow(current) && current.dataset.messageId) {
+       return current;
+     }
+     current = current.parentNode;
+@@ -333,18 +335,11 @@ function buildRangeFromOffsets(
+   return range;
+ }
+ 
+-export function resolveHighlightRange(
+-  viewport: Element,
++function resolveRangeInContainer(
++  container: Element,
++  { text: fullText, segments }: ReturnType<typeof collectTextSegments>,
+   highlight: ThreadHighlightAnnotation,
+ ): Range | null {
+-  const escapedId =
+-    typeof CSS !== "undefined" && typeof CSS.escape === "function"
+-      ? CSS.escape(highlight.messageId)
+-      : highlight.messageId.replace(/["\\]/g, "\\$&");
+-  const container = viewport.querySelector<HTMLElement>(`[data-message-id="${escapedId}"]`);
+-  if (!container) return null;
+-
+-  const { text: fullText, segments } = collectTextSegments(container);
+   if (segments.length === 0) return null;
+ 
+   let matchStart = -1;
+@@ -373,6 +368,183 @@ export function resolveHighlightRange(
+   );
+ }
+ 
++export function resolveHighlightRange(
++  viewport: Element,
++  highlight: ThreadHighlightAnnotation,
++): Range | null {
++  const container = viewport.querySelector(
++    `[data-message-id="${CSS.escape(highlight.messageId)}"]`,
++  );
++  return container && resolveRangeInContainer(container, collectTextSegments(container), highlight);
++}
++
++export interface ResolvedHighlight {
++  highlight: ThreadHighlightAnnotation;
++  range: Range;
++}
++
++export interface HighlightRangeTracker {
++  /** Returns the previous array and ranges wherever nothing they depend on changed. */
++  resolve(highlights: readonly ThreadHighlightAnnotation[]): readonly ResolvedHighlight[];
++  disconnect(): void;
++}
++
++interface TrackedHighlight {
++  highlight: ThreadHighlightAnnotation;
++  container: Element | undefined;
++  resolved: ResolvedHighlight | null;
++}
++
++function sameAnchor(a: ThreadHighlightAnnotation, b: ThreadHighlightAnnotation): boolean {
++  return (
++    a === b ||
++    (a.messageId === b.messageId &&
++      a.text === b.text &&
++      a.start === b.start &&
++      a.end === b.end &&
++      a.prefix === b.prefix &&
++      a.suffix === b.suffix)
++  );
++}
++
++function sameBoundaries(a: Range, b: Range): boolean {
++  return (
++    a.startContainer === b.startContainer &&
++    a.startOffset === b.startOffset &&
++    a.endContainer === b.endContainer &&
++    a.endOffset === b.endOffset
++  );
++}
++
++/**
++ * Keeps highlight ranges for the rendered messages, walking a message's text again only after that
++ * message changed. `onMutation` runs for any change that can move text, in any message.
++ */
++export function trackHighlightRanges(
++  viewport: Element,
++  onMutation: () => void,
++): HighlightRangeTracker {
++  let containers: Map<string, Element> | null = null;
++  let dirty = new WeakSet<Node>();
++  let tracked = new Map<string, TrackedHighlight>();
++  let last: readonly ResolvedHighlight[] = [];
++
++  const markMessages = (nodes: NodeList) => {
++    for (const node of nodes) {
++      if (!isElementOfAnyWindow(node)) continue;
++      const messages = [...node.querySelectorAll("[data-message-id]")];
++      if (node.hasAttribute("data-message-id")) messages.push(node);
++      if (messages.length === 0) continue;
++      containers = null;
++      // Moving a row collapses the ranges inside it, even when the row and its text stay the same.
++      for (const message of messages) dirty.add(message);
++    }
++  };
++
++  const invalidate = (records: readonly MutationRecord[]): boolean => {
++    let moved = false;
++    for (const record of records) {
++      const messages: Node[] = [];
++      let node: Node | null = record.target;
++      let ownInterface = false;
++      while (node && node !== viewport) {
++        if (isElementOfAnyWindow(node)) {
++          if (node.hasAttribute("data-thread-highlight-ui")) {
++            ownInterface = true;
++            break;
++          }
++          if (node.hasAttribute("data-message-id")) messages.push(node);
++        }
++        node = node.parentNode;
++      }
++      if (ownInterface) continue;
++      moved = true;
++      if (record.type === "attributes") {
++        if (record.attributeName === "data-message-id") containers = null;
++        continue;
++      }
++      for (const message of messages) dirty.add(message);
++      if (record.type === "childList") {
++        markMessages(record.addedNodes);
++        markMessages(record.removedNodes);
++      }
++    }
++    return moved;
++  };
++
++  const observer = new MutationObserver((records) => {
++    if (invalidate(records)) onMutation();
++  });
++  observer.observe(viewport, {
++    attributes: true,
++    attributeFilter: ["data-message-id", "data-timeline-row-id"],
++    childList: true,
++    subtree: true,
++    characterData: true,
++  });
++
++  return {
++    resolve(highlights) {
++      // A layout effect can run before the observer hears about the same commit.
++      invalidate(observer.takeRecords());
++      if (!containers) {
++        containers = new Map();
++        for (const element of viewport.querySelectorAll("[data-message-id]")) {
++          const id = element.getAttribute("data-message-id")!;
++          if (!containers.has(id)) containers.set(id, element);
++        }
++      }
++      const texts = new Map<Element, ReturnType<typeof collectTextSegments>>();
++      const next = new Map<string, TrackedHighlight>();
++      const result: ResolvedHighlight[] = [];
++      for (const highlight of highlights) {
++        const container = containers.get(highlight.messageId);
++        const previous = tracked.get(highlight.id);
++        const previousRange = previous?.resolved?.range;
++        let resolved: ResolvedHighlight | null = null;
++        if (
++          previous &&
++          previous.container === container &&
++          sameAnchor(previous.highlight, highlight) &&
++          (!container || !dirty.has(container)) &&
++          (!previousRange || container?.contains(previousRange.commonAncestorContainer))
++        ) {
++          resolved =
++            previous.highlight === highlight || !previousRange
++              ? previous.resolved
++              : { highlight, range: previousRange };
++        } else if (container) {
++          let text = texts.get(container);
++          if (!text) {
++            text = collectTextSegments(container);
++            texts.set(container, text);
++          }
++          const range = resolveRangeInContainer(container, text, highlight);
++          if (range) {
++            resolved =
++              previousRange && sameBoundaries(previousRange, range)
++                ? previous.highlight === highlight
++                  ? previous.resolved
++                  : { highlight, range: previousRange }
++                : { highlight, range };
++          }
++        }
++        next.set(highlight.id, { highlight, container, resolved });
++        if (resolved) result.push(resolved);
++      }
++      tracked = next;
++      dirty = new WeakSet();
++      if (result.length !== last.length || result.some((item, index) => item !== last[index])) {
++        last = result;
++      }
++      return last;
++    },
++    disconnect() {
++      observer.disconnect();
++    },
++  };
++}
++
+ export function isPointInsideRange(range: Range, clientX: number, clientY: number): boolean {
+   const rects = range.getClientRects();
+   for (let i = 0; i < rects.length; i += 1) {
+diff --git a/apps/web/src/lib/uiContextTracker.ts b/apps/web/src/lib/uiContextTracker.ts
+index b3f3827819..396e974ee0 100644
+--- a/apps/web/src/lib/uiContextTracker.ts
++++ b/apps/web/src/lib/uiContextTracker.ts
+@@ -1,3 +1,4 @@
++import { isWindowInView, subscribeWindowInView } from "./documentActivity";
+ import { isElementOfAnyWindow } from "./ownerWindow";
+ import { guarded } from "./uiContextBoundary";
+ import {
+@@ -369,6 +370,28 @@ function describeOverlayNode(node: Element): { kind: string; summary: string } |
+ export class UiContextSessionTracker {
+   private active = false;
+   private activityListeners = new Set<(active: boolean) => void>();
++  private samplingListeners = new Set<(active: boolean) => void>();
++  private samplingPaused = false;
++
++  isSampling(): boolean {
++    return this.active && !this.samplingPaused;
++  }
++
++  subscribeSampling(listener: (active: boolean) => void): () => void {
++    this.samplingListeners.add(listener);
++    listener(this.isSampling());
++    return () => this.samplingListeners.delete(listener);
++  }
++
++  setSamplingPaused(paused: boolean): void {
++    if (paused === this.samplingPaused) return;
++    this.samplingPaused = paused;
++    this.notifySampling();
++  }
++
++  private notifySampling(): void {
++    for (const listener of this.samplingListeners) listener(this.isSampling());
++  }
+ 
+   subscribeActivity(listener: (active: boolean) => void): () => void {
+     this.activityListeners.add(listener);
+@@ -403,6 +426,7 @@ export class UiContextSessionTracker {
+   start(trigger: UiContextTrigger, now = Date.now()): void {
+     if (this.active) return;
+     this.active = true;
++    this.samplingPaused = false;
+     this.startedAt = now;
+     this.trigger = trigger;
+     this.hoverTrail = [];
+@@ -417,6 +441,7 @@ export class UiContextSessionTracker {
+         ? `${window.location.pathname}${window.location.search}`
+         : "";
+     for (const listener of this.activityListeners) listener(true);
++    this.notifySampling();
+   }
+ 
+   recordDictationPhase(phase: string, now = Date.now()): void {
+@@ -623,6 +648,7 @@ export class UiContextSessionTracker {
+   reset(): void {
+     const wasActive = this.active;
+     this.active = false;
++    this.samplingPaused = false;
+     this.startedAt = 0;
+     this.trigger = null;
+     this.dictationActive = false;
+@@ -634,7 +660,10 @@ export class UiContextSessionTracker {
+     this.lastSelection = "";
+     this.lastOverlaySignature = "";
+     this.clearPointer();
+-    if (wasActive) for (const listener of this.activityListeners) listener(false);
++    if (wasActive) {
++      for (const listener of this.activityListeners) listener(false);
++      this.notifySampling();
++    }
+   }
+ 
+   private clearPointer(): void {
+@@ -968,9 +997,13 @@ export function attachGlobalUiContextListeners(
+     session = undefined;
+     mutationObserver?.disconnect();
+   };
+-  const unsubscribe = tracker.subscribeActivity((active) => {
+-    stopSession();
+-    if (!active) return;
++  const view = doc.defaultView;
++  const sync = () => {
++    if (!tracker.isSampling() || !view || !isWindowInView(view)) {
++      stopSession();
++      return;
++    }
++    if (session) return;
+     session = new AbortController();
+     const signal = session.signal;
+     lastPointerSample = 0;
+@@ -982,7 +1015,9 @@ export function attachGlobalUiContextListeners(
+     });
+     doc.addEventListener("click", guarded("click", onClick), { capture: true, signal });
+     doc.addEventListener("selectionchange", guarded("selection", onSelectionChange), { signal });
+-  });
++  };
++  const unsubscribe = tracker.subscribeSampling(sync);
++  const releaseVisibility = view && subscribeWindowInView(sync, view);
+   doc.addEventListener("keydown", guarded("typing", onKeyDown), {
+     capture: true,
+     signal: controller.signal,
+@@ -990,6 +1025,7 @@ export function attachGlobalUiContextListeners(
+   return () => {
+     controller.abort();
+     unsubscribe();
++    releaseVisibility?.();
+     stopSession();
+   };
+ }
+diff --git a/apps/web/src/reactCompilerCoverage.test.ts b/apps/web/src/reactCompilerCoverage.test.ts
+index 8cc8eb2359..079f3e1df4 100644
+--- a/apps/web/src/reactCompilerCoverage.test.ts
++++ b/apps/web/src/reactCompilerCoverage.test.ts
+@@ -20,12 +20,23 @@ const webSourceFiles = NodeFS.readdirSync(NodePath.join(repoRoot, "apps/web/src"
+ 
+ const compile = async (file: string) => {
+   const absolute = NodePath.join(repoRoot, file);
++  const mustCompile = file.endsWith("/components/CommandPalette.tsx");
+   const result = await transform(absolute, NodeFS.readFileSync(absolute, "utf8"), {
+     jsx: { runtime: "automatic", development: false, refresh: false },
+-    reactCompiler: { reportDiagnostics: true },
++    reactCompiler: { reportDiagnostics: true, reportCompilationOutcomes: mustCompile },
+   });
+   const bailouts = result.errors.map((error) => error.codeframe ?? error.message);
+   expect(bailouts).toEqual([]);
++  if (mustCompile) {
++    expect(
++      result.compilationOutcomes?.some(
++        (outcome) => outcome.kind === "compiled" && (outcome.memoSlots ?? 0) > 0,
++      ),
++    ).toBe(true);
++    expect(result.compilationOutcomes?.filter((outcome) => outcome.kind !== "compiled")).toEqual(
++      [],
++    );
++  }
+ };
+ 
+ // Lint reports most compiler bailouts, but not every one (try/finally, throw
+diff --git a/packages/client-runtime/src/state/shellReducer.test.ts b/packages/client-runtime/src/state/shellReducer.test.ts
+index 52a757a793..041e8b7e12 100644
+--- a/packages/client-runtime/src/state/shellReducer.test.ts
++++ b/packages/client-runtime/src/state/shellReducer.test.ts
+@@ -172,6 +172,18 @@ describe("applyShellStreamEvents", () => {
+     threadId: thread.id,
+   });
+ 
++  it("records repeated writes to one row but never a second changed row or reorder", () => {
++    const seed = { ...v2ShellSnapshot, snapshotSequence: 4, threads: [a, b, unchanged] };
++    const writes = [update(5, { ...b, title: "first" }), update(6, { ...b, title: "second" })];
++    const next = applyShellStreamEvents(seed, writes);
++    expect(next).toEqual(writes.reduce(applyShellStreamEvent, seed));
++    expect(getShellArrayReplacementIndex(seed.threads, next.threads)).toBe(1);
++    for (const extra of [[update(7, { ...a, title: "other" })], [remove(7, a), update(8, a)]]) {
++      const mixed = applyShellStreamEvents(seed, [...writes, ...extra]);
++      expect(getShellArrayReplacementIndex(seed.threads, mixed.threads)).toBeUndefined();
++    }
++  });
++
+   it("matches sequential mixed deltas, including remove/reinsert order and stale events", () => {
+     const otherProject = { ...v2Project, id: ProjectId.make("other-project") };
+     const seed = {
+diff --git a/packages/client-runtime/src/state/shellReducer.ts b/packages/client-runtime/src/state/shellReducer.ts
+index fd80f84db9..fcf4b3fad0 100644
+--- a/packages/client-runtime/src/state/shellReducer.ts
++++ b/packages/client-runtime/src/state/shellReducer.ts
+@@ -78,12 +78,36 @@ export function replaceShellArrayAt<T>(
+ ): ReadonlyArray<T> {
+   const next = items.slice();
+   next[index] = item;
++  recordReplacement(items, next, index);
++  return next;
++}
++
++function recordReplacement<T>(items: readonly T[], next: readonly T[], index: number) {
+   let transitions = shellArrayReplacements.get(items);
+   if (transitions === undefined) {
+     transitions = new WeakMap();
+     shellArrayReplacements.set(items, transitions);
+   }
+   transitions.set(next, index);
++}
++
++// Filtering, remote work and parent rollups can change more rows than the source delta.
++// Check actual output identities before publishing a replacement to downstream readers.
++export function retainShellRows<T>(
++  previous: readonly T[] | undefined,
++  next: readonly T[],
++  key: (row: T) => unknown,
++): readonly T[] {
++  if (!previous || previous === next || previous.length !== next.length) return next;
++  if (getShellArrayReplacementIndex(previous, next) !== undefined) return next;
++  let changed = -1;
++  for (let index = 0; index < next.length; index++) {
++    if (previous[index] === next[index]) continue;
++    if (changed !== -1) return next;
++    changed = index;
++  }
++  if (changed === -1) return previous;
++  if (key(previous[changed]!) === key(next[changed]!)) recordReplacement(previous, next, changed);
+   return next;
+ }
+ 
+@@ -310,7 +334,8 @@ function batchRows<T extends { readonly id: unknown }>(rows: ReadonlyArray<T>) {
+     remove: (id: T["id"]) => {
+       if (index().delete(id)) changed = true;
+     },
+-    finish: () => (changed ? Array.from(index().values()) : rows),
++    finish: () =>
++      changed ? retainShellRows(rows, Array.from(index().values()), (row) => row.id) : rows,
+   };
+ }
+ 
+diff --git a/packages/client-runtime/src/state/threadShell.test.ts b/packages/client-runtime/src/state/threadShell.test.ts
+index e71d93509c..2ee58a44fa 100644
+--- a/packages/client-runtime/src/state/threadShell.test.ts
++++ b/packages/client-runtime/src/state/threadShell.test.ts
+@@ -22,7 +22,7 @@ import type { EnvironmentConnectionPhase } from "../connection/presentation.ts";
+ import type { EnvironmentShellState } from "./shell.ts";
+ import { v2Now, v2ShellSnapshot, v2ThreadShell } from "./orchestrationV2TestFixtures.ts";
+ import { presentThreadShell } from "./models.ts";
+-import { applyShellStreamEvent } from "./shellReducer.ts";
++import { applyShellStreamEvent, getShellArrayReplacementIndex } from "./shellReducer.ts";
+ import { canSnooze, effectiveSnoozed } from "./threadSettled.ts";
+ import { isThreadWorking } from "./threadInbox.ts";
+ import { filterVisibleThreadListThreads } from "./threadList.ts";
+@@ -1278,6 +1278,7 @@ describe("v2 thread shell lists", () => {
+       setThreads({ ...running, updatedAt: at(2), title: "Renamed" }, 3);
+       const renamed = harness.registry.get(listAtom);
+       expect(renamed).not.toBe(first);
++      expect(getShellArrayReplacementIndex(first, renamed)).toBe(1);
+       expect(renamed[0]).toBe(first[0]);
+       expect(renamed[1]?.title).toBe("Renamed");
+ 
+diff --git a/packages/client-runtime/src/state/threadShell.ts b/packages/client-runtime/src/state/threadShell.ts
+index 8f9d85086d..7933e99e4c 100644
+--- a/packages/client-runtime/src/state/threadShell.ts
++++ b/packages/client-runtime/src/state/threadShell.ts
+@@ -16,7 +16,11 @@ import * as Option from "effect/Option";
+ import * as AsyncResult from "effect/reactivity/AsyncResult";
+ import * as Atom from "effect/reactivity/Atom";
+ import { sameData, sameDataIgnoring } from "./sameData.ts";
+-import { getShellArrayReplacementIndex, replaceShellArrayAt } from "./shellReducer.ts";
++import {
++  getShellArrayReplacementIndex,
++  replaceShellArrayAt,
++  retainShellRows,
++} from "./shellReducer.ts";
+ 
+ import type { EnvironmentThreadShell, PendingSubagentRequest, WorkingSideChat } from "./models.ts";
+ import {
+@@ -435,7 +439,20 @@ function quietRows<Row>(
+   const rows = Atom.make((get) => {
+     const live = get(source);
+     const previous = Option.getOrNull(get.self<{ live: typeof live; quiet: typeof live }>());
+-    if (!previous?.live.length) return { live, quiet: live };
++    if (!previous) return { live, quiet: live };
++    if (previous.live === live) return previous;
++    const changed = getShellArrayReplacementIndex(previous.live, live);
++    if (changed !== undefined) {
++      const held = previous.quiet[changed]!;
++      const row = live[changed]!;
++      if (key(held) === key(row)) {
++        const quiet =
++          held === row || same(held, row)
++            ? previous.quiet
++            : replaceShellArrayAt(previous.quiet, changed, row);
++        return { live, quiet };
++      }
++    }
+     let byKey: Map<string, Row> | undefined;
+     const quiet = live.map((row, index) => {
+       let held = previous.quiet[index];
+@@ -448,9 +465,9 @@ function quietRows<Row>(
+       }
+       return held !== undefined && held !== row && same(held, row) ? held : row;
+     });
+-    return { live, quiet };
++    return { live, quiet: retainShellRows(previous.quiet, quiet, key) };
+   });
+-  return Atom.make((get) => get(rows).quiet).pipe(Atom.withEquality(arrayElementsEqual<Row>));
++  return Atom.make((get) => get(rows).quiet);
+ }
+ 
+ const shellKey = (thread: EnvironmentThreadShell) =>
+@@ -1331,11 +1348,12 @@ export function createEnvironmentThreadShellAtoms(input: {
+         );
+       }
+     }
+-    return next;
+-  }).pipe(
+-    Atom.withEquality(arrayElementsEqual<EnvironmentThreadShell>),
+-    Atom.withLabel("environment-thread-shell-list"),
+-  );
++    return retainShellRows(
++      Option.getOrUndefined(get.self<readonly EnvironmentThreadShell[]>()),
++      next,
++      shellKey,
++    );
++  }).pipe(Atom.withLabel("environment-thread-shell-list"));
+ 
+   // Point reads and threadShellsAtom stay complete, so code that asks whether a thread
+   // exists (outboxes, drafts, removals) never mistakes a hidden thread for a missing one.
+@@ -1432,15 +1450,19 @@ export function createEnvironmentThreadShellAtoms(input: {
+     const threads = get(threadShellsAtom);
+     const hidden = get(hiddenThreadKeysAtom);
+     const movedCopies = get(movedCopyKeysAtom);
+-    if (hidden.size === 0 && movedCopies.size === 0) return threads;
+-    return threads.filter((thread) => {
+-      const key = shellKey(thread);
+-      return !hidden.has(key) && !movedCopies.has(key);
+-    });
+-  }).pipe(
+-    Atom.withEquality(arrayElementsEqual<EnvironmentThreadShell>),
+-    Atom.withLabel("environment-visible-thread-shell-list"),
+-  );
++    const next =
++      hidden.size === 0 && movedCopies.size === 0
++        ? threads
++        : threads.filter((thread) => {
++            const key = shellKey(thread);
++            return !hidden.has(key) && !movedCopies.has(key);
++          });
++    return retainShellRows(
++      Option.getOrUndefined(get.self<readonly EnvironmentThreadShell[]>()),
++      next,
++      shellKey,
++    );
++  }).pipe(Atom.withLabel("environment-visible-thread-shell-list"));
+ 
+   const quietThreadShellsAtom = quietRows(
+     visibleThreadShellsAtom,
+@@ -1515,11 +1537,12 @@ export function createEnvironmentThreadShellAtoms(input: {
+       next.length = 0;
+       next.push(...listed);
+     }
+-    return next;
+-  }).pipe(
+-    Atom.withEquality(arrayElementsEqual<EnvironmentThreadShell>),
+-    Atom.withLabel("environment-live-navigation-thread-shells"),
+-  );
++    return retainShellRows(
++      Option.getOrUndefined(get.self<readonly EnvironmentThreadShell[]>()),
++      next,
++      shellKey,
++    );
++  }).pipe(Atom.withLabel("environment-live-navigation-thread-shells"));
+ 
+   const navigationThreadShellsAtom = quietRows(
+     liveNavigationThreadShellsAtom,

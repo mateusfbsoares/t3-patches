@@ -25,6 +25,8 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
+from palette_search import ReadOnlySnapshot, dirty_threads, watch_search
+
 HOME = Path.home()
 DATA = Path(os.environ.get("XDG_DATA_HOME") or HOME / ".local/share")
 CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or HOME / ".config")
@@ -32,6 +34,7 @@ USERDATA = Path(os.environ.get("T3_USERDATA") or HOME / ".t3/userdata")
 STATE = DATA / "t3code-thread-summaries"
 CONFIG_FILE = CONFIG / "t3code-thread-summaries/config.json"
 OUTPUT = DATA / "t3code-custom-ui/frontend/thread-summaries.json"
+VERSION_OUTPUT = OUTPUT.with_name("thread-summaries.version")
 SAVED = STATE / "summaries.json"
 SAVED_NATIVE_TITLES = STATE / "native-titles.json"
 
@@ -101,16 +104,33 @@ def read_json(path, default):
         return default
 
 
-def write_json(path, value):
+def write_bytes(path, content):
     """Replaces the file in one step, readable only by its owner."""
     fd, name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
     try:
-        with os.fdopen(fd, "w") as file:
-            json.dump(value, file, ensure_ascii=False, separators=(",", ":"))
+        with os.fdopen(fd, "wb") as file:
+            file.write(content)
         os.replace(name, path)
     except BaseException:
         Path(name).unlink(missing_ok=True)
         raise
+
+
+def encode_json(value):
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+
+
+def write_json(path, value):
+    """Replaces the file in one step, readable only by its owner."""
+    write_bytes(path, encode_json(value))
+
+
+def file_stat(path):
+    try:
+        info = path.stat()
+        return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns)
+    except FileNotFoundError:
+        return None
 
 
 def connect():
@@ -372,11 +392,45 @@ class Watcher:
                     entry["title"] = formatted
                     entry.setdefault("titleHistory", []).append([observed_at, formatted])
         self.seen = {}  # settled thread -> updated_at already checked
+        self.thread_meta = {}
+        self.thread_states = {}
+        self.raw_thread_ids = set()
+        self.last_sequence = None
+        self.last_identity = None
+        self.last_db_version = None
+        self.last_settled_backfill = None
+        self.pruned_saved = False
+        self._written = {}  # path -> (stat_key, bytes)
         self.failures = 0
         self.paused_until = 0.0
 
-    def pending(self, db, config):
-        """Threads whose labels are out of date, the most recently used first."""
+    def reset_index(self):
+        self.thread_meta = {}
+        self.thread_states = {}
+        self.raw_thread_ids = set()
+        self.last_sequence = None
+        self.last_identity = None
+        self.last_db_version = None
+        self.last_settled_backfill = None
+
+    def _write_if_changed(self, path, content):
+        stat = file_stat(path)
+        cached = self._written.get(path)
+        if stat is not None:
+            if cached is not None and cached[0] == stat and cached[1] == content:
+                return False
+            if cached is None:
+                try:
+                    if path.read_bytes() == content:
+                        self._written[path] = (stat, content)
+                        return False
+                except OSError:
+                    pass
+        write_bytes(path, content)
+        self._written[path] = (file_stat(path), content)
+        return True
+
+    def _full_scan_threads(self, db, force_refresh=False):
         rows = db.execute(
             "select thread_id, title, updated_at, payload_json from orchestration_v2_projection_threads"
             " where deleted_at is null order by updated_at desc"
@@ -384,32 +438,133 @@ class Watcher:
         ids = {row[0] for row in rows}
         for gone in self.saved.keys() - ids:
             del self.saved[gone]
-        jobs, filled = [], 0
+            self.pruned_saved = True
+        if force_refresh:
+            self.seen = {}
+        else:
+            for gone in self.seen.keys() - ids:
+                del self.seen[gone]
+        new_meta = {}
         for thread_id, title, updated_at, payload in rows:
             thread = json.loads(payload)
-            if (thread.get("lineage") or {}).get("relationshipToParent") == "subagent":
+            new_meta[thread_id] = {
+                "title": title,
+                "updated_at": updated_at,
+                "settled": bool(thread.get("settledAt")) or bool(thread.get("archivedAt")),
+                "subagent": (thread.get("lineage") or {}).get("relationshipToParent") == "subagent",
+            }
+        self.thread_meta = new_meta
+        self.thread_states = {}
+        self.raw_thread_ids = ids
+
+    def _sync_threads(self, db, config, db_identity=None, db_version=None):
+        if (
+            db_version is not None
+            and db_version == self.last_db_version
+            and config["settledBackfill"] == self.last_settled_backfill
+            and self.last_sequence is not None
+        ):
+            return "cached"
+        if self.last_identity != db_identity or self.last_sequence is None:
+            high_water = db.execute("select coalesce(max(sequence), 0) from orchestration_events").fetchone()[0]
+            self._full_scan_threads(db, force_refresh=True)
+            self.last_sequence = high_water
+            self.last_identity = db_identity
+            self.last_db_version = db_version
+            self.last_settled_backfill = config["settledBackfill"]
+            return "full"
+
+        dirty, high_water = dirty_threads(db, self.last_sequence)
+        if dirty is None:
+            force_refresh = high_water <= self.last_sequence
+            self._full_scan_threads(db, force_refresh=force_refresh)
+            self.last_sequence = high_water
+            self.last_db_version = db_version
+            self.last_settled_backfill = config["settledBackfill"]
+            return "full"
+
+        dirty_list = tuple(dirty)
+        placeholders = ",".join("?" for _ in dirty_list)
+        rows = db.execute(
+            "select thread_id, title, updated_at, deleted_at, payload_json"
+            f" from orchestration_v2_projection_threads where thread_id in ({placeholders})",
+            dirty_list,
+        ).fetchall()
+        found = {row[0]: row for row in rows}
+        tentative_raw = set(self.raw_thread_ids)
+        for thread_id in dirty_list:
+            row = found.get(thread_id)
+            if row is not None and row[3] is None:
+                tentative_raw.add(thread_id)
+            else:
+                tentative_raw.discard(thread_id)
+        actual_count = db.execute(
+            "select count(*) from orchestration_v2_projection_threads where deleted_at is null"
+        ).fetchone()[0]
+        if actual_count != len(tentative_raw):
+            self._full_scan_threads(db, force_refresh=True)
+            self.last_sequence = high_water
+            self.last_db_version = db_version
+            self.last_settled_backfill = config["settledBackfill"]
+            return "full"
+
+        for thread_id in dirty_list:
+            self.thread_states.pop(thread_id, None)
+            self.seen.pop(thread_id, None)
+            row = found.get(thread_id)
+            if row is None or row[3] is not None:
+                self.thread_meta.pop(thread_id, None)
+                if self.saved.pop(thread_id, None) is not None:
+                    self.pruned_saved = True
                 continue
-            settled = bool(thread.get("settledAt")) or bool(thread.get("archivedAt"))
+            _, title, updated_at, _, payload = row
+            thread = json.loads(payload)
+            self.thread_meta[thread_id] = {
+                "title": title,
+                "updated_at": updated_at,
+                "settled": bool(thread.get("settledAt")) or bool(thread.get("archivedAt")),
+                "subagent": (thread.get("lineage") or {}).get("relationshipToParent") == "subagent",
+            }
+        self.raw_thread_ids = tentative_raw
+        self.last_sequence = high_water
+        self.last_db_version = db_version
+        self.last_settled_backfill = config["settledBackfill"]
+        return "incremental"
+
+    def pending(self, db, config, db_identity=None, db_version=None):
+        """Threads whose labels are out of date, the most recently used first."""
+        self._sync_threads(db, config, db_identity=db_identity, db_version=db_version)
+        ordered = sorted(
+            self.thread_meta.items(), key=lambda item: item[1]["updated_at"], reverse=True,
+        )
+        jobs, filled = [], 0
+        for thread_id, meta in ordered:
+            if meta["subagent"]:
+                continue
+            settled = meta["settled"]
+            updated_at = meta["updated_at"]
             if settled:
                 filled += 1
                 if self.seen.get(thread_id) == updated_at:
                     continue
                 if thread_id not in self.saved and filled > config["settledBackfill"]:
                     continue
-            state = thread_state(db, thread_id, settled)
+            if thread_id not in self.thread_states:
+                self.thread_states[thread_id] = thread_state(db, thread_id, settled)
+            state = self.thread_states[thread_id]
             if state is None or self.saved.get(thread_id, {}).get("key") == state["key"]:
                 if settled:
                     self.seen[thread_id] = updated_at
                 continue
-            jobs.append((settled, thread_id, title, state))
+            jobs.append((settled, thread_id, meta["title"], state))
         jobs.sort(key=lambda job: job[0])  # stable: open threads before settled ones
         return jobs
 
     def publish(self):
-        write_json(SAVED, self.saved)
-        write_json(SAVED_NATIVE_TITLES, {
+        self._write_if_changed(SAVED, encode_json(self.saved))
+        self._write_if_changed(SAVED_NATIVE_TITLES, encode_json({
             "sequence": self.native_titles.sequence, "threads": self.native_titles.threads,
-        })
+        }))
         if OUTPUT.parent.is_dir():
             environment = (USERDATA / "environment-id").read_text().strip()
             threads = {
@@ -429,14 +584,21 @@ class Watcher:
                 )
                 for thread_id in native.keys() | self.saved.keys()
             }
-            write_json(OUTPUT, {
+            output_bytes = encode_json({
                 "version": 1, "environmentId": environment, "threads": threads, "titleHistory": history,
             })
+            self._write_if_changed(OUTPUT, output_bytes)
+            version_bytes = (hashlib.sha256(output_bytes).hexdigest()[:16] + "\n").encode("ascii")
+            self._write_if_changed(VERSION_OUTPUT, version_bytes)
+        self.pruned_saved = False
 
     def refresh_native_titles(self):
         with contextlib.closing(connect()) as db:
             db.execute("begin")
-            return self.native_titles.refresh(db)
+            try:
+                return self.native_titles.refresh(db)
+            finally:
+                db.rollback()
 
     def save_summary(self, thread_id, labels, state):
         previous = self.saved.get(thread_id, {})
@@ -454,24 +616,42 @@ class Watcher:
             "descriptions": descriptions,
         }
 
-    def step(self, config=None):
+    def _prepare_batch(self, db, config, db_version=None):
+        db_identity = db_version[:2] if db_version is not None else None
+        jobs = self.pending(db, config, db_identity=db_identity, db_version=db_version)[:PARALLEL_CALLS]
+        batch = []
+        for _, thread_id, title, state in jobs:
+            previous = self.saved.get(thread_id, {})
+            topic = previous.get("topic", "")
+            prompts = state["prompts"]
+            allow_new_topic = not topic or (
+                len(prompts) >= TOPIC_SHIFT_PROMPTS
+                and prompts[TOPIC_SHIFT_PROMPTS - 1][0] > previous.get("topicPromptAt", "")
+            )
+            prompt = build_prompt(db, title, state, config["names"], previous, allow_new_topic)
+            batch.append((thread_id, state, prompt, topic, allow_new_topic))
+        return batch
+
+    def step(self, config=None, db=None, db_version=None):
         """Generates one small batch. Returns whether there may be more to do."""
         if config is None:
             config = {**DEFAULTS, **read_json(CONFIG_FILE, {})}
-        with contextlib.closing(connect()) as db:
-            jobs = self.pending(db, config)[:PARALLEL_CALLS]
-            batch = []
-            for _, thread_id, title, state in jobs:
-                previous = self.saved.get(thread_id, {})
-                topic = previous.get("topic", "")
-                prompts = state["prompts"]
-                allow_new_topic = not topic or (
-                    len(prompts) >= TOPIC_SHIFT_PROMPTS
-                    and prompts[TOPIC_SHIFT_PROMPTS - 1][0] > previous.get("topicPromptAt", "")
-                )
-                prompt = build_prompt(db, title, state, config["names"], previous, allow_new_topic)
-                batch.append((thread_id, state, prompt, topic, allow_new_topic))
+        if db is not None:
+            db.execute("begin")
+            try:
+                batch = self._prepare_batch(db, config, db_version=db_version)
+            finally:
+                db.rollback()
+        else:
+            with contextlib.closing(connect()) as owned_db:
+                owned_db.execute("begin")
+                try:
+                    batch = self._prepare_batch(owned_db, config, db_version=db_version)
+                finally:
+                    owned_db.rollback()
         if not batch:
+            if self.pruned_saved:
+                self.publish()
             return False
         with concurrent.futures.ThreadPoolExecutor(PARALLEL_CALLS) as pool:
             calls = [
@@ -479,6 +659,7 @@ class Watcher:
                 for thread_id, state, prompt, topic, allow_new_topic in batch
             ]
         error = None
+        updated = False
         for thread_id, state, call in calls:
             try:
                 labels, cost = call.result()
@@ -486,8 +667,10 @@ class Watcher:
                 error = reason
                 continue
             self.save_summary(thread_id, labels, state)
+            updated = True
             log(f"{state['state']} {thread_id[:8]} ${cost:.4f}")
-        self.publish()
+        if updated or self.pruned_saved:
+            self.publish()
         if error is None:
             self.failures = 0
             return True
@@ -503,32 +686,50 @@ def main():
     os.umask(0o077)
     STATE.mkdir(parents=True, exist_ok=True)
     watcher = Watcher()
+    database = USERDATA / "statev2.sqlite"
     if "--dry-run" in sys.argv:
-        db = connect()
-        for _, thread_id, title, state in watcher.pending(db, {**DEFAULTS, **read_json(CONFIG_FILE, {})}):
-            print(state["state"], thread_id[:8], title)
+        with contextlib.closing(connect()) as db:
+            db.execute("begin")
+            try:
+                for _, thread_id, title, state in watcher.pending(db, {**DEFAULTS, **read_json(CONFIG_FILE, {})}):
+                    print(state["state"], thread_id[:8], title)
+            finally:
+                db.rollback()
         return 0
     if "--once" in sys.argv:
-        watcher.refresh_native_titles()
-        watcher.publish()
-        while watcher.step():
-            pass
+        source = ReadOnlySnapshot(database, connect)
+        try:
+            db, version = source.current()
+            db.execute("begin")
+            try:
+                watcher.native_titles.refresh(db)
+            finally:
+                db.rollback()
+            watcher.publish()
+            while True:
+                db, version = source.current()
+                if not watcher.step(db=db, db_version=version):
+                    break
+        finally:
+            source.close()
         return 1 if watcher.failures else 0
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
-    from palette_search import ReadOnlySnapshot, watch_search
-    database = USERDATA / "statev2.sqlite"
     environment = (USERDATA / "environment-id").read_text().strip()
     threading.Thread(
         target=watch_search, args=(connect, database, OUTPUT, write_json, environment, log), daemon=True,
     ).start()
     source = ReadOnlySnapshot(database, connect)
     scanned_titles = None
+    last_identity = None
     idle_jobs = None
     publish_needed = True
     while True:
         more = False
         try:
             db, version = source.current()
+            if version[:2] != last_identity:
+                watcher.native_titles.reconcile = True
+                last_identity = version[:2]
             if version != scanned_titles:
                 db.execute("begin")
                 try:
@@ -536,19 +737,22 @@ def main():
                 finally:
                     db.rollback()
                 scanned_titles = version
-            if publish_needed or (not OUTPUT.exists() and OUTPUT.parent.is_dir()):
+            if publish_needed or (
+                OUTPUT.parent.is_dir() and (not OUTPUT.exists() or not VERSION_OUTPUT.exists())
+            ):
                 watcher.publish()
                 publish_needed = False
             if time.monotonic() >= watcher.paused_until:
                 config = {**DEFAULTS, **read_json(CONFIG_FILE, {})}
                 revision = (version, config)
                 if revision != idle_jobs:
-                    more = watcher.step(config)
+                    more = watcher.step(config, db=db, db_version=version)
                     if not more and watcher.failures == 0:
                         idle_jobs = revision
         except (sqlite3.Error, OSError) as reason:  # T3 Code is updating or closed
             source.close()
-            scanned_titles = idle_jobs = None
+            watcher.reset_index()
+            scanned_titles = idle_jobs = last_identity = None
             if time.monotonic() >= watcher.paused_until:
                 log(f"{type(reason).__name__}: {reason}")
                 watcher.paused_until = time.monotonic() + 30

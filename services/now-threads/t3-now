@@ -18,6 +18,8 @@ import json
 import os
 import re
 import sys
+import threading
+import time
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from http.client import HTTPConnection, HTTPException
@@ -35,6 +37,7 @@ THREAD_ID = re.compile(r"^[A-Za-z0-9_:.-]{1,200}$")
 # The desktop serves the patched frontend at t3code://app; a Vite dev server uses localhost.
 ORIGIN = re.compile(r"^(t3code://app|https?://(localhost|127\.0\.0\.1)(:\d+)?)$")
 DESK_URL = "http://127.0.0.1:8792"
+DESK_CACHE_TTL = max(0.0, float(os.environ.get("T3_NOW_DESK_CACHE_SECONDS", "2.0")))
 
 
 def now():
@@ -64,20 +67,25 @@ def parse_until(text):
     return moment if moment.tzinfo else moment.astimezone()
 
 
+entry_cache_lock = threading.Lock()
 entry_cache = (None, [])
 
 
 def read_entries():
     global entry_cache
-    try:
-        info = FILE.stat()
-        version = (info.st_ino, info.st_mtime_ns, info.st_size)
-        if version != entry_cache[0]:
-            data = json.loads(FILE.read_text(encoding="utf-8"))
-            entry_cache = (version, list(data.get("entries", [])))
-        return entry_cache[1]
-    except (FileNotFoundError, ValueError):
-        return []
+    with entry_cache_lock:
+        try:
+            info = FILE.stat()
+            version = (info.st_ino, info.st_mtime_ns, info.st_size)
+            if version != entry_cache[0]:
+                data = json.loads(FILE.read_text(encoding="utf-8"))
+                entry_cache = (version, list(data.get("entries", [])))
+            return list(entry_cache[1])
+        except FileNotFoundError:
+            entry_cache = (None, [])
+            return []
+        except ValueError:
+            return []
 
 
 @contextmanager
@@ -225,11 +233,38 @@ def inbox_items(body, today):
     return items
 
 
+desk_cache_cond = threading.Condition()
+desk_cache = None  # (fetched_at, day, items)
+desk_inflight = False
+
+
 def desk_items():
+    global desk_cache, desk_inflight
     if os.environ.get("T3_NOW_DESK") == "0":
         return []
     today = datetime.now().astimezone().date()
-    return task_items(desk_get("/api/tasks"), today) + inbox_items(desk_get("/api/inbox"), today)
+    with desk_cache_cond:
+        while True:
+            now_mono = time.monotonic()
+            if (
+                desk_cache is not None
+                and desk_cache[1] == today
+                and now_mono - desk_cache[0] < DESK_CACHE_TTL
+            ):
+                return list(desk_cache[2])
+            if not desk_inflight:
+                desk_inflight = True
+                break
+            desk_cache_cond.wait()
+    try:
+        items = task_items(desk_get("/api/tasks"), today) + inbox_items(desk_get("/api/inbox"), today)
+        with desk_cache_cond:
+            desk_cache = (time.monotonic(), today, items)
+            return list(items)
+    finally:
+        with desk_cache_cond:
+            desk_inflight = False
+            desk_cache_cond.notify_all()
 
 
 class Handler(BaseHTTPRequestHandler):
