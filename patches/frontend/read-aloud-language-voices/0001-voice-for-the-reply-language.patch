@@ -1,26 +1,21 @@
 diff --git a/apps/web/src/speech/readAloud.ts b/apps/web/src/speech/readAloud.ts
-index 70929c0..a525a0e 100644
+index bd5072a..d1d1e92 100644
 --- a/apps/web/src/speech/readAloud.ts
 +++ b/apps/web/src/speech/readAloud.ts
-@@ -12,6 +12,7 @@ import { spokenWordAt } from "@t3tools/shared/read-aloud";
+@@ -11,4 +11,5 @@
  import { readPreparedConnection } from "../state/session";
  import { canCapturePlayback, playbackLevels } from "./playbackLevels";
- import { runEnvironmentSpeech } from "./runEnvironmentSpeech";
 +import { withLanguageVoice } from "./readAloudLanguageVoice";
+ import { runEnvironmentSpeech } from "./runEnvironmentSpeech";
  
- function systemPlayback(
-   text: string,
-@@ -89,7 +90,7 @@ function primeAudio() {
-   void audio.play().catch(() => {});
+@@ -108,5 +109,5 @@
  }
  
 -export const readAloudController = createReadAloudController(
 +const languageBlindController = createReadAloudController(
    async (text, settings, signal, from) => {
      if (settings.provider === "system")
-       return systemPlayback(text, settings.voice, settings.speed, settings.language);
-@@ -169,6 +170,20 @@ export const readAloudController = createReadAloudController(
-   { primeAudio },
+@@ -188,4 +189,18 @@
  );
  
 +// Replies read with the voice for their language; the settings preview keeps the chosen voice.
@@ -39,7 +34,6 @@ index 70929c0..a525a0e 100644
 +
  function seekable(audio: HTMLAudioElement, seconds: number) {
    for (let index = 0; index < audio.seekable.length; index++)
-     if (audio.seekable.start(index) <= seconds && seconds <= audio.seekable.end(index)) return true;
 diff --git a/apps/web/src/speech/readAloudLanguageVoice.test.ts b/apps/web/src/speech/readAloudLanguageVoice.test.ts
 new file mode 100644
 index 0000000..9607e25
