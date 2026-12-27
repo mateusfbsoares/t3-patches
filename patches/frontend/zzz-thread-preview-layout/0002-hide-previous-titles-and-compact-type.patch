@@ -1,0 +1,113 @@
+diff --git a/apps/web/src/components/ThreadHoverCard.tsx b/apps/web/src/components/ThreadHoverCard.tsx
+index a3d1580449..eb3dd5dc12 100644
+--- a/apps/web/src/components/ThreadHoverCard.tsx
++++ b/apps/web/src/components/ThreadHoverCard.tsx
+@@ -1,5 +1,5 @@
+ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+-import type { ComponentProps, ReactNode } from "react";
++import { createContext, use, type ComponentProps, type ReactNode } from "react";
+ import { ThreadTitleHistory } from "./ThreadTitleHistory";
+ import { SharedTooltipTrigger } from "./ui/shared-tooltip";
+ import { TooltipPopup } from "./ui/tooltip";
+@@ -40,6 +40,9 @@ export function ThreadHoverCardTrigger({
+   );
+ }
+ 
++/** The sidebar hover preview leaves previous titles out, so the conversation keeps the room. */
++export const HideThreadTitleHistoryContext = createContext(false);
++
+ export function ThreadHoverCard({
+   path,
+   title,
+@@ -54,6 +57,7 @@ export function ThreadHoverCard({
+   threadRef?: ScopedThreadRef;
+   footer?: ReactNode;
+ }) {
++  const hideHistory = use(HideThreadTitleHistoryContext);
+   return (
+     <div data-thread-hover-card className="flex min-w-0 max-w-80 flex-col gap-2 px-1 py-2">
+       <div className="min-w-0">
+@@ -70,7 +74,9 @@ export function ThreadHoverCard({
+           {children}
+         </div>
+       ) : null}
+-      {threadRef ? <ThreadTitleHistory threadRef={threadRef} currentTitle={title} /> : null}
++      {threadRef && !hideHistory ? (
++        <ThreadTitleHistory threadRef={threadRef} currentTitle={title} />
++      ) : null}
+       {footer}
+     </div>
+   );
+diff --git a/apps/web/src/components/sidebar/SidebarThreadHoverPreview.browser.test.tsx b/apps/web/src/components/sidebar/SidebarThreadHoverPreview.browser.test.tsx
+index 98ee90e023..6b010d2bf3 100644
+--- a/apps/web/src/components/sidebar/SidebarThreadHoverPreview.browser.test.tsx
++++ b/apps/web/src/components/sidebar/SidebarThreadHoverPreview.browser.test.tsx
+@@ -23,6 +23,12 @@ vi.mock("../../../../../packages/client-runtime/src/connection/driver.ts", async
+   return { ...actual, layer: Layer.succeed(actual.ConnectionDriver, fakeDriver) };
+ });
+ 
++vi.mock(import("./threadSummaryStore"), async (importOriginal) => ({
++  ...(await importOriginal()),
++  useThreadTitleHistory: (_environmentId, threadId) =>
++    threadId === "hover-preview" ? ["Earlier hover title", "Original hover title"] : [],
++}));
++
+ it("shows the real conversation and composer below details in a sidebar hover", async () => {
+   await page.viewport(1400, 900);
+   const open = threadWithHistory("hover-current", 1);
+@@ -49,6 +55,17 @@ it("shows the real conversation and composer below details in a sidebar hover",
+   await expect.element(preview.getByText(`${hovered.id}: question 2`)).toBeVisible();
+   await expect.element(preview.getByText(`Answer 2 for ${hovered.id}.`)).toBeVisible();
+   await expect.element(editor).toBeVisible();
++
++  await expect.element(details.getByText(hovered.title, { exact: true })).toBeVisible();
++  await expect.element(details.getByText("Previous titles", { exact: true })).not.toBeInTheDocument();
++  await expect.element(details.getByText("Earlier hover title")).not.toBeInTheDocument();
++
++  const mainAnswer = page.getByText(`Answer 0 for ${open.id}.`);
++  const previewAnswer = preview.getByText(`Answer 2 for ${hovered.id}.`);
++  expect(parseFloat(getComputedStyle(previewAnswer.element()).fontSize)).toBeLessThan(
++    parseFloat(getComputedStyle(mainAnswer.element()).fontSize),
++  );
++
+   expect(details.element().getBoundingClientRect().bottom).toBeLessThanOrEqual(
+     chat.getBoundingClientRect().top,
+   );
+diff --git a/apps/web/src/components/sidebar/SidebarThreadHoverPreview.tsx b/apps/web/src/components/sidebar/SidebarThreadHoverPreview.tsx
+index aced12a8f3..0d03bbced6 100644
+--- a/apps/web/src/components/sidebar/SidebarThreadHoverPreview.tsx
++++ b/apps/web/src/components/sidebar/SidebarThreadHoverPreview.tsx
+@@ -9,6 +9,7 @@ import { ComposerHandleContext } from "~/composerHandleContext";
+ import { trackSafePolygon } from "~/lib/safePolygon";
+ import { useQuietThreadShell } from "~/state/entities";
+ import { BackgroundThreadContext } from "../chat/backgroundThread";
++import { HideThreadTitleHistoryContext } from "../ThreadHoverCard";
+ 
+ const ChatView = lazy(() => import("../ChatView"));
+ 
+@@ -115,7 +116,10 @@ function InteractiveThreadPreviewContent({ entry }: { entry: SidebarThreadHoverP
+     entry.onOpenThread();
+   };
+   return (
+-    <div data-side-chat-pane className="flex min-h-0 min-w-0 flex-1 flex-col">
++    <div
++      data-side-chat-pane
++      className="flex min-h-0 min-w-0 flex-1 flex-col [--text-sm:0.8rem] [--text-base:0.9rem] [&_.composer-tiptap]:text-[calc(var(--font-size-prompt,0.875rem)*0.9)]"
++    >
+       <Suspense fallback={loadingThread}>
+         <BackgroundThreadContext value>
+           <ComposerHandleContext value={null}>
+@@ -176,9 +180,11 @@ export function SidebarThreadHoverPreviewPortal() {
+       {active.metadataCard ? (
+         <div
+           data-testid="sidebar-thread-preview-details"
+-          className="@container max-h-[30%] shrink-0 overflow-y-auto overscroll-contain border-b border-border/70 px-3 sm:px-5 [&>[data-thread-hover-card]]:max-w-none [&_[data-thread-hover-metadata]]:@sm:grid-cols-2 [&_[data-thread-hover-metadata]]:@xl:grid-cols-3 [&_[data-thread-preview-description]]:col-span-full"
++          className="@container max-h-[30%] shrink-0 overflow-y-auto overscroll-contain border-b border-border bg-muted/45 px-3 sm:px-5 [&>[data-thread-hover-card]]:max-w-none [&_[data-thread-hover-metadata]]:@sm:grid-cols-2 [&_[data-thread-hover-metadata]]:@xl:grid-cols-3 [&_[data-thread-preview-description]]:col-span-full"
+         >
+-          {active.metadataCard}
++          <HideThreadTitleHistoryContext value>
++            {active.metadataCard}
++          </HideThreadTitleHistoryContext>
+         </div>
+       ) : null}
+       <InteractiveThreadPreviewContent key={scopedThreadKey(active.threadRef)} entry={active} />

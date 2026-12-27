@@ -1,19 +1,19 @@
 diff --git a/apps/web/src/components/ThreadTitleHistory.tsx b/apps/web/src/components/ThreadTitleHistory.tsx
-index 564425750f..325997e24e 100644
+index 17e441457a..efecc41a74 100644
 --- a/apps/web/src/components/ThreadTitleHistory.tsx
 +++ b/apps/web/src/components/ThreadTitleHistory.tsx
 @@ -2,6 +2,7 @@ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
- import { T, useGT } from "gt-react";
+ import { T } from "gt-react";
  import { textDirection } from "~/textDirection";
  
 +import { usePatchSetting } from "~/hooks/usePatchSettings";
  import { useThreadTitleHistory } from "./sidebar/threadSummaryStore";
  
  export function ThreadTitleHistory({
-@@ -14,7 +15,9 @@ export function ThreadTitleHistory({
-   inline?: boolean;
+@@ -11,7 +12,9 @@ export function ThreadTitleHistory({
+   threadRef: ScopedThreadRef;
+   currentTitle: string;
  }) {
-   const gt = useGT();
 +  const showPreviousThreadTitles = usePatchSetting("showPreviousThreadTitles");
    const history = useThreadTitleHistory(threadRef.environmentId, threadRef.threadId);
 +  if (!showPreviousThreadTitles) return null;
@@ -22,10 +22,10 @@ index 564425750f..325997e24e 100644
  
 diff --git a/apps/web/src/components/settings/PatchesSettingsPanel.browser.test.tsx b/apps/web/src/components/settings/PatchesSettingsPanel.browser.test.tsx
 new file mode 100644
-index 0000000000..13cf6e192a
+index 0000000000..e720341675
 --- /dev/null
 +++ b/apps/web/src/components/settings/PatchesSettingsPanel.browser.test.tsx
-@@ -0,0 +1,79 @@
+@@ -0,0 +1,82 @@
 +import type * as Context from "effect/Context";
 +import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 +import { afterEach, expect, it, vi } from "vite-plus/test";
@@ -54,7 +54,7 @@ index 0000000000..13cf6e192a
 +vi.mock(import("../sidebar/threadSummaryStore"), async (importOriginal) => ({
 +  ...(await importOriginal()),
 +  useThreadTitleHistory: (_environmentId, threadId) =>
-+    threadId === "hover-preview" ? ["Earlier hover title", "Original hover title"] : [],
++    threadId === "hover-current" ? ["Earlier hover title", "Original hover title"] : [],
 +}));
 +
 +afterEach(() => {
@@ -80,6 +80,12 @@ index 0000000000..13cf6e192a
 +  await expect.element(previousTitlesSwitch).not.toBeChecked();
 +
 +  await app.router.navigate({ to: "/$environmentId/$threadId", params: { environmentId: ENVIRONMENT_ID, threadId: open.id } });
++  const headerTitle = page.getByRole("button", { name: `Thread actions for ${open.title}` });
++  await headerTitle.hover();
++  await expect.element(page.getByText("Earlier hover title")).not.toBeInTheDocument();
++  updatePatchSettings({ showPreviousThreadTitles: true });
++  await expect.element(page.getByText("Earlier hover title")).toBeVisible();
++
 +  const hoveredKey = scopedThreadKey(scopeThreadRef(ENVIRONMENT_ID, hovered.id));
 +  const row = page.elementLocator(
 +    await vi.waitFor(() => {
@@ -95,9 +101,6 @@ index 0000000000..13cf6e192a
 +  const preview = page.getByTestId("sidebar-thread-hover-preview");
 +  const details = preview.getByTestId("sidebar-thread-preview-details");
 +  await expect.element(details).toBeVisible();
-+  await expect
-+    .element(details.getByRole("list", { name: "Previous titles" }))
-+    .not.toBeInTheDocument();
 +
 +  // Disable the top details section completely; the conversation and composer remain visible.
 +  updatePatchSettings({ showThreadPreviewDetails: false });
@@ -107,7 +110,7 @@ index 0000000000..13cf6e192a
 +});
 diff --git a/apps/web/src/components/settings/PatchesSettingsPanel.tsx b/apps/web/src/components/settings/PatchesSettingsPanel.tsx
 new file mode 100644
-index 0000000000..65d9438b65
+index 0000000000..7bdcdbd9ac
 --- /dev/null
 +++ b/apps/web/src/components/settings/PatchesSettingsPanel.tsx
 @@ -0,0 +1,103 @@
@@ -159,7 +162,7 @@ index 0000000000..65d9438b65
 +        <SettingsRow
 +          {...searchableSetting("patch-show-previous-thread-titles")}
 +          devicePreference
-+          description={gt`Show past titles in the chat header title card and in sidebar thread hover previews.`}
++          description={gt`Show past titles in the chat header title card.`}
 +          resetAction={
 +            settings.showPreviousThreadTitles !==
 +            DEFAULT_PATCH_SETTINGS.showPreviousThreadTitles ? (
@@ -247,7 +250,7 @@ index d43416c392..362cd5d295 100644
    "/settings/archived": ArchiveIcon,
  };
 diff --git a/apps/web/src/components/settings/settingsSearch.ts b/apps/web/src/components/settings/settingsSearch.ts
-index 7eb22a240f..83b00da6c4 100644
+index 3444f8ac1f..0647caf4ba 100644
 --- a/apps/web/src/components/settings/settingsSearch.ts
 +++ b/apps/web/src/components/settings/settingsSearch.ts
 @@ -42,6 +42,7 @@ export type SettingsPath =
@@ -281,7 +284,7 @@ index 7eb22a240f..83b00da6c4 100644
    },
  ];
  
-@@ -605,6 +613,22 @@ const SETTINGS_SEARCH_ITEMS = [
+@@ -608,6 +616,22 @@ const SETTINGS_SEARCH_ITEMS = [
      to: "/settings/labs",
      searchTerms: [msg("beta collapse hide subagent review pull request watch status replies chat")],
    },
@@ -290,7 +293,7 @@ index 7eb22a240f..83b00da6c4 100644
 +    title: msg("Previous thread titles"),
 +    to: "/settings/patches",
 +    searchTerms: [
-+      msg("patches past old title history hover card header sidebar thread preview"),
++      msg("patches past old title history hover card chat header"),
 +    ],
 +  },
 +  {
@@ -304,7 +307,7 @@ index 7eb22a240f..83b00da6c4 100644
  
    {
      id: "open-threads-at-last-user-message",
-@@ -1859,6 +1883,7 @@ const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScop
+@@ -1888,6 +1912,7 @@ const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScop
    "/settings/tools": null,
    "/settings/maintenance": null,
    "/settings/labs": null,
@@ -313,7 +316,7 @@ index 7eb22a240f..83b00da6c4 100644
    "/settings/archived": "project-defaults",
  };
 diff --git a/apps/web/src/components/sidebar/SidebarThreadHoverPreview.tsx b/apps/web/src/components/sidebar/SidebarThreadHoverPreview.tsx
-index 32b2cc85db..dd2a3daee2 100644
+index 0d03bbced6..cb43a48b0c 100644
 --- a/apps/web/src/components/sidebar/SidebarThreadHoverPreview.tsx
 +++ b/apps/web/src/components/sidebar/SidebarThreadHoverPreview.tsx
 @@ -6,6 +6,7 @@ import { createPortal } from "react-dom";

@@ -696,7 +696,7 @@ index dd2a3daee2..7ebaea7a2d 100644
          event.stopPropagation();
          closeSidebarThreadHoverPreview();
 @@ -189,7 +203,7 @@ export function SidebarThreadHoverPreviewPortal() {
-           </InlineThreadTitleHistoryContext>
+           </HideThreadTitleHistoryContext>
          </div>
        ) : null}
 -      <InteractiveThreadPreviewContent key={scopedThreadKey(active.threadRef)} entry={active} />
