@@ -150,8 +150,9 @@ diff --git a/apps/web/src/components/files/BrowserDocumentFrame.tsx b/apps/web/s
 index 892e1cfc9b..6de26f5b2a 100644
 --- a/apps/web/src/components/files/BrowserDocumentFrame.tsx
 +++ b/apps/web/src/components/files/BrowserDocumentFrame.tsx
-@@ -52,7 +52,7 @@ import {
+@@ -50,8 +50,8 @@ import {
  import { isElectron } from "~/env";
+ import { lazyPanel } from "~/lib/lazyPanel";
  import { FileSurfaceLoading } from "./fileSurfaceChrome";
  import { createPositionMemory, PreviewPositionKey } from "./previewPosition";
 -import type { PdfViewState } from "./PdfViewer";
@@ -184,13 +185,13 @@ index 892e1cfc9b..6de26f5b2a 100644
    const [src] = useState(props.src);
    const openLink = useOpenLink(props.threadRef);
 @@ -167,6 +170,7 @@ function PdfDocumentRevision(props: {
-           void openLink(url, { event }).catch((cause: unknown) => console.error(cause));
-         }}
-         actions={props.actions}
-+        reveal={props.reveal}
-       />
-     </Suspense>
+         void openLink(url, { event }).catch((cause: unknown) => console.error(cause));
+       }}
+       actions={props.actions}
++      reveal={props.reveal}
+     />
    );
+ }
 @@ -193,6 +197,7 @@ export function BrowserDocumentFrame(props: {
    readonly onComplete?: () => void;
    /** Toolbar actions for the in-app PDF viewer; Chromium's own viewer brings its own. */
@@ -425,19 +426,6 @@ index e85c53cf71..c20e2942a7 100644
        onClickCapture={handleFragmentClickCapture}
        onKeyDown={selectRenderedContentOnSelectAll}
      >
-diff --git a/apps/web/src/components/files/DelimitedTablePreview.tsx b/apps/web/src/components/files/DelimitedTablePreview.tsx
-index 32f487b276..91a4b79e34 100644
---- a/apps/web/src/components/files/DelimitedTablePreview.tsx
-+++ b/apps/web/src/components/files/DelimitedTablePreview.tsx
-@@ -7,6 +7,8 @@ export function DelimitedTablePreview(props: {
-   readonly text: string;
-   readonly truncated: boolean;
-   readonly delimiter: "," | "\t";
-+  readonly revealLine?: number | null;
-+  readonly revealRequestId?: number;
- }) {
-   return (
-     <Suspense fallback={<FileSurfaceLoading />}>
 diff --git a/apps/web/src/components/files/FilePreviewDialog.tsx b/apps/web/src/components/files/FilePreviewDialog.tsx
 index edd32362a7..4173f37e4a 100644
 --- a/apps/web/src/components/files/FilePreviewDialog.tsx
@@ -880,7 +868,7 @@ index b3011b5c2a..d3e4f543c3 100644
                absolutePath={absolutePath}
                workspaceRoot={cwd}
                title={relativePath}
-@@ -2454,6 +2524,17 @@ function FilePreviewPanelContent({
+@@ -2498,14 +2568,30 @@ function FilePreviewPanelContent({
                    file.data.truncated || file.data.readOnly === true || isHostFile || !canWriteFiles
                  }
                  onPendingChange={handlePendingChange}
@@ -897,8 +885,9 @@ index b3011b5c2a..d3e4f543c3 100644
 +                onRevealDone={finishRenderedReveal}
                />
              ) : tableDelimiter && renderTable ? (
-               <DelimitedTablePreview
-@@ -2462,6 +2543,11 @@ function FilePreviewPanelContent({
+               <LargeTextPreview
+                 key={`${threadRef.threadId}:${relativePath}`}
+                 name={relativePath}
                  text={file.data.contents}
                  truncated={file.data.truncated}
                  delimiter={tableDelimiter}

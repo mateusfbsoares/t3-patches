@@ -632,9 +632,7 @@ diff --git a/packages/client-runtime/src/state/threadShell.ts b/packages/client-
 index 7f0e894004..846001c6bc 100644
 --- a/packages/client-runtime/src/state/threadShell.ts
 +++ b/packages/client-runtime/src/state/threadShell.ts
-@@ -18,15 +18,17 @@ import * as Atom from "effect/reactivity/Atom";
- import { sameData, sameDataIgnoring } from "./sameData.ts";
- import { getShellArrayReplacementIndex } from "./shellReducer.ts";
+@@ -20,14 +20,16 @@ import { getShellArrayReplacementIndex } from "./shellReducer.ts";
  
 -import type { EnvironmentThreadShell, PendingSubagentRequest } from "./models.ts";
 +import type { EnvironmentThreadShell, PendingSubagentRequest, WorkingSideChat } from "./models.ts";
@@ -648,6 +646,7 @@ index 7f0e894004..846001c6bc 100644
  } from "./models.ts";
  import { createListedThreadGroupsCache } from "./threadGroups.ts";
 +import { isThreadWorking } from "./threadInbox.ts";
+ import { hasUnseenPermissionDenial } from "./threadSettled.ts";
  import { hiddenThreadKeys, NO_HIDDEN_THREADS } from "./threadTagFilter.ts";
  import { type EnvironmentCatalogState, enabledEnvironmentIds } from "./connections.ts";
  import type { EnvironmentConnectionPhase } from "../connection/presentation.ts";
