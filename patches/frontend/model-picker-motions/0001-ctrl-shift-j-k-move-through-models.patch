@@ -55,7 +55,7 @@ index e85f738cf7..6b93d32317 100644
  
 +it("moves through the models with Ctrl+Shift+J and Ctrl+Shift+K", async () => {
 +  await using screen = await render(<Picker />);
-+  await page.getByRole("button", { name: "Choose model" }).click();
++  await page.getByRole("button", { name: "Fallback model: Original model" }).click();
 +  const target = page.getByRole("option", { name: /Target model/ });
 +  await expect.element(target).toBeVisible();
 +

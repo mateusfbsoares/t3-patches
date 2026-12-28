@@ -19,8 +19,8 @@ index 87242abc19e..60a506ca85e 100644
 +  customTrigger?: ReactElement;
    triggerClassName?: string;
    triggerLabel?: string;
-   triggerAriaLabel?: string;
-@@ -378,108 +381,112 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
+   /** The setting this model is for; screen readers hear it before the model. */
+@@ -378,110 +381,114 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
          if (open && docked && target) openTarget(target);
        }}
      >
@@ -29,7 +29,9 @@ index 87242abc19e..60a506ca85e 100644
 -          <ComposerControl
 -            ref={triggerRef}
 -            aria-label={[
--              props.triggerAriaLabel ?? props.triggerLabel ?? allModelNames ?? triggerLabel,
+-              props.settingLabel
+-                ? gt`${{ label: props.settingLabel }}: ${{ value: chosenLabel }}`
+-                : chosenLabel,
 -              props.triggerDetail,
 -            ]
 -              .filter(Boolean)
@@ -68,7 +70,9 @@ index 87242abc19e..60a506ca85e 100644
 +            <ComposerControl
 +              ref={triggerRef}
 +              aria-label={[
-+                props.triggerAriaLabel ?? props.triggerLabel ?? allModelNames ?? triggerLabel,
++                props.settingLabel
++                  ? gt`${{ label: props.settingLabel }}: ${{ value: chosenLabel }}`
++                  : chosenLabel,
 +                props.triggerDetail,
 +              ]
 +                .filter(Boolean)
@@ -526,7 +530,7 @@ new file mode 100644
 index 00000000000..b42a8283811
 --- /dev/null
 +++ b/apps/web/src/components/sidebar/SidebarThreadModelPicker.tsx
-@@ -0,0 +1,349 @@
+@@ -0,0 +1,347 @@
 +import { useAtomValue } from "@effect/atom-react";
 +import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 +import { PROVIDER_DISPLAY_NAMES } from "@t3tools/contracts/model";
@@ -643,7 +647,6 @@ index 00000000000..b42a8283811
 +  readonly trigger: ReactElement;
 +  readonly onClose: () => void;
 +}) {
-+  const gt = useGT();
 +  const threadRef = scopeThreadRef(thread.environmentId, thread.id);
 +  const providerStatuses =
 +    useAtomValue(serverEnvironment.providersValueAtom(thread.environmentId)) ?? NO_PROVIDERS;
@@ -767,7 +770,6 @@ index 00000000000..b42a8283811
 +      instanceEntries={providerInstanceEntries}
 +      keybindings={keybindings}
 +      modelOptionsByInstance={modelOptionsByInstance}
-+      triggerAriaLabel={gt`Choose model`}
 +      open
 +      popupSide="right"
 +      popupAlign="start"

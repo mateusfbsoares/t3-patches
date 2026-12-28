@@ -36,8 +36,8 @@ index dd6377a325..07776dc3eb 100644
 --- a/apps/web/src/composer-logic.test.ts
 +++ b/apps/web/src/composer-logic.test.ts
 @@ -16,6 +16,7 @@ import {
+   sendAndNextChordMeanings,
    composerStateAtPromptEnd,
-   detectComposerTrigger,
    enterFinishesDictation,
 +  enterSendsDictation,
    expandCollapsedComposerCursor,
@@ -71,9 +71,9 @@ index dd6377a325..07776dc3eb 100644
 +  });
 +});
 +
- describe("detectComposerTrigger", () => {
-   it.each(["\u3000"])("detects completion after Unicode space %j", (space) => {
-     for (const [token, kind, query] of [
+ describe("expandCollapsedComposerCursor", () => {
+   it("maps collapsed mention cursor to expanded text cursor", () => {
+     const text = "what's in my @AGENTS.md fsfdas";
 diff --git a/apps/web/src/composer-logic.ts b/apps/web/src/composer-logic.ts
 index b7c76838f4..4455199296 100644
 --- a/apps/web/src/composer-logic.ts

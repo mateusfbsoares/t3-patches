@@ -217,7 +217,7 @@ index 82b9e1be0c..1765252de5 100644
 +        ])}
 +        keybindings={[]}
 +        modelOptionsByInstance={new Map([[instanceId, dockedModels]])}
-+        triggerAriaLabel="Choose model"
++        triggerLabel="Choose model"
 +        onInstanceModelChange={(_, selected) => setModel(selected)}
 +        effortColumn={
 +          <ComposerEffortColumn
