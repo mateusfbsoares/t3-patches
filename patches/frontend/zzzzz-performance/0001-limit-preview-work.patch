@@ -597,19 +597,19 @@ index 979025f35e..81871f56d9 100644
          </div>
        </PreviewCardPopup>
 diff --git a/apps/web/src/components/sidebar/SidebarThreadHoverPreview.tsx b/apps/web/src/components/sidebar/SidebarThreadHoverPreview.tsx
-index dd2a3daee2..7ebaea7a2d 100644
+index 0abb6e2529..6c70ec7b60 100644
 --- a/apps/web/src/components/sidebar/SidebarThreadHoverPreview.tsx
 +++ b/apps/web/src/components/sidebar/SidebarThreadHoverPreview.tsx
 @@ -1,7 +1,7 @@
  import { scopedThreadKey } from "@t3tools/client-runtime/environment";
  import type { ScopedThreadRef } from "@t3tools/contracts/environment";
  import { T } from "gt-react";
--import { lazy, type PointerEvent, type ReactNode, Suspense, useEffect } from "react";
-+import { lazy, type PointerEvent, type ReactNode, Suspense, useEffect, useState } from "react";
+-import { lazy, type PointerEvent, Suspense, useEffect } from "react";
++import { lazy, type PointerEvent, Suspense, useEffect, useState } from "react";
  import { createPortal } from "react-dom";
  import { create } from "zustand";
  
-@@ -97,8 +97,8 @@ export function closeSidebarThreadHoverPreview() {
+@@ -94,8 +94,8 @@ export function closeSidebarThreadHoverPreview() {
    useSidebarThreadHoverPreviewStore.setState({ active: null, pointerInside: false });
  }
  
@@ -620,7 +620,7 @@ index dd2a3daee2..7ebaea7a2d 100644
  }
  
  const loadingThread = (
-@@ -107,6 +107,24 @@ const loadingThread = (
+@@ -104,6 +104,24 @@ const loadingThread = (
    </p>
  );
  
@@ -645,7 +645,7 @@ index dd2a3daee2..7ebaea7a2d 100644
  function InteractiveThreadPreviewContent({ entry }: { entry: SidebarThreadHoverPreviewEntry }) {
    const { threadRef } = entry;
    const shell = useQuietThreadShell(threadRef);
-@@ -117,25 +135,20 @@ function InteractiveThreadPreviewContent({ entry }: { entry: SidebarThreadHoverP
+@@ -114,25 +132,20 @@ function InteractiveThreadPreviewContent({ entry }: { entry: SidebarThreadHoverP
      entry.onOpenThread();
    };
    return (
@@ -685,7 +685,7 @@ index dd2a3daee2..7ebaea7a2d 100644
    );
  }
  
-@@ -172,7 +185,8 @@ export function SidebarThreadHoverPreviewPortal() {
+@@ -168,14 +181,15 @@ export function SidebarThreadHoverPreviewPortal() {
          leaveSidebarThreadHoverPreview(event, "preview");
        }}
        onKeyDown={(event) => {
@@ -695,17 +695,16 @@ index dd2a3daee2..7ebaea7a2d 100644
          event.preventDefault();
          event.stopPropagation();
          closeSidebarThreadHoverPreview();
-@@ -189,7 +203,7 @@ export function SidebarThreadHoverPreviewPortal() {
-           </HideThreadTitleHistoryContext>
-         </div>
-       ) : null}
+       }}
+       className="z-50 flex flex-col overflow-hidden rounded-xl border border-border bg-background text-foreground shadow-2xl"
+     >
 -      <InteractiveThreadPreviewContent key={scopedThreadKey(active.threadRef)} entry={active} />
 +      <DelayedThreadPreview key={scopedThreadKey(active.threadRef)} entry={active} />
      </div>,
      document.body,
    );
 diff --git a/apps/web/src/components/sidebar/SidebarThreadRow.tsx b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
-index ac57a2698f..5d57de3548 100644
+index cc6d46b090..97194b5939 100644
 --- a/apps/web/src/components/sidebar/SidebarThreadRow.tsx
 +++ b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
 @@ -1,3 +1,4 @@
@@ -722,7 +721,7 @@ index ac57a2698f..5d57de3548 100644
  } from "./SidebarThreadHoverPreview";
  import { SnoozeHoverPicker } from "./SnoozeHoverPicker";
  import { resolveCompletionVisitedAt } from "./SidebarDoneHoverPreview";
-@@ -1426,20 +1427,32 @@ const NO_INTENT_PREFETCH = {
+@@ -1425,20 +1426,32 @@ const NO_INTENT_PREFETCH = {
    onPointerDown: undefined,
  } as const;
  
@@ -766,7 +765,7 @@ index ac57a2698f..5d57de3548 100644
  }
  
  export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowProps) {
-@@ -2478,7 +2491,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -2477,7 +2490,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
      ) : null;
    const sideChatListHeight = (thread.workingSideChats?.length ?? 0) * 1.5;
    const shows = (id: SidebarRowItemId) => !props.layout.hidden.some((token) => token.id === id);
@@ -774,7 +773,7 @@ index ac57a2698f..5d57de3548 100644
    const hoverPreviewDisabled =
      isRenaming ||
      snoozeMenuOpen ||
-@@ -2601,7 +2613,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -2599,7 +2611,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
          ) : null}
          <ThreadHoverCardTrigger
            card={detailsTooltip}
@@ -784,7 +783,7 @@ index ac57a2698f..5d57de3548 100644
            render={
              <div
                ref={rowRef}
-@@ -2918,14 +2931,14 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -2916,14 +2929,14 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
      >
        <ThreadHoverCardTrigger
          card={detailsTooltip}

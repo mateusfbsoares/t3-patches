@@ -1,0 +1,34 @@
+diff --git a/apps/web/src/components/sidebar/SidebarThreadHoverPreview.browser.test.tsx b/apps/web/src/components/sidebar/SidebarThreadHoverPreview.browser.test.tsx
+index e71c907f2e..17366e1c13 100644
+--- a/apps/web/src/components/sidebar/SidebarThreadHoverPreview.browser.test.tsx
++++ b/apps/web/src/components/sidebar/SidebarThreadHoverPreview.browser.test.tsx
+@@ -47,6 +47,13 @@ it("shows the real conversation and composer in a sidebar hover", async () => {
+   await expect.element(preview.getByText(`${hovered.id}: question 2`)).toBeVisible();
+   await expect.element(preview.getByText(`Answer 2 for ${hovered.id}.`)).toBeVisible();
+   await expect.element(editor).toBeVisible();
++
++  const mainAnswer = page.getByText(`Answer 0 for ${open.id}.`);
++  const previewAnswer = preview.getByText(`Answer 2 for ${hovered.id}.`);
++  expect(parseFloat(getComputedStyle(previewAnswer.element()).fontSize)).toBeLessThan(
++    parseFloat(getComputedStyle(mainAnswer.element()).fontSize),
++  );
++
+   const chat = preview.element().querySelector("[data-side-chat-pane]")!;
+   // The conversation starts at the top of the card, with no title or details above it.
+   expect(preview.element().firstElementChild).toBe(chat);
+diff --git a/apps/web/src/components/sidebar/SidebarThreadHoverPreview.tsx b/apps/web/src/components/sidebar/SidebarThreadHoverPreview.tsx
+index c094829475..0abb6e2529 100644
+--- a/apps/web/src/components/sidebar/SidebarThreadHoverPreview.tsx
++++ b/apps/web/src/components/sidebar/SidebarThreadHoverPreview.tsx
+@@ -114,7 +114,10 @@ function InteractiveThreadPreviewContent({ entry }: { entry: SidebarThreadHoverP
+     entry.onOpenThread();
+   };
+   return (
+-    <div data-side-chat-pane className="flex min-h-0 min-w-0 flex-1 flex-col">
++    <div
++      data-side-chat-pane
++      className="flex min-h-0 min-w-0 flex-1 flex-col [--text-sm:0.8rem] [--text-base:0.9rem] [&_.composer-tiptap]:text-[calc(var(--font-size-prompt,0.875rem)*0.9)]"
++    >
+       <Suspense fallback={loadingThread}>
+         <BackgroundThreadContext value>
+           <ComposerHandleContext value={null}>

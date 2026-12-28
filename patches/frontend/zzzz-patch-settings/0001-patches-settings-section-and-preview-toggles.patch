@@ -22,12 +22,11 @@ index 17e441457a..efecc41a74 100644
  
 diff --git a/apps/web/src/components/settings/PatchesSettingsPanel.browser.test.tsx b/apps/web/src/components/settings/PatchesSettingsPanel.browser.test.tsx
 new file mode 100644
-index 0000000000..e720341675
+index 0000000000..f41b3c1d3a
 --- /dev/null
 +++ b/apps/web/src/components/settings/PatchesSettingsPanel.browser.test.tsx
-@@ -0,0 +1,82 @@
+@@ -0,0 +1,54 @@
 +import type * as Context from "effect/Context";
-+import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 +import { afterEach, expect, it, vi } from "vite-plus/test";
 +import { page } from "vite-plus/test/browser";
 +
@@ -61,19 +60,14 @@ index 0000000000..e720341675
 +  resetPatchSettings();
 +});
 +
-+it("toggles previous titles and the sidebar hover preview top section from Settings > Patches", async () => {
++it("toggles previous titles from Settings > Patches", async () => {
 +  await page.viewport(1400, 900);
 +  const open = threadWithHistory("hover-current", 1);
-+  const hovered = threadWithHistory("hover-preview", 2);
-+  using _environment = installFakeEnvironment([open, hovered], { acceptCommands: true });
++  using _environment = installFakeEnvironment([open], { acceptCommands: true });
 +  await using app = await openApp("/settings/patches");
 +
 +  const previousTitlesSwitch = page.getByRole("switch", { name: "Previous thread titles" });
-+  const previewDetailsSwitch = page.getByRole("switch", {
-+    name: "Sidebar hover preview details",
-+  });
 +  await expect.element(previousTitlesSwitch).toBeChecked();
-+  await expect.element(previewDetailsSwitch).toBeChecked();
 +
 +  // Disable previous thread titles via the Patches settings page.
 +  await previousTitlesSwitch.click();
@@ -85,35 +79,13 @@ index 0000000000..e720341675
 +  await expect.element(page.getByText("Earlier hover title")).not.toBeInTheDocument();
 +  updatePatchSettings({ showPreviousThreadTitles: true });
 +  await expect.element(page.getByText("Earlier hover title")).toBeVisible();
-+
-+  const hoveredKey = scopedThreadKey(scopeThreadRef(ENVIRONMENT_ID, hovered.id));
-+  const row = page.elementLocator(
-+    await vi.waitFor(() => {
-+      const target = document.querySelector<HTMLElement>(
-+        `[role="button"][data-sidebar-row="${hoveredKey}"]`,
-+      );
-+      expect(target).not.toBeNull();
-+      return target!;
-+    }),
-+  );
-+
-+  await row.hover();
-+  const preview = page.getByTestId("sidebar-thread-hover-preview");
-+  const details = preview.getByTestId("sidebar-thread-preview-details");
-+  await expect.element(details).toBeVisible();
-+
-+  // Disable the top details section completely; the conversation and composer remain visible.
-+  updatePatchSettings({ showThreadPreviewDetails: false });
-+  await expect.element(details).not.toBeInTheDocument();
-+  await expect.element(preview.getByText(`${hovered.id}: question 1`)).toBeVisible();
-+  await expect.element(preview.getByTestId("composer-editor")).toBeVisible();
 +});
 diff --git a/apps/web/src/components/settings/PatchesSettingsPanel.tsx b/apps/web/src/components/settings/PatchesSettingsPanel.tsx
 new file mode 100644
-index 0000000000..7bdcdbd9ac
+index 0000000000..dd998648a4
 --- /dev/null
 +++ b/apps/web/src/components/settings/PatchesSettingsPanel.tsx
-@@ -0,0 +1,103 @@
+@@ -0,0 +1,75 @@
 +import { RotateCcwIcon } from "lucide-react";
 +import { T, useGT } from "gt-react";
 +
@@ -139,14 +111,13 @@ index 0000000000..7bdcdbd9ac
 +  const settings = usePatchSettings();
 +
 +  const hasChanges =
-+    settings.showPreviousThreadTitles !== DEFAULT_PATCH_SETTINGS.showPreviousThreadTitles ||
-+    settings.showThreadPreviewDetails !== DEFAULT_PATCH_SETTINGS.showThreadPreviewDetails;
++    settings.showPreviousThreadTitles !== DEFAULT_PATCH_SETTINGS.showPreviousThreadTitles;
 +
 +  return (
 +    <SettingsPageContainer>
 +      <SettingsSection
-+        id="patches-thread-previews"
-+        title={gt`Thread previews & titles`}
++        id="patches-thread-titles"
++        title={gt`Thread titles`}
 +        description={gt`Configure local t3-patches behavior on this device.`}
 +        headerAction={
 +          hasChanges ? (
@@ -183,33 +154,6 @@ index 0000000000..7bdcdbd9ac
 +                updatePatchSettings({ showPreviousThreadTitles: Boolean(checked) })
 +              }
 +              aria-label={gt`Previous thread titles`}
-+            />
-+          }
-+        />
-+        <SettingsRow
-+          {...searchableSetting("patch-show-thread-preview-details")}
-+          devicePreference
-+          description={gt`Show the top title and details section above the conversation in sidebar thread hover previews. Turn off to show only the conversation and composer.`}
-+          resetAction={
-+            settings.showThreadPreviewDetails !==
-+            DEFAULT_PATCH_SETTINGS.showThreadPreviewDetails ? (
-+              <SettingResetButton
-+                ariaLabel={gt`Reset Sidebar hover preview details to default`}
-+                onClick={() =>
-+                  updatePatchSettings({
-+                    showThreadPreviewDetails: DEFAULT_PATCH_SETTINGS.showThreadPreviewDetails,
-+                  })
-+                }
-+              />
-+            ) : null
-+          }
-+          control={
-+            <Switch
-+              checked={settings.showThreadPreviewDetails}
-+              onCheckedChange={(checked) =>
-+                updatePatchSettings({ showThreadPreviewDetails: Boolean(checked) })
-+              }
-+              aria-label={gt`Sidebar hover preview details`}
 +            />
 +          }
 +        />
@@ -250,7 +194,7 @@ index d43416c392..362cd5d295 100644
    "/settings/archived": ArchiveIcon,
  };
 diff --git a/apps/web/src/components/settings/settingsSearch.ts b/apps/web/src/components/settings/settingsSearch.ts
-index 3444f8ac1f..0647caf4ba 100644
+index 657da56f23..722fbb4de2 100644
 --- a/apps/web/src/components/settings/settingsSearch.ts
 +++ b/apps/web/src/components/settings/settingsSearch.ts
 @@ -42,6 +42,7 @@ export type SettingsPath =
@@ -284,7 +228,7 @@ index 3444f8ac1f..0647caf4ba 100644
    },
  ];
  
-@@ -608,6 +616,22 @@ const SETTINGS_SEARCH_ITEMS = [
+@@ -608,6 +616,14 @@ const SETTINGS_SEARCH_ITEMS = [
      to: "/settings/labs",
      searchTerms: [msg("beta collapse hide subagent review pull request watch status replies chat")],
    },
@@ -296,18 +240,10 @@ index 3444f8ac1f..0647caf4ba 100644
 +      msg("patches past old title history hover card chat header"),
 +    ],
 +  },
-+  {
-+    id: "patch-show-thread-preview-details",
-+    title: msg("Sidebar hover preview details"),
-+    to: "/settings/patches",
-+    searchTerms: [
-+      msg("patches top section metadata header bar sidebar thread hover preview conversation"),
-+    ],
-+  },
  
    {
      id: "open-threads-at-last-user-message",
-@@ -1888,6 +1912,7 @@ const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScop
+@@ -1890,6 +1906,7 @@ const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScop
    "/settings/tools": null,
    "/settings/maintenance": null,
    "/settings/labs": null,
@@ -315,41 +251,12 @@ index 3444f8ac1f..0647caf4ba 100644
    "/settings/about": null,
    "/settings/archived": "project-defaults",
  };
-diff --git a/apps/web/src/components/sidebar/SidebarThreadHoverPreview.tsx b/apps/web/src/components/sidebar/SidebarThreadHoverPreview.tsx
-index 0d03bbced6..cb43a48b0c 100644
---- a/apps/web/src/components/sidebar/SidebarThreadHoverPreview.tsx
-+++ b/apps/web/src/components/sidebar/SidebarThreadHoverPreview.tsx
-@@ -6,6 +6,7 @@ import { createPortal } from "react-dom";
- import { create } from "zustand";
- 
- import { ComposerHandleContext } from "~/composerHandleContext";
-+import { usePatchSetting } from "~/hooks/usePatchSettings";
- import { trackSafePolygon } from "~/lib/safePolygon";
- import { useQuietThreadShell } from "~/state/entities";
- import { BackgroundThreadContext } from "../chat/backgroundThread";
-@@ -140,6 +141,7 @@ function InteractiveThreadPreviewContent({ entry }: { entry: SidebarThreadHoverP
- 
- export function SidebarThreadHoverPreviewPortal() {
-   const active = useSidebarThreadHoverPreviewStore((state) => state.active);
-+  const showThreadPreviewDetails = usePatchSetting("showThreadPreviewDetails");
-   useEffect(() => () => closeSidebarThreadHoverPreview(), []);
-   if (!active || typeof document === "undefined") return null;
- 
-@@ -177,7 +179,7 @@ export function SidebarThreadHoverPreviewPortal() {
-       }}
-       className="z-50 flex flex-col overflow-hidden rounded-xl border border-border bg-background text-foreground shadow-2xl"
-     >
--      {active.metadataCard ? (
-+      {showThreadPreviewDetails && active.metadataCard ? (
-         <div
-           data-testid="sidebar-thread-preview-details"
-           className="@container max-h-[30%] shrink-0 overflow-y-auto overscroll-contain border-b border-border bg-muted/45 px-3 sm:px-5 [&>[data-thread-hover-card]]:max-w-none [&_[data-thread-hover-metadata]]:@sm:grid-cols-2 [&_[data-thread-hover-metadata]]:@xl:grid-cols-3 [&_[data-thread-preview-description]]:col-span-full"
 diff --git a/apps/web/src/hooks/usePatchSettings.test.ts b/apps/web/src/hooks/usePatchSettings.test.ts
 new file mode 100644
-index 0000000000..e4175fccd4
+index 0000000000..fc1d242e29
 --- /dev/null
 +++ b/apps/web/src/hooks/usePatchSettings.test.ts
-@@ -0,0 +1,72 @@
+@@ -0,0 +1,66 @@
 +import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 +
 +import {
@@ -400,10 +307,7 @@ index 0000000000..e4175fccd4
 +
 +  it("persists partial updates and preserves untouched defaults", () => {
 +    const updated = updatePatchSettings({ showPreviousThreadTitles: false });
-+    expect(updated).toEqual({
-+      showPreviousThreadTitles: false,
-+      showThreadPreviewDetails: true,
-+    });
++    expect(updated).toEqual({ showPreviousThreadTitles: false });
 +    expect(readPatchSettings()).toEqual(updated);
 +    expect(JSON.parse(mockStorage.getItem(PATCH_SETTINGS_STORAGE_KEY) ?? "{}")).toEqual(updated);
 +  });
@@ -414,20 +318,17 @@ index 0000000000..e4175fccd4
 +  });
 +
 +  it("resets to defaults and clears storage", () => {
-+    updatePatchSettings({
-+      showPreviousThreadTitles: false,
-+      showThreadPreviewDetails: false,
-+    });
++    updatePatchSettings({ showPreviousThreadTitles: false });
 +    expect(resetPatchSettings()).toEqual(DEFAULT_PATCH_SETTINGS);
 +    expect(mockStorage.getItem(PATCH_SETTINGS_STORAGE_KEY)).toBeNull();
 +  });
 +});
 diff --git a/apps/web/src/hooks/usePatchSettings.ts b/apps/web/src/hooks/usePatchSettings.ts
 new file mode 100644
-index 0000000000..982aaf9dc8
+index 0000000000..bdee8d5c81
 --- /dev/null
 +++ b/apps/web/src/hooks/usePatchSettings.ts
-@@ -0,0 +1,120 @@
+@@ -0,0 +1,114 @@
 +import { useSyncExternalStore } from "react";
 +
 +export const PATCH_SETTINGS_STORAGE_KEY = "t3code:patch-settings:v1";
@@ -435,12 +336,10 @@ index 0000000000..982aaf9dc8
 +
 +export interface PatchSettings {
 +  readonly showPreviousThreadTitles: boolean;
-+  readonly showThreadPreviewDetails: boolean;
 +}
 +
 +export const DEFAULT_PATCH_SETTINGS: PatchSettings = {
 +  showPreviousThreadTitles: true,
-+  showThreadPreviewDetails: true,
 +};
 +
 +let cachedRaw: string | null | undefined;
@@ -457,10 +356,6 @@ index 0000000000..982aaf9dc8
 +        typeof record.showPreviousThreadTitles === "boolean"
 +          ? record.showPreviousThreadTitles
 +          : DEFAULT_PATCH_SETTINGS.showPreviousThreadTitles,
-+      showThreadPreviewDetails:
-+        typeof record.showThreadPreviewDetails === "boolean"
-+          ? record.showThreadPreviewDetails
-+          : DEFAULT_PATCH_SETTINGS.showThreadPreviewDetails,
 +    };
 +  } catch {
 +    return DEFAULT_PATCH_SETTINGS;

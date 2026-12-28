@@ -1,8 +1,8 @@
 # Thread Preview Layout
 
-The interactive conversation preview uses the open thread's timeline and composer. Thread details sit above the conversation and scroll independently when they fill their allotted space. The timeline starts at the latest prompt, and replies use the normal composer and its keyboard shortcuts.
+The interactive conversation preview uses the open thread's timeline and composer. The conversation and the composer fill the whole preview, with no title or details above them. The timeline starts at the latest prompt, and replies use the normal composer and its keyboard shortcuts.
 
-Previous titles are left out to give the conversation room; hover the chat title to see them. The details bar has a tinted background, and the conversation and reply editor use smaller type.
+The conversation and reply editor use smaller type. The title and details stay in the card under the chat title.
 
 The same layout opens from sidebar rows and from threads inside tab, group, subgroup and provider usage popups. The preview has its own scroll position. Hovering leaves the thread's visit state alone.
 
