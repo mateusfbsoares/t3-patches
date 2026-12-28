@@ -183,7 +183,7 @@ index 056ed35e..e2edbb80 100644
  import { cn } from "~/lib/utils";
  import { primaryServerKeybindingsAtom, serverEnvironment } from "~/state/server";
 @@ -409,10 +415,11 @@ export function HtmlRenderDocument(props: {
-     });
+   };
    const internalFrameRef = useRef<HTMLIFrameElement>(null);
    const frameRef = props.frameRef ?? internalFrameRef;
 -  const [src] = useState(

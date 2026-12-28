@@ -17,14 +17,14 @@ index 4cbcbbe4b5..16ad5e8fbf 100644
        "navigation.back": (event) => {
          event.preventDefault();
          event.stopPropagation();
--        window.history.back();
-+        if (!stepHistoryShortcut("back", event)) window.history.back();
+-        navigateHistory("back");
++        if (!stepHistoryShortcut("back", event)) navigateHistory("back");
        },
        "navigation.forward": (event) => {
          event.preventDefault();
          event.stopPropagation();
--        window.history.forward();
-+        if (!stepHistoryShortcut("forward", event)) window.history.forward();
+-        navigateHistory("forward");
++        if (!stepHistoryShortcut("forward", event)) navigateHistory("forward");
        },
      },
      {

@@ -57,20 +57,21 @@ index 1aa5653574..1b6a6637c8 100644
      const viewport = { width: view.innerWidth, height: view.innerHeight };
      // Set before measuring: a narrow timeline wraps the actions, which changes the height, and
      // an earlier position near the right edge would wrap them sooner.
-@@ -322,9 +323,11 @@ export function AssistantSelectionToolbar({
+@@ -322,8 +323,11 @@ export function AssistantSelectionToolbar({
+     setSelection(null);
    };
    const cite = (event: MouseEvent<HTMLButtonElement>) => {
-     let { sourceAnchor } = selection;
--    // Keyboard activation reports detail 0. Keep the editor clear of a tapping finger.
-+    // Keyboard activation reports detail 0. Keep the editor clear of a tapping finger, and beside
-+    // the text when Cite was clicked in the header.
-     if (
-       event.detail > 0 &&
-+      !isInSelectionActionsSlot(event.currentTarget) &&
-       !("pointerType" in event.nativeEvent && event.nativeEvent.pointerType === "touch")
-     ) {
-       const source = sourceAnchor.source.getBoundingClientRect();
-@@ -352,9 +355,11 @@ export function AssistantSelectionToolbar({
+-    if (tooLong || !onCite?.(selection.citation, withCiteClick(selection.sourceAnchor, event)))
+-      return false;
++    // Keep the comment beside the selection when Cite was clicked in the header.
++    const sourceAnchor = isInSelectionActionsSlot(event.currentTarget)
++      ? selection.sourceAnchor
++      : withCiteClick(selection.sourceAnchor, event);
++    if (tooLong || !onCite?.(selection.citation, sourceAnchor)) return false;
+     view.getSelection()?.removeAllRanges();
+     dismiss();
+     return true;
+@@ -352,9 +356,11 @@ export function AssistantSelectionToolbar({
      dismiss();
    };
    if (!onCite && !onAskInSideChat && !readable) return null;

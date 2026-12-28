@@ -153,7 +153,7 @@ index 547e98279c..b2429ba515 100644
 @@ -300,8 +305,10 @@ type CitationInsertedSpaces = { before: boolean; after: boolean };
  type OpenCitationComment = {
    key: string;
-   sourceAnchor?: AssistantCitationSourceAnchor;
+   sourceAnchor?: AssistantCitationSourceAnchor | undefined;
 -  removeOnCancel?: CitationInsertedSpaces;
 +  removeOnCancel?: CitationInsertedSpaces | undefined;
    voiceIdentity?: AssistantCitationOccurrence | undefined;

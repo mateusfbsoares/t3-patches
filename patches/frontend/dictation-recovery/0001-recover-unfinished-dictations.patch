@@ -185,9 +185,10 @@ index 4a69d5b6..f0440bbb 100644
  import {
    chooseAudioDestination,
    chooseTranscriptCleanup,
-@@ -1430,6 +1431,7 @@ function TranscriptionTest(props: {
+@@ -1430,7 +1431,8 @@ function TranscriptionTest(props: {
  
  export function VoiceSettingsPanel() {
+   const subsection = useSettingsSubsection();
    const [rawAudio, setRawAudio] = useRawAudioChoice();
 +  const keepsTakes = useKeepsDictationTakes();
    const messages = useMessages();
