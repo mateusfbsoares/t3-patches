@@ -86,6 +86,7 @@ Each entry links its folder and its branch in the [fork](https://github.com/mate
 | [Thread Preview Layout](patches/frontend/zzz-thread-preview-layout) · [branch](https://github.com/mateusfbsoares/t3code/tree/zzz-thread-preview-layout) | The hover preview uses the open thread's timeline and composer with smaller type, and nothing above them. |
 | [Patch Settings](patches/frontend/zzzz-patch-settings) · [branch](https://github.com/mateusfbsoares/t3code/tree/zzzz-patch-settings) | Adds a **Patches** section in Settings (`/settings/patches`) to toggle and configure local patches, starting with hiding previous thread titles. |
 | [Patch Stack Performance](patches/frontend/zzzzz-performance) · [branch](https://github.com/mateusfbsoares/t3code/tree/zzzzz-performance) | Limits preview rendering, skips idle work, and batches storage updates across the full patch stack. |
+| [Manual Subgroup Order](patches/frontend/zzzzzz-manual-subgroup-order) · [branch](https://github.com/mateusfbsoares/t3code/tree/zzzzzz-manual-subgroup-order) | Keeps a dragged subgroup where it is dropped, also when it has no threads. |
 
 | Server (the installer does not apply these) | What changes |
 | --- | --- |
