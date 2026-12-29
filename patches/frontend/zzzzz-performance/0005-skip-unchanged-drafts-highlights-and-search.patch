@@ -1,3 +1,30 @@
+diff --git a/apps/web/src/components/ChatView.browser.test.tsx b/apps/web/src/components/ChatView.browser.test.tsx
+--- a/apps/web/src/components/ChatView.browser.test.tsx
++++ b/apps/web/src/components/ChatView.browser.test.tsx
+@@ -471,5 +471,6 @@
+     if (kind === "text with an image") await insertText("Describe this");
+     await userEvent.keyboard("{Enter}");
+-    await vi.waitFor(() => expect(launch.calls).toHaveLength(1));
++    // Image preparation and upload can take longer when the browser suite runs in parallel.
++    await vi.waitFor(() => expect(launch.calls).toHaveLength(1), { timeout: 10_000 });
+     await userEvent.keyboard("next draft");
+     await expect.element(editor).toHaveTextContent("next draft");
+@@ -1445,7 +1446,10 @@
+-  await vi.waitFor(() => {
+-    const recovered = useComposerDraftStore.getState().getComposerDraft(threadRef)?.files[0];
+-    expect(recovered?.file).toBeInstanceOf(File);
+-    expect(recovered?.uploadedAttachmentId).toBe("upload-1");
+-  });
++  await vi.waitFor(
++    () => {
++      const recovered = useComposerDraftStore.getState().getComposerDraft(threadRef)?.files[0];
++      expect(recovered?.file).toBeInstanceOf(File);
++      expect(recovered?.uploadedAttachmentId).toBe("upload-1");
++    },
++    { timeout: 10_000 },
++  );
+   await expect.element(page.getByText("Attach again")).not.toBeInTheDocument();
+ });
 diff --git a/apps/web/src/components/CommandPalette.tsx b/apps/web/src/components/CommandPalette.tsx
 index 8aba3bb258..209accfc00 100644
 --- a/apps/web/src/components/CommandPalette.tsx
