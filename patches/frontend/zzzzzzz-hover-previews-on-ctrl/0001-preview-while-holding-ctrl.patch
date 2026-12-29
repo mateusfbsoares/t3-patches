@@ -1,0 +1,1944 @@
+diff --git a/apps/web/src/components/ChatView.tsx b/apps/web/src/components/ChatView.tsx
+index a702503424..06b80ee9a0 100644
+--- a/apps/web/src/components/ChatView.tsx
++++ b/apps/web/src/components/ChatView.tsx
+@@ -48,7 +48,12 @@ import { type TerminalLaunchContext, useChatTerminalActions } from "./chat/useCh
+ import { useComposerSend } from "./chat/useComposerSend";
+ import { useComposerResume } from "./chat/useComposerResume";
+ import { ThreadFind, ThreadFindCanvas } from "./chat/ThreadFindProvider";
+-import { closeThreadFindIn, openThreadFind, useThreadFindOpen } from "./chat/threadFindStore";
++import {
++  closeThreadFindIn,
++  openThreadFind,
++  PreviewThreadFindContext,
++  useThreadFindOpen,
++} from "./chat/threadFindStore";
+ import { THREAD_FIND_BAR_RESERVED_HEIGHT } from "./chat/ThreadFindBar";
+ import { useUsageLimitRecoveryBannerItem } from "./chat/UsageLimitRecoveryBanner";
+ import {
+@@ -3416,7 +3421,10 @@ export default function ChatView(props: ChatViewProps) {
+   const timelineSkills = activeProviderStatus
+     ? resolveProviderMentionSkillsForCwd(activeProviderStatus, gitCwd, retainedSkillMentions)
+     : EMPTY_PROVIDER_SKILLS;
+-  const threadFindEnabled = !hoverPreview && isServerThread && serverConfig?.threadFind === true;
++  const threadFindAvailable = isServerThread && serverConfig?.threadFind === true;
++  const threadFindEnabled = !hoverPreview && threadFindAvailable;
++  // A Ctrl+K preview shows the search match without the find bar.
++  const previewsMatch = use(PreviewThreadFindContext) !== null;
+   const isThreadFindActive = useThreadFindOpen(activeThreadRef, threadFindEnabled);
+   const openThreadFindStable = useStableCallback((threadRef: ScopedThreadRef) => {
+     if (threadFindEnabled && scopedThreadKey(threadRef) === activeThreadKey) {
+@@ -4346,7 +4354,7 @@ export default function ChatView(props: ChatViewProps) {
+               serverSkills: serverConfig?.threadFindServerSkills === true,
+               providerInstanceId: activeProviderInstanceId,
+               thread: activeThreadRef,
+-              enabled: threadFindEnabled,
++              enabled: threadFindEnabled || (previewsMatch && threadFindAvailable),
+             }}
+             store={chatCanvasStore}
+             rightPanelOpen={rightPanelOpen}
+@@ -4360,7 +4368,9 @@ export default function ChatView(props: ChatViewProps) {
+             onDragLeave={workspaceFileDropHandlers.onDragLeave}
+             onDrop={workspaceFileDropHandlers.onDrop}
+           >
+-            <ThreadFind stepRef={findStepRef} onClose={focusComposerStable} />
++            {hoverPreview ? null : (
++              <ThreadFind stepRef={findStepRef} onClose={focusComposerStable} />
++            )}
+             {isWorkspaceFileDragActive ? <WorkspaceFileDropOverlay /> : null}
+             <ChatBannerLane
+               environmentId={activeThread.environmentId}
+diff --git a/apps/web/src/components/CommandPalette.tsx b/apps/web/src/components/CommandPalette.tsx
+index 0024f99517..cf451c13ee 100644
+--- a/apps/web/src/components/CommandPalette.tsx
++++ b/apps/web/src/components/CommandPalette.tsx
+@@ -3862,7 +3862,8 @@ function OpenCommandPaletteDialog(props: {
+                 highlight={highlight}
+                 highlightsFirstRow={autoHighlightsFirstRow}
+                 firstItemValue={resultRows.itemValues[0]}
+-                query={threadSearchQuery}
++                onOpenItem={executeItem}
++                onClose={() => setOpen(false)}
+               />
+             </div>
+           ) : null}
+diff --git a/apps/web/src/components/CommandPaletteThreadPreview.browser.test.tsx b/apps/web/src/components/CommandPaletteThreadPreview.browser.test.tsx
+new file mode 100644
+index 0000000000..bb44388277
+--- /dev/null
++++ b/apps/web/src/components/CommandPaletteThreadPreview.browser.test.tsx
+@@ -0,0 +1,106 @@
++import type * as Context from "effect/Context";
++import * as Effect from "effect/Effect";
++import { MessageId } from "@t3tools/contracts/baseSchemas";
++import { ORCHESTRATION_V2_WS_METHODS } from "@t3tools/contracts/orchestrationV2";
++import { expect, it, vi } from "vite-plus/test";
++import { page, userEvent } from "vite-plus/test/browser";
++
++import "~/index.css";
++import "~/components/ChatView";
++import { openCommandPalette } from "~/commandPaletteBus";
++import {
++  answerRpc,
++  dispatchedCommands,
++  ENVIRONMENT_ID,
++  installFakeEnvironment,
++  PROJECT_ID,
++  threadWithHistory,
++  type FakeDriver,
++} from "../../test/fakeEnvironment";
++import { openApp } from "../../test/openApp";
++
++vi.mock("../../../../packages/client-runtime/src/connection/driver.ts", async (importOriginal) => {
++  const [actual, { fakeDriver }, Layer] = await Promise.all([
++    importOriginal<{ readonly ConnectionDriver: Context.Key<unknown, FakeDriver> }>(),
++    import("../../test/fakeEnvironment"),
++    import("effect/Layer"),
++  ]);
++  return { ...actual, layer: Layer.succeed(actual.ConnectionDriver, fakeDriver) };
++});
++
++it("names the thread at once and then shows the sidebar preview's conversation and composer", async () => {
++  await page.viewport(1400, 900);
++  const open = threadWithHistory("palette-open", 1);
++  const other = threadWithHistory("palette-other", 3);
++  using _environment = installFakeEnvironment([open, other], { acceptCommands: true });
++  await using app = await openApp(`/${ENVIRONMENT_ID}/${open.id}`);
++  await expect.element(page.getByText(`Answer 0 for ${open.id}.`)).toBeVisible();
++
++  openCommandPalette({ query: other.title });
++  const preview = page.getByTestId("command-palette-thread-preview");
++  await vi.waitFor(() => {
++    const title = document.querySelector('[data-testid="command-palette-preview-title"]');
++    expect(title?.textContent).toContain(other.title);
++    expect(preview.element().querySelector('[data-testid="composer-editor"]')).toBeNull();
++  });
++  await expect.element(preview.getByText(`Answer 2 for ${other.id}.`)).toBeVisible();
++  expect(preview.element().querySelector("[data-side-chat-pane] code")?.textContent).toBe(
++    "Sidebar.tsx",
++  );
++  // Previewing leaves the search box ready to type in.
++  expect(document.activeElement?.getAttribute("role")).toBe("combobox");
++
++  await preview.getByTestId("composer-editor").click();
++  await userEvent.keyboard("Reply from the palette");
++  await userEvent.keyboard("{Enter}");
++  await vi.waitFor(() =>
++    expect(dispatchedCommands()).toContainEqual(
++      expect.objectContaining({
++        threadId: other.id,
++        type: "message.dispatch",
++        text: "Reply from the palette",
++      }),
++    ),
++  );
++  expect(app.router.state.location.pathname).toContain(open.id);
++});
++
++it("starts on the message a search matched and highlights it", async () => {
++  await page.viewport(1400, 900);
++  const open = threadWithHistory("palette-open", 1);
++  const other = threadWithHistory("palette-found", 14);
++  using _environment = installFakeEnvironment([open, other], { threadFind: true });
++  const messageId = MessageId.make(`${other.id}-assistant-3`);
++  using _search = answerRpc(ORCHESTRATION_V2_WS_METHODS.searchThreads, () =>
++    Effect.succeed({
++      matches: [
++        {
++          threadId: other.id,
++          projectId: PROJECT_ID,
++          source: "assistant",
++          snippet: `Answer 3 for ${other.id}.`,
++          messageCreatedAt: null,
++          quality: 1.25,
++          messageId,
++        },
++      ],
++    }),
++  );
++  using _find = answerRpc(ORCHESTRATION_V2_WS_METHODS.searchThread, () =>
++    Effect.succeed({
++      snapshotSequence: 1,
++      totalMatches: 1,
++      activeIndex: 0,
++      match: { entryId: messageId, runId: `${other.id}-run-3`, occurrence: 0 },
++    }),
++  );
++  await using _app = await openApp(`/${ENVIRONMENT_ID}/${open.id}`);
++  openCommandPalette({});
++  await userEvent.fill(page.getByRole("combobox"), "Answer 3 for");
++  const row = page.getByRole("option", { name: new RegExp(other.title) });
++  await row.hover();
++  const preview = page.getByTestId("command-palette-thread-preview");
++  await expect.element(preview.getByText(`Answer 3 for ${other.id}.`)).toBeInViewport();
++  await vi.waitFor(() => expect(CSS.highlights.size).toBeGreaterThan(0));
++  expect(document.querySelector("[data-thread-find-bar]")).toBeNull();
++});
+diff --git a/apps/web/src/components/CommandPaletteThreadPreview.tsx b/apps/web/src/components/CommandPaletteThreadPreview.tsx
+index 6584af35fc..8366a621c0 100644
+--- a/apps/web/src/components/CommandPaletteThreadPreview.tsx
++++ b/apps/web/src/components/CommandPaletteThreadPreview.tsx
+@@ -1,62 +1,33 @@
+-import {
+-  findSearchTokenRanges,
+-  splitSearchText,
+-  type SearchRange,
+-} from "@t3tools/shared/paletteSearch";
+-import * as Option from "effect/Option";
++import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
++import { MessageId } from "@t3tools/contracts/baseSchemas";
+ import { T } from "gt-react";
+-import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
++import { useDeferredValue, useState } from "react";
+ import { useStore } from "zustand";
+-import { cn } from "~/lib/utils";
+-import { useEnvironmentThread } from "~/state/threads";
++
+ import { readThreadShell, useQuietThreadShell } from "~/state/entities";
++import { textDirection } from "~/textDirection";
+ import { isThreadPoppedOut } from "~/threadPopoutStore";
+-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+-import { markdownProseDirection, textDirection } from "~/textDirection";
+ import {
+   findHighlightedCommandPaletteItem,
+   type CommandPaletteActionItem,
+   type CommandPaletteGroup,
+ } from "./CommandPalette.logic";
+ import type { createPaletteHighlight } from "./CommandPaletteResults";
++import {
++  createPreviewThreadFind,
++  findForMessageMatch,
++  PreviewThreadFindContext,
++} from "./chat/threadFindStore";
++import { ThreadPreviewChat } from "./sidebar/ThreadPreviewChat";
+ import { readThreadSummaryTitle, useThreadSummaryTitle } from "./sidebar/threadSummaryStore";
+ 
+-const PREVIEW_MESSAGES = 10;
+-
+ type PaletteHighlight = ReturnType<typeof createPaletteHighlight>;
+ 
+-function HighlightedPreviewText({
+-  text,
+-  ranges,
+-}: {
+-  text: string;
+-  ranges: ReadonlyArray<SearchRange>;
+-}) {
+-  if (ranges.length === 0) return <>{text}</>;
+-  return (
+-    <>
+-      {splitSearchText(text, ranges).map((part) =>
+-        part.highlighted ? (
+-          <mark
+-            className="rounded-xs bg-warning/25 px-0.5 font-semibold text-foreground"
+-            key={part.start}
+-          >
+-            {part.text}
+-          </mark>
+-        ) : (
+-          part.text
+-        ),
+-      )}
+-    </>
+-  );
+-}
+-
+-function ThreadPreviewBody({ item, query }: { item: CommandPaletteActionItem; query: string }) {
++/** Shows at once; the conversation below it loads after a short dwell. */
++function ThreadPreviewTitle({ item }: { item: CommandPaletteActionItem }) {
+   const threadRef = item.threadRef!;
+-  const threadState = useEnvironmentThread(threadRef.environmentId, threadRef.threadId);
+   const shell = useQuietThreadShell(threadRef);
+   const summaryTitle = useThreadSummaryTitle(threadRef.environmentId, threadRef.threadId);
+-  const projection = Option.getOrUndefined(threadState.data);
+   const title =
+     summaryTitle ?? (typeof item.title === "string" ? item.title : (item.searchTitle ?? "Thread"));
+   const parentThreadId =
+@@ -69,180 +40,88 @@ function ThreadPreviewBody({ item, query }: { item: CommandPaletteActionItem; qu
+         readThreadShell(scopeThreadRef(threadRef.environmentId, parentThreadId))?.title ??
+         null)
+       : null;
+-
+-  const sourceMessages = projection?.messages;
+-  const { messages, positionById } = useMemo(() => {
+-    const messages = (sourceMessages ?? []).filter(
+-      (message) =>
+-        (message.role === "user" || message.role === "assistant") && message.text.trim().length > 0,
+-    );
+-    return {
+-      messages,
+-      positionById: new Map<string, number>(messages.map((message, index) => [message.id, index])),
+-    };
+-  }, [sourceMessages]);
+-
+-  const matchId = item.threadContentMatch?.id;
+-  const trimmedQuery = query.trim();
+-
+-  let targetIndex = -1;
+-  if (matchId) {
+-    targetIndex = positionById.get(matchId) ?? -1;
+-  }
+-  if (targetIndex === -1 && trimmedQuery.length > 0) {
+-    for (let index = messages.length - 1; index >= 0; index -= 1) {
+-      if (findSearchTokenRanges(messages[index]!.text, trimmedQuery).length > 0) {
+-        targetIndex = index;
+-        break;
+-      }
+-    }
+-  }
+-  if (targetIndex === -1 && messages.length > 0) {
+-    targetIndex = messages.length - 1;
+-  }
+-
+-  // If the matched message is an agent reply, scroll to the preceding user prompt so both stay in view.
+-  const scrollIndex =
+-    targetIndex > 0 &&
+-    messages[targetIndex]?.role === "assistant" &&
+-    messages[targetIndex - 1]?.role === "user"
+-      ? targetIndex - 1
+-      : targetIndex;
+-
+-  const scrollKey = `${threadRef.environmentId}:${threadRef.threadId}:${scrollIndex}:${messages.length}`;
+-  const scrollTargetRef = useRef<HTMLDivElement | null>(null);
+-  const [expansion, setExpansion] = useState({ key: "", before: 0, after: 0 });
+-  const expansionKey = `${scrollKey}:${trimmedQuery}`;
+-  const before = expansion.key === expansionKey ? expansion.before : 0;
+-  const after = expansion.key === expansionKey ? expansion.after : 0;
+-  const initialStart = Math.max(0, Math.min(scrollIndex - 3, messages.length - PREVIEW_MESSAGES));
+-  const start = Math.max(0, initialStart - before);
+-  const end = Math.min(messages.length, initialStart + PREVIEW_MESSAGES + after);
+-
+-  useEffect(() => {
+-    scrollTargetRef.current?.scrollIntoView({
+-      block: scrollIndex === messages.length - 1 ? "end" : "start",
+-      behavior: "instant",
+-    });
+-  }, [scrollKey, scrollIndex, messages.length]);
+-
+-  const isLoading = !projection && threadState.status === "empty";
+-
+   return (
+-    <div className="flex min-h-0 flex-1 flex-col">
+-      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/70 px-3.5 py-2.5">
+-        <span className="flex min-w-0 items-center gap-1.5">
+-          {parentTitle ? (
+-            <>
+-              <span
+-                className="max-w-[40%] shrink-0 truncate text-3xs text-muted-foreground"
+-                title={parentTitle}
+-                dir={textDirection(parentTitle)}
+-              >
+-                {parentTitle}
+-              </span>
+-              <span aria-hidden className="shrink-0 text-3xs text-muted-foreground/50">
+-                /
+-              </span>
+-            </>
+-          ) : null}
+-          <span
+-            className="min-w-0 truncate text-xs font-medium text-foreground"
+-            dir={textDirection(title)}
+-          >
+-            {title}
+-          </span>
+-        </span>
+-        <span className="shrink-0 text-3xs text-muted-foreground">
+-          <T>Enter to open</T>
+-        </span>
+-      </div>
+-      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain px-3.5 py-3 text-xs leading-relaxed">
+-        {isLoading ? (
+-          <div className="py-6 text-center text-muted-foreground">
+-            <T>Loading thread…</T>
+-          </div>
+-        ) : messages.length === 0 ? (
+-          <div className="py-6 text-center text-muted-foreground">
+-            <T>No messages to preview.</T>
+-          </div>
+-        ) : (
++    <div
++      data-testid="command-palette-preview-title"
++      className="flex shrink-0 items-center justify-between gap-2 border-b border-border/70 px-3.5 py-2.5"
++    >
++      <span className="flex min-w-0 items-center gap-1.5">
++        {parentTitle ? (
+           <>
+-            {start > 0 ? (
+-              <button
+-                type="button"
+-                className="shrink-0 cursor-pointer text-muted-foreground hover:text-foreground"
+-                onClick={() =>
+-                  setExpansion({ key: expansionKey, before: before + PREVIEW_MESSAGES, after })
+-                }
+-              >
+-                <T>Show earlier messages</T>
+-              </button>
+-            ) : null}
+-            {messages.slice(start, end).map((message, offset) => {
+-              const index = start + offset;
+-              const isTarget = index === targetIndex;
+-              const isPairedPrompt = index === scrollIndex && scrollIndex !== targetIndex;
+-              const ranges =
+-                trimmedQuery.length > 0 ? findSearchTokenRanges(message.text, trimmedQuery) : [];
+-              const isUser = message.role === "user";
+-              return (
+-                <div
+-                  key={message.id}
+-                  ref={index === scrollIndex ? scrollTargetRef : undefined}
+-                  className={cn(
+-                    "flex flex-col gap-1 rounded-md px-2.5 py-2",
+-                    isUser ? "bg-muted/45 border border-border/50" : "bg-transparent",
+-                    (isTarget || isPairedPrompt) && "ring-1 ring-primary/35 bg-primary/5",
+-                  )}
+-                >
+-                  <span
+-                    className={cn(
+-                      "text-3xs font-medium",
+-                      isUser ? "text-info-foreground" : "text-muted-foreground/70",
+-                    )}
+-                  >
+-                    {isUser ? <T>You</T> : <T>Agent</T>}
+-                  </span>
+-                  <div
+-                    className="wrap-break-word whitespace-pre-wrap text-foreground/90"
+-                    dir={markdownProseDirection(message.text)}
+-                  >
+-                    <HighlightedPreviewText text={message.text} ranges={ranges} />
+-                  </div>
+-                </div>
+-              );
+-            })}
+-            {end < messages.length ? (
+-              <button
+-                type="button"
+-                className="shrink-0 cursor-pointer text-muted-foreground hover:text-foreground"
+-                onClick={() =>
+-                  setExpansion({ key: expansionKey, before, after: after + PREVIEW_MESSAGES })
+-                }
+-              >
+-                <T>Show later messages</T>
+-              </button>
+-            ) : null}
++            <span
++              className="max-w-[40%] shrink-0 truncate text-3xs text-muted-foreground"
++              title={parentTitle}
++              dir={textDirection(parentTitle)}
++            >
++              {parentTitle}
++            </span>
++            <span aria-hidden className="shrink-0 text-3xs text-muted-foreground/50">
++              /
++            </span>
+           </>
+-        )}
+-      </div>
++        ) : null}
++        <span
++          className="min-w-0 truncate text-xs font-medium text-foreground"
++          dir={textDirection(title)}
++        >
++          {title}
++        </span>
++      </span>
++      <span className="shrink-0 text-3xs text-muted-foreground">
++        <T>Enter to open</T>
++      </span>
+     </div>
+   );
+ }
+ 
++/** Starts the preview on the message a search matched, highlighted, as opening the result does. */
++function MatchedThreadPreviewChat({
++  item,
++  onOpen,
++  onClose,
++}: {
++  item: CommandPaletteActionItem;
++  onOpen: () => void;
++  onClose: () => void;
++}) {
++  const threadRef = item.threadRef!;
++  const match = item.threadContentMatch;
++  const [find] = useState(() =>
++    match?.id
++      ? createPreviewThreadFind(
++          scopedThreadKey(threadRef),
++          findForMessageMatch(
++            {
++              snippet: match.snippet,
++              messageId: MessageId.make(match.id),
++              ...(match.quality === undefined ? {} : { quality: match.quality }),
++            },
++            match.query,
++          ),
++        )
++      : null,
++  );
++  return (
++    <PreviewThreadFindContext value={find}>
++      <ThreadPreviewChat threadRef={threadRef} onOpenThread={onOpen} onClose={onClose} />
++    </PreviewThreadFindContext>
++  );
++}
++
+ export function CommandPaletteThreadPreview({
+   groups,
+   highlight,
+   highlightsFirstRow,
+   firstItemValue,
+-  query,
++  onOpenItem,
++  onClose,
+ }: {
+   groups: ReadonlyArray<CommandPaletteGroup>;
+   highlight: PaletteHighlight;
+   highlightsFirstRow: boolean;
+   firstItemValue: string | undefined;
+-  query: string;
++  onOpenItem: (item: CommandPaletteActionItem) => void;
++  onClose: () => void;
+ }) {
+   const highlightedValue = useStore(highlight, ({ value }) =>
+     value === null && highlightsFirstRow ? (firstItemValue ?? null) : value,
+@@ -256,5 +135,17 @@ export function CommandPaletteThreadPreview({
+       </div>
+     );
+   }
+-  return <ThreadPreviewBody item={item} query={query} />;
++  const match = item.threadContentMatch;
++  return (
++    <div data-testid="command-palette-thread-preview" className="flex min-h-0 flex-1 flex-col">
++      <ThreadPreviewTitle item={item} />
++      <MatchedThreadPreviewChat
++        // Remounts per thread and match, which restarts the dwell.
++        key={JSON.stringify([scopedThreadKey(item.threadRef), match?.id, match?.id && match.query])}
++        item={item}
++        onOpen={() => onOpenItem(item)}
++        onClose={onClose}
++      />
++    </div>
++  );
+ }
+diff --git a/apps/web/src/components/chat/AssistantCitationHoverPreview.tsx b/apps/web/src/components/chat/AssistantCitationHoverPreview.tsx
+index 1ab5ea1205..a9c168d9ca 100644
+--- a/apps/web/src/components/chat/AssistantCitationHoverPreview.tsx
++++ b/apps/web/src/components/chat/AssistantCitationHoverPreview.tsx
+@@ -5,6 +5,7 @@ import { useGT } from "gt-react";
+ import { useEffect, useState } from "react";
+ import { createPortal } from "react-dom";
+ import { findAssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
++import { useHoverModal } from "~/lib/hoverModals";
+ import { appAtomRegistry } from "../../rpc/atomRegistry";
+ import { environmentThreadDetails } from "../../state/threads";
+ import { textDirection } from "~/textDirection";
+@@ -277,6 +278,7 @@ export function AssistantCitationHoverPreview({
+       ownerDocument.documentElement.removeEventListener("pointerleave", onLeave);
+     };
+   }, [box, onLeave, trigger]);
++  useHoverModal(trigger !== null && preview !== null, onLeave);
+   if (!trigger || !preview) return null;
+   if (preview.kind === "inline") {
+     const { innerHeight } = trigger.ownerDocument.defaultView ?? window;
+diff --git a/apps/web/src/components/chat/ChatHeader.tsx b/apps/web/src/components/chat/ChatHeader.tsx
+index 639cd259c8..e9035e39b2 100644
+--- a/apps/web/src/components/chat/ChatHeader.tsx
++++ b/apps/web/src/components/chat/ChatHeader.tsx
+@@ -35,7 +35,6 @@ import {
+ } from "react";
+ import { flushSync } from "react-dom";
+ import { isTrailingDoubleClick } from "../Sidebar.logic";
+-import { ThreadHoverCard, ThreadHoverCardTrigger } from "../ThreadHoverCard";
+ import { lockManualThreadTitle, useThreadSummaryTitle } from "../sidebar/threadSummaryStore";
+ import { Badge } from "../ui/badge";
+ import { MiddleTruncate } from "../ui/middle-truncate";
+@@ -516,40 +515,27 @@ export const ChatHeader = memo(function ChatHeader({
+               onKeyDown={handleRenameKeyDown}
+             />
+           ) : isServerThread ? (
+-            <ThreadHoverCardTrigger
+-              side="bottom"
+-              delay={0}
+-              hoverable={false}
+-              card={<ThreadHoverCard title={displayThreadTitle} threadRef={activeThreadRef} />}
+-              render={
+-                <button
+-                  ref={titleButtonRef}
+-                  type="button"
+-                  aria-label={gt`Thread actions for ${{ title: displayThreadTitle }}`}
+-                  aria-haspopup="menu"
+-                  onClick={openMenuFromTitle}
+-                  onDoubleClick={canOperateThread ? handleTitleDoubleClick : undefined}
+-                  className="inline-flex min-w-0 max-w-full cursor-pointer items-center rounded-sm text-left focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+-                />
+-              }
++            <button
++              ref={titleButtonRef}
++              type="button"
++              aria-label={gt`Thread actions for ${{ title: displayThreadTitle }}`}
++              aria-haspopup="menu"
++              onClick={openMenuFromTitle}
++              onDoubleClick={canOperateThread ? handleTitleDoubleClick : undefined}
++              className="inline-flex min-w-0 max-w-full cursor-pointer items-center rounded-sm text-left focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+             >
+               <h2 className="min-w-0" dir={textDirection(displayThreadTitle)}>
+                 <WorkspaceBreadcrumbText>{displayThreadTitle}</WorkspaceBreadcrumbText>
+               </h2>
+-            </ThreadHoverCardTrigger>
++            </button>
+           ) : (
+-            <SharedTooltipTrigger
+-              render={
+-                <h2
+-                  aria-label={displayThreadTitle}
+-                  className="min-w-0 flex-1"
+-                  dir={textDirection(displayThreadTitle)}
+-                />
+-              }
+-              label={<div dir={textDirection(displayThreadTitle)}>{displayThreadTitle}</div>}
++            <h2
++              aria-label={displayThreadTitle}
++              className="min-w-0 flex-1"
++              dir={textDirection(displayThreadTitle)}
+             >
+               <WorkspaceBreadcrumbText>{displayThreadTitle}</WorkspaceBreadcrumbText>
+-            </SharedTooltipTrigger>
++            </h2>
+           )}
+           {renamingTitle === null &&
+           (showLocate || showSnooze || showArchive || showSettle || showClose) ? (
+diff --git a/apps/web/src/components/chat/threadFindStore.ts b/apps/web/src/components/chat/threadFindStore.ts
+index c0bf60aedf..1d9d8f55c2 100644
+--- a/apps/web/src/components/chat/threadFindStore.ts
++++ b/apps/web/src/components/chat/threadFindStore.ts
+@@ -10,6 +10,7 @@ import {
+   isMessageWordStartAt,
+   messageSearchTokens,
+ } from "@t3tools/shared/paletteSearch";
++import { createContext, use } from "react";
+ import { create, useStore } from "zustand";
+ import { useOwnerWindow } from "~/lib/ownerWindow";
+ import type { ThemeAppearance } from "~/themePalette";
+@@ -66,6 +67,30 @@ export function threadFindStoreOf(view: Window): typeof useThreadFindStore {
+   return store;
+ }
+ 
++/** The find of a thread preview, which starts on a search match and leaves the window's alone. */
++export const PreviewThreadFindContext = createContext<typeof useThreadFindStore | null>(null);
++
++export function createPreviewThreadFind(
++  threadKey: string,
++  find: PendingThreadFind,
++): typeof useThreadFindStore {
++  return create<ThreadFindState>(() => ({
++    ...CLOSED_THREAD_FIND,
++    threadKey,
++    query: find.query,
++    start: find.start,
++    navigationId: 1,
++    requestId: 1,
++  }));
++}
++
++/** The find shown here: the surrounding preview's, or the window's. */
++export function useShownThreadFindStore(): typeof useThreadFindStore {
++  const preview = use(PreviewThreadFindContext);
++  const view = useOwnerWindow();
++  return preview ?? threadFindStoreOf(view);
++}
++
+ /** The find of the window that shows the thread. */
+ function findStoreFor(threadKey: string): typeof useThreadFindStore {
+   const threadRef = parseScopedThreadKey(threadKey);
+@@ -230,7 +255,7 @@ export function retainThreadFindForRoute(route: {
+ 
+ /** Whether find is open in `thread`, as long as find is available there. */
+ export function useThreadFindOpen(thread: ScopedThreadRef | null, enabled: boolean): boolean {
+-  const openThreadKey = useStore(threadFindStoreOf(useOwnerWindow()), (state) => state.threadKey);
++  const openThreadKey = useStore(useShownThreadFindStore(), (state) => state.threadKey);
+   return enabled && thread !== null && openThreadKey === scopedThreadKey(thread);
+ }
+ 
+diff --git a/apps/web/src/components/chat/useThreadFind.ts b/apps/web/src/components/chat/useThreadFind.ts
+index b7a35c446a..dd9717a615 100644
+--- a/apps/web/src/components/chat/useThreadFind.ts
++++ b/apps/web/src/components/chat/useThreadFind.ts
+@@ -7,7 +7,6 @@ import { noneSelectedLabel } from "@t3tools/client-runtime/work-log/user-input";
+ import { useMessages } from "gt-react";
+ import { useEffect, useEffectEvent, useRef, useState } from "react";
+ import { useStore } from "zustand";
+-import { useOwnerWindow } from "~/lib/ownerWindow";
+ import { orchestrationEnvironment } from "~/state/orchestration";
+ import { useRenderedAppearance } from "~/hooks/useTheme";
+ import { useThreadProjection } from "~/state/entities";
+@@ -24,7 +23,7 @@ import {
+   CLOSED_THREAD_FIND,
+   closeThreadFindIn,
+   setThreadFindQuery,
+-  threadFindStoreOf,
++  useShownThreadFindStore,
+   useThreadFindOpen,
+   type ThreadFindLocalSelection,
+   type ThreadFindState,
+@@ -52,7 +51,7 @@ export function useThreadFind({
+     : "";
+   const threadKey = thread ? scopedThreadKey(thread) : null;
+   const isOpen = useThreadFindOpen(thread, enabled);
+-  const store = threadFindStoreOf(useOwnerWindow());
++  const store = useShownThreadFindStore();
+   const stored = useStore(store);
+   const state = isOpen ? stored : CLOSED_THREAD_FIND;
+   const trackLiveContent = isOpen && state.query.trim().length > 0;
+diff --git a/apps/web/src/components/settings/PatchesSettingsPanel.browser.test.tsx b/apps/web/src/components/settings/PatchesSettingsPanel.browser.test.tsx
+index f41b3c1d3a..22a508eb36 100644
+--- a/apps/web/src/components/settings/PatchesSettingsPanel.browser.test.tsx
++++ b/apps/web/src/components/settings/PatchesSettingsPanel.browser.test.tsx
+@@ -1,10 +1,11 @@
+ import type * as Context from "effect/Context";
++import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
+ import { afterEach, expect, it, vi } from "vite-plus/test";
+-import { page } from "vite-plus/test/browser";
++import { page, userEvent } from "vite-plus/test/browser";
+ 
+ import "~/index.css";
+ import "~/components/ChatView";
+-import { resetPatchSettings, updatePatchSettings } from "~/hooks/usePatchSettings";
++import { resetPatchSettings } from "~/hooks/usePatchSettings";
+ import {
+   ENVIRONMENT_ID,
+   installFakeEnvironment,
+@@ -22,33 +23,64 @@ vi.mock("../../../../../packages/client-runtime/src/connection/driver.ts", async
+   return { ...actual, layer: Layer.succeed(actual.ConnectionDriver, fakeDriver) };
+ });
+ 
+-vi.mock(import("../sidebar/threadSummaryStore"), async (importOriginal) => ({
+-  ...(await importOriginal()),
+-  useThreadTitleHistory: (_environmentId, threadId) =>
+-    threadId === "hover-current" ? ["Earlier hover title", "Original hover title"] : [],
+-}));
+-
+ afterEach(() => {
+   resetPatchSettings();
+ });
+ 
+-it("toggles previous titles from Settings > Patches", async () => {
++it("shows sidebar previews only while Ctrl is held, until turned off in Settings > Patches", async () => {
++  resetPatchSettings();
+   await page.viewport(1400, 900);
+   const open = threadWithHistory("hover-current", 1);
+-  using _environment = installFakeEnvironment([open], { acceptCommands: true });
++  const hovered = threadWithHistory("hover-preview", 2);
++  using _environment = installFakeEnvironment([open, hovered], { acceptCommands: true });
+   await using app = await openApp("/settings/patches");
++  const ctrlSwitch = page.getByRole("switch", { name: "Hold Ctrl for hover previews" });
++  await expect.element(ctrlSwitch).toBeChecked();
++
++  await app.router.navigate({
++    to: "/$environmentId/$threadId",
++    params: { environmentId: ENVIRONMENT_ID, threadId: open.id },
++  });
++  const title = page.getByRole("button", { name: `Thread actions for ${open.title}` });
++  await title.hover();
++  await new Promise((resolve) => setTimeout(resolve, 100));
++  expect(document.querySelector('[data-slot="tooltip-popup"]')).toBeNull();
++
++  const hoveredKey = scopedThreadKey(scopeThreadRef(ENVIRONMENT_ID, hovered.id));
++  const row = page.elementLocator(
++    await vi.waitFor(() => {
++      const target = document.querySelector<HTMLElement>(
++        `[role="button"][data-sidebar-row="${hoveredKey}"]`,
++      );
++      expect(target).not.toBeNull();
++      return target!;
++    }),
++  );
++  const preview = page.getByTestId("sidebar-thread-hover-preview");
++  await row.hover();
++  await new Promise((resolve) => setTimeout(resolve, 100));
++  await expect.element(preview).not.toBeInTheDocument();
++  expect(document.querySelector('[data-slot="tooltip-popup"]')).toBeNull();
++
++  await userEvent.keyboard("{Control>}");
++  await expect.element(preview).toBeVisible();
++  await userEvent.keyboard("{/Control}");
++  await expect.element(preview).not.toBeInTheDocument();
++  await userEvent.keyboard("{Control>}");
++  await expect.element(preview).toBeVisible();
+ 
+-  const previousTitlesSwitch = page.getByRole("switch", { name: "Previous thread titles" });
+-  await expect.element(previousTitlesSwitch).toBeChecked();
++  // Letting go inside the preview keeps it, so it can be read and typed in.
++  await preview.getByTestId("composer-editor").hover();
++  await userEvent.keyboard("{/Control}");
++  await new Promise((resolve) => setTimeout(resolve, 50));
++  await expect.element(preview).toBeVisible();
+ 
+-  // Disable previous thread titles via the Patches settings page.
+-  await previousTitlesSwitch.click();
+-  await expect.element(previousTitlesSwitch).not.toBeChecked();
++  const pathname = app.router.state.location.pathname;
++  await userEvent.keyboard("{Escape}");
++  await expect.element(preview).not.toBeInTheDocument();
++  expect(app.router.state.location.pathname).toBe(pathname);
+ 
+-  await app.router.navigate({ to: "/$environmentId/$threadId", params: { environmentId: ENVIRONMENT_ID, threadId: open.id } });
+-  const headerTitle = page.getByRole("button", { name: `Thread actions for ${open.title}` });
+-  await headerTitle.hover();
+-  await expect.element(page.getByText("Earlier hover title")).not.toBeInTheDocument();
+-  updatePatchSettings({ showPreviousThreadTitles: true });
+-  await expect.element(page.getByText("Earlier hover title")).toBeVisible();
++  await app.router.navigate({ to: "/settings/patches" });
++  await ctrlSwitch.click();
++  await expect.element(ctrlSwitch).not.toBeChecked();
+ });
+diff --git a/apps/web/src/components/settings/PatchesSettingsPanel.tsx b/apps/web/src/components/settings/PatchesSettingsPanel.tsx
+index dd998648a4..671c641295 100644
+--- a/apps/web/src/components/settings/PatchesSettingsPanel.tsx
++++ b/apps/web/src/components/settings/PatchesSettingsPanel.tsx
+@@ -23,13 +23,14 @@ export function PatchesSettingsPanel() {
+   const settings = usePatchSettings();
+ 
+   const hasChanges =
++    settings.hoverPreviewsNeedCtrl !== DEFAULT_PATCH_SETTINGS.hoverPreviewsNeedCtrl ||
+     settings.showPreviousThreadTitles !== DEFAULT_PATCH_SETTINGS.showPreviousThreadTitles;
+ 
+   return (
+     <SettingsPageContainer>
+       <SettingsSection
+-        id="patches-thread-titles"
+-        title={gt`Thread titles`}
++        id="patches-thread-previews"
++        title={gt`Thread previews & titles`}
+         description={gt`Configure local t3-patches behavior on this device.`}
+         headerAction={
+           hasChanges ? (
+@@ -42,10 +43,36 @@ export function PatchesSettingsPanel() {
+           ) : null
+         }
+       >
++        <SettingsRow
++          {...searchableSetting("patch-hover-previews-need-ctrl")}
++          devicePreference
++          description={gt`Show the previews of sidebar threads, groups, tabs and provider usage rows only while Ctrl is held. A preview stays open while the pointer is inside it. Turn off to show them on hover alone.`}
++          resetAction={
++            settings.hoverPreviewsNeedCtrl !== DEFAULT_PATCH_SETTINGS.hoverPreviewsNeedCtrl ? (
++              <SettingResetButton
++                ariaLabel={gt`Reset Hold Ctrl for hover previews to default`}
++                onClick={() =>
++                  updatePatchSettings({
++                    hoverPreviewsNeedCtrl: DEFAULT_PATCH_SETTINGS.hoverPreviewsNeedCtrl,
++                  })
++                }
++              />
++            ) : null
++          }
++          control={
++            <Switch
++              checked={settings.hoverPreviewsNeedCtrl}
++              onCheckedChange={(checked) =>
++                updatePatchSettings({ hoverPreviewsNeedCtrl: Boolean(checked) })
++              }
++              aria-label={gt`Hold Ctrl for hover previews`}
++            />
++          }
++        />
+         <SettingsRow
+           {...searchableSetting("patch-show-previous-thread-titles")}
+           devicePreference
+-          description={gt`Show past titles in the chat header title card.`}
++          description={gt`Show past titles in the thread details card that the sidebar shows when there is no room for the full preview.`}
+           resetAction={
+             settings.showPreviousThreadTitles !==
+             DEFAULT_PATCH_SETTINGS.showPreviousThreadTitles ? (
+diff --git a/apps/web/src/components/settings/settingsSearch.ts b/apps/web/src/components/settings/settingsSearch.ts
+index d9c005d09f..a9144c6924 100644
+--- a/apps/web/src/components/settings/settingsSearch.ts
++++ b/apps/web/src/components/settings/settingsSearch.ts
+@@ -617,12 +617,20 @@ const SETTINGS_ROWS = [
+     to: "/settings/labs",
+     searchTerms: [msg("beta collapse hide subagent review pull request watch status replies chat")],
+   },
++  {
++    id: "patch-hover-previews-need-ctrl",
++    title: msg("Hold Ctrl for hover previews"),
++    to: "/settings/patches",
++    searchTerms: [
++      msg("patches control key modifier sidebar thread group inbox tab provider hover modal popup"),
++    ],
++  },
+   {
+     id: "patch-show-previous-thread-titles",
+     title: msg("Previous thread titles"),
+     to: "/settings/patches",
+     searchTerms: [
+-      msg("patches past old title history hover card chat header"),
++      msg("patches past old title history hover card sidebar details"),
+     ],
+   },
+ 
+diff --git a/apps/web/src/components/sidebar/ProviderThreadsPreview.tsx b/apps/web/src/components/sidebar/ProviderThreadsPreview.tsx
+index 27e0022f4a..931c102b05 100644
+--- a/apps/web/src/components/sidebar/ProviderThreadsPreview.tsx
++++ b/apps/web/src/components/sidebar/ProviderThreadsPreview.tsx
+@@ -6,6 +6,7 @@ import { ArchiveRestoreIcon } from "lucide-react";
+ import { useState, type ReactElement } from "react";
+ 
+ import { selectQueuedDraftModels, useComposerDraftStore } from "../../composerDraftStore";
++import { useHoverPreviewGate } from "~/lib/hoverModals";
+ import { getModelEffortLabel } from "../chat/modelEffortLabel";
+ import { antigravityModelPool } from "../chat/runUsage.logic";
+ import { PreviewCard, PreviewCardPopup, PreviewCardTrigger } from "../ui/preview-card";
+@@ -120,8 +121,11 @@ export function ProviderThreadsPreview({
+   const [pickerOpen, setPickerOpen] = useState(false);
+   const [threadPreviewOpen, setThreadPreviewOpen] = useState(false);
+   const [expanded, setExpanded] = useState<Partial<Record<ProviderThreadGroup, number>>>({});
+-  const open = hovered || pickerOpen || threadPreviewOpen;
+-  const groups = open ? threadsOf(target) : null;
++  const pinned = pickerOpen || threadPreviewOpen;
++  const open = hovered || pinned;
++  const gate = useHoverPreviewGate(open);
++  const visible = gate.allowed || pinned;
++  const groups = visible ? threadsOf(target) : null;
+   const labels: Record<ProviderThreadGroup, string> = {
+     working: gt({ context: "sidebar section" })`Working`,
+     inbox: gt({ context: "sidebar section" })`Inbox`,
+@@ -131,17 +135,23 @@ export function ProviderThreadsPreview({
+   const close = () => {
+     closeSidebarThreadHoverPreview();
+     setPickerOpen(false);
++    setThreadPreviewOpen(false);
+     setHovered(false);
+   };
+   const shown = groups ? PROVIDER_THREAD_GROUPS.filter((group) => groups[group].length > 0) : [];
+   const { actions } = value;
+   return (
+-    <PreviewCard open={open} onOpenChange={setHovered}>
++    <PreviewCard open={open} onOpenChange={setHovered} onDismiss={close}>
+       <PreviewCardTrigger delay={0} render={trigger} />
+       <PreviewCardPopup
++        shown={visible}
+         side="right"
+         align="start"
+-        onPointerEnter={() => setHovered(true)}
++        onPointerEnter={() => {
++          setHovered(true);
++          gate.onPopupEnter();
++        }}
++        onPointerLeave={gate.onPopupLeave}
+         className="max-h-(--available-height) w-max max-w-[min(42rem,calc(100vw-2rem))] min-w-72 overflow-y-auto transition-none"
+       >
+         <div className="p-1 font-normal" data-testid="provider-threads-preview">
+diff --git a/apps/web/src/components/sidebar/SidebarDoneHoverPreview.tsx b/apps/web/src/components/sidebar/SidebarDoneHoverPreview.tsx
+index 559a622c5d..0f2ec9eb73 100644
+--- a/apps/web/src/components/sidebar/SidebarDoneHoverPreview.tsx
++++ b/apps/web/src/components/sidebar/SidebarDoneHoverPreview.tsx
+@@ -8,6 +8,7 @@ import { T, useGT } from "gt-react";
+ import { CheckCheckIcon } from "lucide-react";
+ import { type ReactNode, useState } from "react";
+ 
++import { useHoverPreviewGate } from "~/lib/hoverModals";
+ import { cn } from "~/lib/utils";
+ import { textDirection } from "~/textDirection";
+ import { resolveThreadLastVisitedAt } from "../Sidebar.logic";
+@@ -117,6 +118,8 @@ export function SidebarDoneHoverPreview({
+   const [modelPickerOpen, setModelPickerOpen] = useState(false);
+ 
+   const isOpen = threads.length > 0 && (open || modelPickerOpen);
++  const gate = useHoverPreviewGate(isOpen);
++  const shown = isOpen && (gate.allowed || modelPickerOpen);
+   const close = () => {
+     setModelPickerOpen(false);
+     setOpen(false);
+@@ -126,6 +129,7 @@ export function SidebarDoneHoverPreview({
+   return (
+     <PreviewCard
+       open={isOpen}
++      onDismiss={close}
+       onOpenChange={(next) => {
+         if (!next && modelPickerOpen) return;
+         setOpen(next);
+@@ -145,10 +149,15 @@ export function SidebarDoneHoverPreview({
+         {children}
+       </PreviewCardTrigger>
+       <PreviewCardPopup
++        shown={shown}
+         side="right"
+         align="start"
+         sideOffset={8}
+-        onPointerEnter={() => setOpen(true)}
++        onPointerEnter={() => {
++          setOpen(true);
++          gate.onPopupEnter();
++        }}
++        onPointerLeave={gate.onPopupLeave}
+         onClick={(event) => event.stopPropagation()}
+         onPointerDown={(event) => event.stopPropagation()}
+         onKeyDown={(event) => event.stopPropagation()}
+diff --git a/apps/web/src/components/sidebar/SidebarGroupHoverPreview.tsx b/apps/web/src/components/sidebar/SidebarGroupHoverPreview.tsx
+index 81871f56d9..713e982067 100644
+--- a/apps/web/src/components/sidebar/SidebarGroupHoverPreview.tsx
++++ b/apps/web/src/components/sidebar/SidebarGroupHoverPreview.tsx
+@@ -2,6 +2,7 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell
+ import { useGT } from "gt-react";
+ import { type ComponentProps, type ReactElement, type ReactNode, useState } from "react";
+ 
++import { useHoverPreviewGate } from "~/lib/hoverModals";
+ import { textDirection } from "~/textDirection";
+ import { PreviewCard, PreviewCardPopup, PreviewCardTrigger } from "../ui/preview-card";
+ import { closeSidebarThreadHoverPreview } from "./SidebarThreadHoverPreview";
+@@ -44,8 +45,10 @@ export function SidebarGroupHoverPreview({
+   const [hovered, setHovered] = useState(false);
+   const [modelPickerOpen, setModelPickerOpen] = useState(false);
+   const [threadPreviewOpen, setThreadPreviewOpen] = useState(false);
+-  const open =
+-    !suppressed && previewThreads.length > 0 && (hovered || modelPickerOpen || threadPreviewOpen);
++  const pinned = modelPickerOpen || threadPreviewOpen;
++  const open = !suppressed && previewThreads.length > 0 && (hovered || pinned);
++  const gate = useHoverPreviewGate(open);
++  const shown = open && (gate.allowed || pinned);
+   const close = () => {
+     closeSidebarThreadHoverPreview();
+     setHovered(false);
+@@ -56,6 +59,7 @@ export function SidebarGroupHoverPreview({
+   return (
+     <PreviewCard
+       open={open}
++      onDismiss={close}
+       onOpenChange={(next, details) => {
+         // A thread dragged across the heading must not open a popup over the drop targets.
+         if (next && "buttons" in details.event && details.event.buttons !== 0) return;
+@@ -72,10 +76,15 @@ export function SidebarGroupHoverPreview({
+         {children}
+       </PreviewCardTrigger>
+       <PreviewCardPopup
++        shown={shown}
+         side="right"
+         align="start"
+         sideOffset={8}
+-        onPointerEnter={() => setHovered(true)}
++        onPointerEnter={() => {
++          setHovered(true);
++          gate.onPopupEnter();
++        }}
++        onPointerLeave={gate.onPopupLeave}
+         // The popup is a React child of the heading, whose drag, menu and click handlers skip it.
+         onClick={(event) => event.stopPropagation()}
+         onPointerDown={(event) => event.stopPropagation()}
+@@ -90,7 +99,7 @@ export function SidebarGroupHoverPreview({
+             <span className="tabular-nums">{previewThreads.length}</span>
+           </p>
+           <ul aria-label={gt`Threads in ${{ name }}`} data-testid="sidebar-group-preview">
+-            {open &&
++            {shown &&
+               previewThreads.map((thread) => (
+                 <li key={`${thread.environmentId}:${thread.id}`}>
+                   <PreviewThread
+diff --git a/apps/web/src/components/sidebar/SidebarThreadHoverPreview.tsx b/apps/web/src/components/sidebar/SidebarThreadHoverPreview.tsx
+index 6c70ec7b60..8b800116f1 100644
+--- a/apps/web/src/components/sidebar/SidebarThreadHoverPreview.tsx
++++ b/apps/web/src/components/sidebar/SidebarThreadHoverPreview.tsx
+@@ -1,19 +1,17 @@
+ import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+-import { T } from "gt-react";
+-import { lazy, type PointerEvent, Suspense, useEffect, useState } from "react";
++import { type PointerEvent, useEffect } from "react";
+ import { createPortal } from "react-dom";
+ import { create } from "zustand";
+ 
+-import { ComposerHandleContext } from "~/composerHandleContext";
++import { readPatchSettings } from "~/hooks/usePatchSettings";
++import { isPreviewKeyHeld, subscribePreviewKey, useHoverModal } from "~/lib/hoverModals";
+ import { trackSafePolygon } from "~/lib/safePolygon";
+-import { useQuietThreadShell } from "~/state/entities";
+-import { BackgroundThreadContext } from "../chat/backgroundThread";
+-
+-const ChatView = lazy(() => import("../ChatView"));
++import { ThreadPreviewChat } from "./ThreadPreviewChat";
+ 
+ export interface SidebarThreadHoverPreviewEntry {
+   readonly threadRef: ScopedThreadRef;
++  readonly row: HTMLElement;
+   readonly anchorRight: number;
+   readonly anchorTop: number;
+   readonly onOpenThread: () => void;
+@@ -32,13 +30,22 @@ const useSidebarThreadHoverPreviewStore = create<SidebarThreadHoverPreviewState>
+ 
+ let pathGuard: { stop: () => void } | null = null;
+ let lastRow: HTMLElement | null = null;
++/** The hovered row, whose preview opens once Ctrl is held. */
++let hoveredEntry: SidebarThreadHoverPreviewEntry | null = null;
+ 
+ function stopPathGuard() {
+   pathGuard?.stop();
+   pathGuard = null;
+ }
+ 
++/** Opens the row's preview, or waits for Ctrl when the Patches setting asks for it. */
+ export function openSidebarThreadHoverPreview(entry: SidebarThreadHoverPreviewEntry) {
++  if (readPatchSettings().hoverPreviewsNeedCtrl && !isPreviewKeyHeld()) {
++    closeSidebarThreadHoverPreview();
++    hoveredEntry = entry;
++    return;
++  }
++  hoveredEntry = entry;
+   stopPathGuard();
+   const prev = useSidebarThreadHoverPreviewStore.getState().active;
+   if (prev?.keepTabOpen && prev.keepTabOpen !== entry.keepTabOpen) {
+@@ -52,6 +59,19 @@ export function openSidebarThreadHoverPreview(entry: SidebarThreadHoverPreviewEn
+   entry.keepTabOpen?.(true);
+ }
+ 
++subscribePreviewKey(() => {
++  if (!readPatchSettings().hoverPreviewsNeedCtrl) return;
++  const { active, pointerInside } = useSidebarThreadHoverPreviewStore.getState();
++  const entry = hoveredEntry;
++  if (isPreviewKeyHeld()) {
++    if (!active && entry?.row.matches(":hover")) openSidebarThreadHoverPreview(entry);
++  } else if (active && !pointerInside) {
++    closeSidebarThreadHoverPreview();
++    // Still on the row: the next Ctrl opens it again.
++    hoveredEntry = entry;
++  }
++});
++
+ /** Closes at once, unless the pointer is on its way from a row to the preview or back. */
+ export function leaveSidebarThreadHoverPreview(
+   event: PointerEvent<HTMLElement>,
+@@ -89,69 +109,24 @@ export function leaveSidebarThreadHoverPreview(
+ 
+ export function closeSidebarThreadHoverPreview() {
+   stopPathGuard();
++  hoveredEntry = null;
+   const state = useSidebarThreadHoverPreviewStore.getState();
+   state.active?.keepTabOpen?.(false);
+   useSidebarThreadHoverPreviewStore.setState({ active: null, pointerInside: false });
+ }
+ 
+-export function isSidebarHoverPreviewActive() {
+-  return useSidebarThreadHoverPreviewStore.getState().active !== null;
+-}
+-
+-const loadingThread = (
+-  <p className="p-4 text-sm text-muted-foreground" role="status">
+-    <T>Loading thread…</T>
+-  </p>
+-);
+-
+-const CHAT_PREVIEW_DWELL_MS = 125;
+-
+-function DelayedThreadPreview({ entry }: { entry: SidebarThreadHoverPreviewEntry }) {
+-  const [ready, setReady] = useState(false);
+-  useEffect(() => {
+-    const timeout = window.setTimeout(() => setReady(true), CHAT_PREVIEW_DWELL_MS);
+-    return () => window.clearTimeout(timeout);
+-  }, []);
+-  return (
+-    <div
+-      data-side-chat-pane
+-      className="flex min-h-0 min-w-0 flex-1 flex-col [--text-sm:0.8rem] [--text-base:0.9rem] [&_.composer-tiptap]:text-[calc(var(--font-size-prompt,0.875rem)*0.9)]"
+-    >
+-      {ready ? <InteractiveThreadPreviewContent entry={entry} /> : loadingThread}
+-    </div>
+-  );
+-}
+-
+-function InteractiveThreadPreviewContent({ entry }: { entry: SidebarThreadHoverPreviewEntry }) {
+-  const { threadRef } = entry;
+-  const shell = useQuietThreadShell(threadRef);
+-  if (shell === null) return loadingThread;
+-
+-  const openFull = () => {
+-    closeSidebarThreadHoverPreview();
+-    entry.onOpenThread();
+-  };
++/** The details card stands in for the preview, and like it waits for Ctrl. */
++export function hidesSidebarDetailsCard() {
+   return (
+-    <Suspense fallback={loadingThread}>
+-      <BackgroundThreadContext value>
+-        <ComposerHandleContext value={null}>
+-          <ChatView
+-            environmentId={threadRef.environmentId}
+-            threadId={threadRef.threadId}
+-            routeKind="server"
+-            embedded={{ hostRef: threadRef, openToolDiff: openFull, runShellCommand: openFull }}
+-            hoverPreview
+-            onCloseTab={closeSidebarThreadHoverPreview}
+-          />
+-        </ComposerHandleContext>
+-      </BackgroundThreadContext>
+-    </Suspense>
++    useSidebarThreadHoverPreviewStore.getState().active !== null ||
++    (readPatchSettings().hoverPreviewsNeedCtrl && !isPreviewKeyHeld())
+   );
+ }
+ 
+ export function SidebarThreadHoverPreviewPortal() {
+   const active = useSidebarThreadHoverPreviewStore((state) => state.active);
+   useEffect(() => () => closeSidebarThreadHoverPreview(), []);
++  useHoverModal(active !== null, closeSidebarThreadHoverPreview);
+   if (!active || typeof document === "undefined") return null;
+ 
+   const viewportWidth = window.innerWidth;
+@@ -180,16 +155,17 @@ export function SidebarThreadHoverPreviewPortal() {
+         useSidebarThreadHoverPreviewStore.setState({ pointerInside: false });
+         leaveSidebarThreadHoverPreview(event, "preview");
+       }}
+-      onKeyDown={(event) => {
+-        if (event.key !== "Escape" || event.defaultPrevented || event.nativeEvent.isComposing)
+-          return;
+-        event.preventDefault();
+-        event.stopPropagation();
+-        closeSidebarThreadHoverPreview();
+-      }}
+       className="z-50 flex flex-col overflow-hidden rounded-xl border border-border bg-background text-foreground shadow-2xl"
+     >
+-      <DelayedThreadPreview key={scopedThreadKey(active.threadRef)} entry={active} />
++      <ThreadPreviewChat
++        key={scopedThreadKey(active.threadRef)}
++        threadRef={active.threadRef}
++        onOpenThread={() => {
++          closeSidebarThreadHoverPreview();
++          active.onOpenThread();
++        }}
++        onClose={closeSidebarThreadHoverPreview}
++      />
+     </div>,
+     document.body,
+   );
+diff --git a/apps/web/src/components/sidebar/SidebarThreadRow.tsx b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
+index 5d8adb4eba..a042719874 100644
+--- a/apps/web/src/components/sidebar/SidebarThreadRow.tsx
++++ b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
+@@ -10,7 +10,7 @@ import {
+   closeSidebarThreadHoverPreview,
+   openSidebarThreadHoverPreview,
+   leaveSidebarThreadHoverPreview,
+-  isSidebarHoverPreviewActive,
++  hidesSidebarDetailsCard,
+ } from "./SidebarThreadHoverPreview";
+ import { SnoozeHoverPicker } from "./SnoozeHoverPicker";
+ import { resolveCompletionVisitedAt } from "./SidebarDoneHoverPreview";
+@@ -2521,6 +2521,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+     const rect = event.currentTarget.getBoundingClientRect();
+     openSidebarThreadHoverPreview({
+       threadRef: scopeThreadRef(thread.environmentId, thread.id),
++      row: event.currentTarget,
+       anchorRight: rect.right,
+       anchorTop: rect.top,
+       onOpenThread: () => onThreadActivate(threadRef),
+@@ -2625,7 +2626,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+         <ThreadHoverCardTrigger
+           card={detailsTooltip}
+           disabled={hoverPreviewDisabled}
+-          suppressOpen={isSidebarHoverPreviewActive}
++          suppressOpen={hidesSidebarDetailsCard}
+           render={
+             <div
+               ref={rowRef}
+@@ -2942,7 +2943,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+     >
+       <ThreadHoverCardTrigger
+         card={detailsTooltip}
+-        suppressOpen={isSidebarHoverPreviewActive}
++        suppressOpen={hidesSidebarDetailsCard}
+         disabled={
+           isRenaming ||
+           snoozeMenuOpen ||
+diff --git a/apps/web/src/components/sidebar/SidebarThreadTabs.tsx b/apps/web/src/components/sidebar/SidebarThreadTabs.tsx
+index f446a1e387..1d64d465c0 100644
+--- a/apps/web/src/components/sidebar/SidebarThreadTabs.tsx
++++ b/apps/web/src/components/sidebar/SidebarThreadTabs.tsx
+@@ -16,6 +16,7 @@ import {
+ } from "lucide-react";
+ import { useState } from "react";
+ 
++import { useHoverPreviewGate } from "~/lib/hoverModals";
+ import { cn } from "~/lib/utils";
+ import { textDirection } from "~/textDirection";
+ import type { SnoozePreset } from "../Sidebar.snooze";
+@@ -99,6 +100,14 @@ export function SidebarThreadTabs({
+   const [inboxMenuPoint, setInboxMenuPoint] = useState<{ x: number; y: number } | null>(null);
+   const [modelPickerTab, setModelPickerTab] = useState<SidebarTab | null>(null);
+   const [hoverPreviewTab, setHoverPreviewTab] = useState<SidebarTab | null>(null);
++  const gate = useHoverPreviewGate(previewed !== null);
++  const dismissPreview = () => {
++    closeSidebarThreadHoverPreview();
++    setSnoozePickerOpen(false);
++    setModelPickerTab(null);
++    setHoverPreviewTab(null);
++    setPreviewed(null);
++  };
+   // As the sidebar narrows, labels give way to icons one by one. Counts and Working always show.
+   const entries = [
+     {
+@@ -155,10 +164,12 @@ export function SidebarThreadTabs({
+             (value === "snoozed" && snoozePickerOpen) ||
+             modelPickerTab === value ||
+             hoverPreviewTab === value;
++          const open = canPreview && (previewed === value || keepOpenForPicker);
+           return (
+             <PreviewCard
+               key={value}
+-              open={canPreview && (previewed === value || keepOpenForPicker)}
++              open={open}
++              onDismiss={dismissPreview}
+               onOpenChange={(open) =>
+                 setPreviewed((current) => (open ? value : current === value ? null : current))
+               }
+@@ -219,8 +230,13 @@ export function SidebarThreadTabs({
+                 </span>
+               </PreviewCardTrigger>
+               <PreviewCardPopup
++                shown={open && (gate.allowed || keepOpenForPicker)}
+                 side="bottom"
+-                onPointerEnter={() => setPreviewed(value)}
++                onPointerEnter={() => {
++                  setPreviewed(value);
++                  gate.onPopupEnter();
++                }}
++                onPointerLeave={gate.onPopupLeave}
+                 className="max-h-(--available-height) w-max max-w-[min(42rem,calc(100vw-2rem))] min-w-72 overflow-y-auto"
+               >
+                 <div className="p-1">
+@@ -259,11 +275,7 @@ export function SidebarThreadTabs({
+                             )
+                           }
+                           onOpen={() => {
+-                            closeSidebarThreadHoverPreview();
+-                            setSnoozePickerOpen(false);
+-                            setModelPickerTab(null);
+-                            setHoverPreviewTab(null);
+-                            setPreviewed(null);
++                            dismissPreview();
+                             onOpenThread(thread);
+                           }}
+                           onOpenSideChat={
+@@ -393,6 +405,7 @@ export function PreviewThread({
+         const threadRef = scopeThreadRef(thread.environmentId, thread.id);
+         openSidebarThreadHoverPreview({
+           threadRef,
++          row: event.currentTarget,
+           anchorRight: anchorRect.right,
+           anchorTop: rowRect.top,
+           onOpenThread: onOpen,
+diff --git a/apps/web/src/components/sidebar/ThreadPreviewChat.tsx b/apps/web/src/components/sidebar/ThreadPreviewChat.tsx
+new file mode 100644
+index 0000000000..2208b1b8ab
+--- /dev/null
++++ b/apps/web/src/components/sidebar/ThreadPreviewChat.tsx
+@@ -0,0 +1,70 @@
++import type { ScopedThreadRef } from "@t3tools/contracts/environment";
++import { T } from "gt-react";
++import { lazy, Suspense, useEffect, useState } from "react";
++
++import { ComposerHandleContext } from "~/composerHandleContext";
++import { useQuietThreadShell } from "~/state/entities";
++import { BackgroundThreadContext } from "../chat/backgroundThread";
++
++const ChatView = lazy(() => import("../ChatView"));
++
++const loadingThread = (
++  <p className="p-4 text-sm text-muted-foreground" role="status">
++    <T>Loading thread…</T>
++  </p>
++);
++
++const CHAT_PREVIEW_DWELL_MS = 125;
++
++/**
++ * A thread's conversation and composer, as the sidebar and Ctrl+K previews show them. The chat
++ * loads after a short dwell, so passing over threads costs nothing: key it by thread.
++ */
++export function ThreadPreviewChat(props: {
++  readonly threadRef: ScopedThreadRef;
++  readonly onOpenThread: () => void;
++  readonly onClose: () => void;
++}) {
++  const [ready, setReady] = useState(false);
++  useEffect(() => {
++    const timeout = window.setTimeout(() => setReady(true), CHAT_PREVIEW_DWELL_MS);
++    return () => window.clearTimeout(timeout);
++  }, []);
++  return (
++    <div
++      data-side-chat-pane
++      className="flex min-h-0 min-w-0 flex-1 flex-col bg-background text-foreground [--text-sm:0.8rem] [--text-base:0.9rem] [&_.composer-tiptap]:text-[calc(var(--font-size-prompt,0.875rem)*0.9)]"
++    >
++      {ready ? <LoadedThreadPreviewChat {...props} /> : loadingThread}
++    </div>
++  );
++}
++
++function LoadedThreadPreviewChat({
++  threadRef,
++  onOpenThread,
++  onClose,
++}: Parameters<typeof ThreadPreviewChat>[0]) {
++  const shell = useQuietThreadShell(threadRef);
++  if (shell === null) return loadingThread;
++  return (
++    <Suspense fallback={loadingThread}>
++      <BackgroundThreadContext value>
++        <ComposerHandleContext value={null}>
++          <ChatView
++            environmentId={threadRef.environmentId}
++            threadId={threadRef.threadId}
++            routeKind="server"
++            embedded={{
++              hostRef: threadRef,
++              openToolDiff: onOpenThread,
++              runShellCommand: onOpenThread,
++            }}
++            hoverPreview
++            onCloseTab={onClose}
++          />
++        </ComposerHandleContext>
++      </BackgroundThreadContext>
++    </Suspense>
++  );
++}
+diff --git a/apps/web/src/components/ui/popover.tsx b/apps/web/src/components/ui/popover.tsx
+index 67c98e10f2..74b7338af1 100644
+--- a/apps/web/src/components/ui/popover.tsx
++++ b/apps/web/src/components/ui/popover.tsx
+@@ -1,6 +1,9 @@
+ import { Popover as PopoverPrimitive } from "@base-ui/react/popover";
+ import { useRef } from "react";
+ 
++import { createContext, use, useState } from "react";
++
++import { useHoverModal } from "~/lib/hoverModals";
+ import { cn } from "~/lib/utils";
+ 
+ import { renderClosingPositioner } from "./closing-positioner";
+@@ -13,13 +16,33 @@ const PopoverCreateHandle = PopoverPrimitive.createHandle;
+ 
+ function Popover<Payload = unknown>(props: PopoverPrimitive.Root.Props<Payload>) {
+   const actionsRef = usePopupActionsRef(props.actionsRef);
++  const [openedByHover, setOpenedByHover] = useState(false);
+   return (
+     <PopupActionsProvider value={actionsRef}>
+-      <PopoverPrimitive.Root {...props} actionsRef={actionsRef} />
++      <DismissHoverContext value={openedByHover ? () => actionsRef.current?.close() : null}>
++        <PopoverPrimitive.Root
++          {...props}
++          actionsRef={actionsRef}
++          onOpenChange={(open, details) => {
++            if (open) setOpenedByHover(details.reason === "trigger-hover");
++            props.onOpenChange?.(open, details);
++          }}
++        />
++      </DismissHoverContext>
+     </PopupActionsProvider>
+   );
+ }
+ 
++/** Closes the surrounding popover, or null when a press opened it. */
++const DismissHoverContext = createContext<(() => void) | null>(null);
++
++/** Rendered inside the portal, so it is mounted exactly while the popover is open. */
++function HoverModalRegistration() {
++  const dismiss = use(DismissHoverContext);
++  useHoverModal(dismiss !== null, () => dismiss?.());
++  return null;
++}
++
+ function PopoverTrigger({ className, children, ...props }: PopoverPrimitive.Trigger.Props) {
+   return (
+     <PopoverPrimitive.Trigger className={className} data-slot="popover-trigger" {...props} delay={0} closeDelay={0}>
+@@ -99,6 +122,7 @@ function PopoverPopup({
+     <PopoverPrimitive.Portal container={usePortalContainer()} keepMounted={keepMounted}>
+       {/* A kept-mounted portal stays mounted while closed, so it cannot tell when it is open. */}
+       {keepMounted ? null : <OpenPopupRegistration />}
++      {keepMounted ? null : <HoverModalRegistration />}
+       {touchBackdrop ? (
+         // On touch, the backdrop consumes outside taps so closing cannot also activate the control beneath.
+         <PopoverPrimitive.Backdrop
+diff --git a/apps/web/src/components/ui/preview-card.tsx b/apps/web/src/components/ui/preview-card.tsx
+index 94d2b38a7e..0436fea877 100644
+--- a/apps/web/src/components/ui/preview-card.tsx
++++ b/apps/web/src/components/ui/preview-card.tsx
+@@ -1,9 +1,43 @@
+ import { PreviewCard as PreviewCardPrimitive } from "@base-ui/react/preview-card";
++import { createContext, use } from "react";
+ 
++import { useHoverModal } from "~/lib/hoverModals";
+ import { cn } from "~/lib/utils";
++import { usePopupActionsRef } from "./open-popups";
+ import { usePortalContainer } from "./portal-container";
+ 
+-const PreviewCard = PreviewCardPrimitive.Root;
++const DismissContext = createContext<() => void>(() => {});
++
++/** `onDismiss` closes a card that something besides the hover also keeps open, such as a picker. */
++function PreviewCard<Payload = unknown>({
++  onDismiss,
++  ...props
++}: PreviewCardPrimitive.Root.Props<Payload> & { onDismiss?: () => void }) {
++  const actionsRef = usePopupActionsRef(props.actionsRef);
++  return (
++    <DismissContext value={onDismiss ?? (() => actionsRef.current?.close())}>
++      <PreviewCardPrimitive.Root
++        {...props}
++        actionsRef={actionsRef}
++        onOpenChange={(open, details) => {
++          // Shown cards take Escape in hoverModals; one waiting for Ctrl must let it through.
++          if (details.reason === "escape-key") {
++            details.cancel();
++            details.allowPropagation();
++            return;
++          }
++          props.onOpenChange?.(open, details);
++        }}
++      />
++    </DismissContext>
++  );
++}
++
++/** Rendered inside the portal, so it is mounted exactly while the card shows. */
++function HoverModalRegistration() {
++  useHoverModal(true, use(DismissContext));
++  return null;
++}
+ 
+ function PreviewCardTrigger(props: PreviewCardPrimitive.Trigger.Props) {
+   return <PreviewCardPrimitive.Trigger
+@@ -19,14 +53,20 @@ function PreviewCardPopup({
+   align = "start",
+   side = "top",
+   sideOffset = 6,
++  shown = true,
+   ...props
+ }: PreviewCardPrimitive.Popup.Props & {
+   align?: PreviewCardPrimitive.Positioner.Props["align"];
+   side?: PreviewCardPrimitive.Positioner.Props["side"];
+   sideOffset?: PreviewCardPrimitive.Positioner.Props["sideOffset"];
++  /** False keeps a hovered card out of sight, such as while it waits for Ctrl. */
++  shown?: boolean;
+ }) {
++  const container = usePortalContainer();
++  if (!shown) return null;
+   return (
+-    <PreviewCardPrimitive.Portal container={usePortalContainer()}>
++    <PreviewCardPrimitive.Portal container={container}>
++      <HoverModalRegistration />
+       <PreviewCardPrimitive.Positioner
+         align={align}
+         className="z-[140] max-w-(--available-width) data-anchor-hidden:pointer-events-none data-anchor-hidden:opacity-0"
+diff --git a/apps/web/src/components/ui/tooltip.tsx b/apps/web/src/components/ui/tooltip.tsx
+index a13dbb261e..b998d7c7b6 100644
+--- a/apps/web/src/components/ui/tooltip.tsx
++++ b/apps/web/src/components/ui/tooltip.tsx
+@@ -10,6 +10,7 @@ import {
+   type RefObject,
+ } from "react";
+ 
++import { useHoverModal } from "~/lib/hoverModals";
+ import { cn } from "~/lib/utils";
+ import { useNativeTitlebarHeight } from "~/lib/windowControlsOverlay";
+ import { usePortalContainer } from "./portal-container";
+@@ -48,6 +49,7 @@ function createTooltipHoverTracker() {
+ 
+ type TooltipHoverTracker = ReturnType<typeof createTooltipHoverTracker>;
+ const TooltipHoverContext = createContext<TooltipActionsRef | null>(null);
++const TooltipRootActionsContext = createContext<TooltipActionsRef | null>(null);
+ const TooltipScrollContext = createContext<{
+   tracker: TooltipHoverTracker;
+   holdPositionOnExit: boolean;
+@@ -96,11 +98,12 @@ function Tooltip<Payload>(props: TooltipPrimitive.Root.Props<Payload>) {
+   const [describedTrigger, setDescribedTrigger] = useState<Element | null>(null);
+ 
+   return (
++    <TooltipRootActionsContext value={actionsRef}>
+     <TooltipHoverContext value={tracker ? actionsRef : null}>
+       <TooltipDescribedTriggerContext value={describedTrigger}>
+         <TooltipPrimitive.Root
+           {...props}
+-          actionsRef={tracker ? actionsRef : props.actionsRef}
++          actionsRef={actionsRef}
+           onOpenChange={(open, details) => {
+             props.onOpenChange?.(open, details);
+             if (details.isCanceled) return;
+@@ -110,6 +113,7 @@ function Tooltip<Payload>(props: TooltipPrimitive.Root.Props<Payload>) {
+         />
+       </TooltipDescribedTriggerContext>
+     </TooltipHoverContext>
++    </TooltipRootActionsContext>
+   );
+ }
+ 
+@@ -173,6 +177,13 @@ function TooltipPositioner({
+   );
+ }
+ 
++/** Rendered inside a card's portal, so Escape closes it with the other hover modals. */
++function TooltipCardRegistration() {
++  const actionsRef = use(TooltipRootActionsContext);
++  useHoverModal(true, () => actionsRef?.current?.close());
++  return null;
++}
++
+ function TooltipPath({ children }: { children: string }) {
+   return (
+     <span dir="ltr" className="whitespace-pre-wrap">
+@@ -216,6 +227,7 @@ function TooltipPopup({
+     // Read through the trigger's aria-describedby. Hiding only the popup would leave this
+     // container at the end of the page as an empty "clickable" in NVDA.
+     <TooltipPrimitive.Portal container={usePortalContainer()} aria-hidden="true">
++      {variant === "glass" ? <TooltipCardRegistration /> : null}
+       <TooltipPositioner
+         align={align}
+         collisionAvoidance={collisionAvoidance}
+diff --git a/apps/web/src/hooks/usePatchSettings.test.ts b/apps/web/src/hooks/usePatchSettings.test.ts
+index fc1d242e29..cd4ed70601 100644
+--- a/apps/web/src/hooks/usePatchSettings.test.ts
++++ b/apps/web/src/hooks/usePatchSettings.test.ts
+@@ -48,7 +48,7 @@ describe("usePatchSettings", () => {
+ 
+   it("persists partial updates and preserves untouched defaults", () => {
+     const updated = updatePatchSettings({ showPreviousThreadTitles: false });
+-    expect(updated).toEqual({ showPreviousThreadTitles: false });
++    expect(updated).toEqual({ showPreviousThreadTitles: false, hoverPreviewsNeedCtrl: true });
+     expect(readPatchSettings()).toEqual(updated);
+     expect(JSON.parse(mockStorage.getItem(PATCH_SETTINGS_STORAGE_KEY) ?? "{}")).toEqual(updated);
+   });
+diff --git a/apps/web/src/hooks/usePatchSettings.ts b/apps/web/src/hooks/usePatchSettings.ts
+index bdee8d5c81..a718fe99f9 100644
+--- a/apps/web/src/hooks/usePatchSettings.ts
++++ b/apps/web/src/hooks/usePatchSettings.ts
+@@ -5,10 +5,13 @@ const PATCH_SETTINGS_CHANGE_EVENT = "t3code:patch_settings_change";
+ 
+ export interface PatchSettings {
+   readonly showPreviousThreadTitles: boolean;
++  /** Sidebar and provider hover previews open only while Ctrl is held. */
++  readonly hoverPreviewsNeedCtrl: boolean;
+ }
+ 
+ export const DEFAULT_PATCH_SETTINGS: PatchSettings = {
+   showPreviousThreadTitles: true,
++  hoverPreviewsNeedCtrl: true,
+ };
+ 
+ let cachedRaw: string | null | undefined;
+@@ -25,6 +28,10 @@ function parsePatchSettings(raw: string | null): PatchSettings {
+         typeof record.showPreviousThreadTitles === "boolean"
+           ? record.showPreviousThreadTitles
+           : DEFAULT_PATCH_SETTINGS.showPreviousThreadTitles,
++      hoverPreviewsNeedCtrl:
++        typeof record.hoverPreviewsNeedCtrl === "boolean"
++          ? record.hoverPreviewsNeedCtrl
++          : DEFAULT_PATCH_SETTINGS.hoverPreviewsNeedCtrl,
+     };
+   } catch {
+     return DEFAULT_PATCH_SETTINGS;
+diff --git a/apps/web/src/lib/hoverModals.browser.test.tsx b/apps/web/src/lib/hoverModals.browser.test.tsx
+new file mode 100644
+index 0000000000..6414b5e630
+--- /dev/null
++++ b/apps/web/src/lib/hoverModals.browser.test.tsx
+@@ -0,0 +1,125 @@
++import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
++import { page, userEvent } from "vite-plus/test/browser";
++
++import "~/index.css";
++import { resetPatchSettings } from "~/hooks/usePatchSettings";
++import { PreviewCard, PreviewCardPopup, PreviewCardTrigger } from "~/components/ui/preview-card";
++import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
++import { useState } from "react";
++import { render } from "../../test/render";
++import { useHoverPreviewGate } from "./hoverModals";
++
++function GatedCard({ onDismiss }: { onDismiss?: () => void }) {
++  const [hovered, setHovered] = useState(false);
++  const [pinned, setPinned] = useState(false);
++  const open = hovered || pinned;
++  const gate = useHoverPreviewGate(open);
++  return (
++    <PreviewCard
++      open={open}
++      onOpenChange={setHovered}
++      onDismiss={() => {
++        setHovered(false);
++        setPinned(false);
++        onDismiss?.();
++      }}
++    >
++      <PreviewCardTrigger render={<button type="button">Row</button>} />
++      <PreviewCardPopup
++        side="right"
++        shown={gate.allowed || pinned}
++        onPointerEnter={() => {
++          setHovered(true);
++          gate.onPopupEnter();
++        }}
++        onPointerLeave={gate.onPopupLeave}
++      >
++        <button type="button" onClick={() => setPinned(true)}>
++          Pin card
++        </button>
++      </PreviewCardPopup>
++    </PreviewCard>
++  );
++}
++
++const pause = () => new Promise((resolve) => setTimeout(resolve, 60));
++
++beforeEach(() => {
++  resetPatchSettings();
++});
++afterEach(async () => {
++  await userEvent.keyboard("{/Control}");
++});
++
++it("opens on Ctrl, closes on release and stays while the pointer is inside", async () => {
++  await using _screen = await render(<GatedCard />);
++  const card = page.getByRole("button", { name: "Pin card" });
++  await page.getByRole("button", { name: "Row" }).hover();
++  await pause();
++  await expect.element(card).not.toBeInTheDocument();
++  await userEvent.keyboard("{Control>}");
++  await expect.element(card).toBeVisible();
++  await userEvent.keyboard("{/Control}");
++  await expect.element(card).not.toBeInTheDocument();
++  await userEvent.keyboard("{Control>}");
++  await card.hover();
++  await userEvent.keyboard("{/Control}");
++  await pause();
++  await expect.element(card).toBeVisible();
++});
++
++it("does not open for a shortcut, or while typing with the pointer at rest", async () => {
++  await using _screen = await render(<GatedCard />);
++  const card = page.getByRole("button", { name: "Pin card" });
++  await page.getByRole("button", { name: "Row" }).hover();
++  await userEvent.keyboard("{Control>}");
++  await expect.element(card).toBeVisible();
++  await userEvent.keyboard("c");
++  await expect.element(card).not.toBeInTheDocument();
++  await userEvent.keyboard("{/Control}");
++  await userEvent.keyboard("{Control>}");
++  await pause();
++  await expect.element(card).not.toBeInTheDocument();
++});
++
++it("closes every hover modal on one Escape and keeps the key from anything else", async () => {
++  const onDismiss = vi.fn();
++  const onEscape = vi.fn();
++  await using _screen = await render(
++    <>
++      <GatedCard onDismiss={onDismiss} />
++      <div style={{ height: 240 }} />
++      <Popover>
++        <PopoverTrigger openOnHover render={<button type="button">Notices</button>} />
++        <PopoverPopup side="bottom">Notice list</PopoverPopup>
++      </Popover>
++    </>,
++  );
++  const listener = (event: KeyboardEvent) => {
++    if (event.key === "Escape") onEscape();
++  };
++  window.addEventListener("keydown", listener);
++  const card = page.getByRole("button", { name: "Pin card" });
++  await page.getByRole("button", { name: "Row" }).hover();
++
++  // A card still waiting for Ctrl is not on screen, so it must not swallow Escape.
++  await userEvent.keyboard("{Escape}");
++  expect(onEscape).toHaveBeenCalledTimes(1);
++
++  await page.getByRole("button", { name: "Notices" }).hover();
++  await expect.element(page.getByText("Notice list")).toBeVisible();
++  await page.getByRole("button", { name: "Row" }).hover();
++  await userEvent.keyboard("{Control>}");
++  await card.click();
++  await userEvent.keyboard("{/Control}");
++  await page.getByRole("button", { name: "Notices" }).hover();
++  await expect.element(card).toBeVisible();
++  await expect.element(page.getByText("Notice list")).toBeVisible();
++
++  await userEvent.keyboard("{Escape}");
++  await expect.element(card).not.toBeInTheDocument();
++  await expect.element(page.getByText("Notice list")).not.toBeInTheDocument();
++  expect(onDismiss).toHaveBeenCalledTimes(1);
++  expect(onEscape).toHaveBeenCalledTimes(1);
++  window.removeEventListener("keydown", listener);
++});
+diff --git a/apps/web/src/lib/hoverModals.ts b/apps/web/src/lib/hoverModals.ts
+new file mode 100644
+index 0000000000..1eb08f3464
+--- /dev/null
++++ b/apps/web/src/lib/hoverModals.ts
+@@ -0,0 +1,137 @@
++import { useEffect, useEffectEvent, useState, useSyncExternalStore } from "react";
++
++import { usePatchSetting } from "~/hooks/usePatchSettings";
++import { useOwnerWindow } from "~/lib/ownerWindow";
++
++const MODIFIER_KEYS = new Set(["Alt", "AltGraph", "Control", "Meta", "Shift"]);
++
++const openModals = new Set<() => void>();
++const heldListeners = new Set<() => void>();
++
++let held = false;
++/** Ctrl took part in a shortcut (or closed the modals with Escape), so this hold opens nothing. */
++let usedAsShortcut = false;
++/** A pointer left resting on the sidebar while typing must not open anything on Ctrl+C. */
++let pointerMovedSinceTyping = false;
++/** Escape repeats while held; the ones after the modals closed must not leave the thread. */
++let escapeTaken = false;
++
++function setHeld(next: boolean) {
++  if (held === next) return;
++  held = next;
++  for (const listener of Array.from(heldListeners)) listener();
++}
++
++/** Closes every open hover modal. False when there was none. */
++export function closeHoverModals(): boolean {
++  if (openModals.size === 0) return false;
++  for (const close of Array.from(openModals)) close();
++  return true;
++}
++
++function onKeyDown(event: KeyboardEvent) {
++  if (event.key === "Control") {
++    if (!event.repeat && pointerMovedSinceTyping && !usedAsShortcut) setHeld(true);
++    return;
++  }
++  if (MODIFIER_KEYS.has(event.key)) return;
++  pointerMovedSinceTyping = false;
++  if (event.ctrlKey) {
++    usedAsShortcut = true;
++    setHeld(false);
++  }
++  if (event.key !== "Escape" || event.isComposing || event.keyCode === 229) return;
++  if (!(event.repeat && escapeTaken)) escapeTaken = closeHoverModals();
++  if (!escapeTaken) return;
++  event.preventDefault();
++  event.stopImmediatePropagation();
++}
++
++function onKeyUp(event: KeyboardEvent) {
++  if (event.key === "Escape") escapeTaken = false;
++  if (event.key !== "Control") return;
++  usedAsShortcut = false;
++  setHeld(false);
++}
++
++function onPointerMove(event: PointerEvent) {
++  pointerMovedSinceTyping = true;
++  // The keyup is lost when it happens in another window or a frame.
++  if (!event.ctrlKey) usedAsShortcut = false;
++  setHeld(event.ctrlKey && !usedAsShortcut);
++}
++
++function onBlur() {
++  usedAsShortcut = false;
++  setHeld(false);
++}
++
++const watchedWindows = new WeakSet<Window>();
++
++function watchWindow(view: Window) {
++  if (watchedWindows.has(view)) return;
++  watchedWindows.add(view);
++  // On the window in the capture phase, ahead of the dictation, chat and dialog Escape handlers.
++  view.addEventListener("keydown", onKeyDown, true);
++  view.addEventListener("keyup", onKeyUp, true);
++  view.addEventListener("pointermove", onPointerMove, { capture: true, passive: true });
++  view.addEventListener("blur", onBlur);
++}
++
++if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
++  watchWindow(window);
++}
++
++/** Escape closes a registered modal, with every other open one. Returns the removal. */
++export function registerHoverModal(close: () => void, view: Window = window): () => void {
++  watchWindow(view);
++  openModals.add(close);
++  return () => {
++    openModals.delete(close);
++  };
++}
++
++/** While `open`, Escape calls `close`, together with every other open hover modal's. */
++export function useHoverModal(open: boolean, close: () => void): void {
++  const view = useOwnerWindow();
++  const onClose = useEffectEvent(close);
++  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers this modal in the module-level set while it is open
++  useEffect(() => {
++    if (!open) return;
++    return registerHoverModal(() => onClose(), view);
++  }, [open, view]);
++}
++
++export function isPreviewKeyHeld(): boolean {
++  return held;
++}
++
++export function subscribePreviewKey(listener: () => void): () => void {
++  heldListeners.add(listener);
++  return () => {
++    heldListeners.delete(listener);
++  };
++}
++
++/**
++ * Whether a hover preview shows: always, or only while Ctrl is held when the Patches setting asks
++ * for it. Letting go of Ctrl keeps the preview the pointer is in, so it can be used normally.
++ */
++export function useHoverPreviewGate(hovered: boolean) {
++  const needsCtrl = usePatchSetting("hoverPreviewsNeedCtrl");
++  const ctrlHeld = useSyncExternalStore(
++    needsCtrl && hovered ? subscribePreviewKey : subscribeNothing,
++    isPreviewKeyHeld,
++    () => false,
++  );
++  const [inside, setInside] = useState(false);
++  // A preview that closes under the pointer sends no pointerleave.
++  if (inside && !hovered) setInside(false);
++  return {
++    allowed: hovered && (!needsCtrl || ctrlHeld || inside),
++    onPopupEnter: () => setInside(true),
++    onPopupLeave: () => setInside(false),
++  };
++}
++
++const subscribeNothing = () => () => {};
+diff --git a/apps/web/test/browserSetup.ts b/apps/web/test/browserSetup.ts
+index e6c352382b..5c3c92505b 100644
+--- a/apps/web/test/browserSetup.ts
++++ b/apps/web/test/browserSetup.ts
+@@ -17,6 +17,11 @@ declare module "vite-plus/test/browser" {
+ // Setup runs before those imports.
+ localStorage.clear();
+ sessionStorage.clear();
++// Tests hover without Ctrl; the ones about holding it turn this back on.
++localStorage.setItem(
++  "t3code:patch-settings:v1",
++  JSON.stringify({ hoverPreviewsNeedCtrl: false }),
++);
+ await Promise.all(
+   (await indexedDB.databases()).map(
+     ({ name }) =>
+diff --git a/apps/web/test/fakeEnvironment.ts b/apps/web/test/fakeEnvironment.ts
+index 994bde3e5c..64f3ad8f24 100644
+--- a/apps/web/test/fakeEnvironment.ts
++++ b/apps/web/test/fakeEnvironment.ts
+@@ -638,6 +638,7 @@ export function installFakeEnvironment(
+     readonly providers?: ReadonlyArray<unknown>;
+     readonly settings?: Record<string, unknown>;
+     readonly scratchWorkspaceRoot?: string;
++    readonly threadFind?: boolean;
+     /** Groups the project with its copy on another machine. */
+     readonly repositoryIdentity?: OrchestrationProjectShell["repositoryIdentity"];
+   },
+@@ -651,6 +652,7 @@ export function installFakeEnvironment(
+       options?.scratchWorkspaceRoot,
+     ),
+     keybindings: options?.keybindings ?? DEFAULT_RESOLVED_KEYBINDINGS,
++    ...(options?.threadFind ? { threadFind: true } : {}),
+   };
+   dispatched = [];
+   acceptCommands = options?.acceptCommands === true;
