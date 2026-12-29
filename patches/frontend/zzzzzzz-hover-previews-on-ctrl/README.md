@@ -12,3 +12,5 @@ Sidebar previews appear only while you hold Ctrl, so moving the pointer across t
 Tooltips, the snooze time picker and the notes count still open on hover alone.
 
 Applies on top of the complete frontend patch stack.
+
+[Fork branch](https://github.com/mateusfbsoares/t3code/tree/zzzzzzz-hover-previews-on-ctrl)
