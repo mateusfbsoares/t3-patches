@@ -103,10 +103,14 @@ index b439ee1..23abc98 100644
      [snoozedThreads, "snoozed"],
      [settledThreads, "settled"],
    ] as const) {
-@@ -826,34 +826,38 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
+@@ -826,34 +826,41 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
      connectedEnvironmentIds: input.connectedEnvironmentIds,
    });
-   const isWorking = workingShelfEnabled ? inboxObservation.isWorking : isThreadWorking;
+-  const isWorking = workingShelfEnabled ? inboxObservation.isWorking : isThreadWorking;
++  const isWorkingThread = workingShelfEnabled ? inboxObservation.isWorking : isThreadWorking;
++  // The shared partition keeps the rename in its original section. Skip the Working tab's extra promotion.
++  const isWorking = (thread: EnvironmentThreadShell) =>
++    renamingRow?.key !== threadShellKey(thread) && isWorkingThread(thread);
 +  // With the Working shelf off, running threads stay in the inbox as before.
 +  const inInbox = (thread: EnvironmentThreadShell) => !workingShelfEnabled || !isWorking(thread);
 +  const pinnedThreads = partition.pinnedThreads.filter(inInbox);

@@ -81,8 +81,8 @@ index a35ea18610..df6517c788 100644
    const {
      threads,
 @@ -856,7 +861,8 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
-   });
-   const isWorking = workingShelfEnabled ? inboxObservation.isWorking : isThreadWorking;
+   const isWorking = (thread: EnvironmentThreadShell) =>
+     renamingRow?.key !== threadShellKey(thread) && isWorkingThread(thread);
    // With the Working shelf off, running threads stay in the inbox as before.
 -  const inInbox = (thread: EnvironmentThreadShell) => !workingShelfEnabled || !isWorking(thread);
 +  const inInbox = (thread: EnvironmentThreadShell) =>
