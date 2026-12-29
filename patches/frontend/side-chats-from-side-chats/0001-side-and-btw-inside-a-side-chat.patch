@@ -74,8 +74,7 @@ index 123eee12c4be31603909d51b108ad329e4363057..669cec48f0a2a1a4e6f211068614dfe4
      readSettings: () => ({
        runtimeMode,
        modelSelection: composerRef.current?.getSendContext().selectedModelSelection,
-@@ -3549,7 +3558,7 @@ export default function ChatView(props: ChatViewProps) {
-   });
+@@ -3550,6 +3559,6 @@ export default function ChatView(props: ChatViewProps) {
    // Main-thread surfaces show this reason; `/side` sent anyway gets it as a toast.
    const sideChatDisabledReason =
 -    activeThread?.lineage.sideChat === true

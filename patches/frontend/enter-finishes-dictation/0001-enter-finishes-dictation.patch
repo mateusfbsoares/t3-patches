@@ -79,7 +79,7 @@ index 1d39f5ae7d..f151f1bf11 100644
 @@ -3221,9 +3222,33 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
      submitComposerRef.current = (mode, intent, options) =>
        submitComposerStable(undefined, mode, intent, options);
-   }, [submitComposerStable]);
+   }, [submitComposerRef, submitComposerStable]);
 +  // Like Claude and Codex, plain Enter while recording only finishes the recording into the
 +  // composer; a second Enter sends, queued until transcription settles if it is still running.
 +  // Every key path checks this first: the window listener, and the editor before its own Enter

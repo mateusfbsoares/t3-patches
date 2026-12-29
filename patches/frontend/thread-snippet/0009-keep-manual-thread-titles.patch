@@ -15,12 +15,13 @@ index 88e87014cf..0de2d3e426 100644
  import {
    pickableProjectGroups,
    projectDisplayNamesByKey,
-@@ -1881,9 +1887,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -1881,10 +1887,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
    // The ref write stops the compiler memoizing this, and every row receives it.
    const startThreadRename = useStableCallback((threadRef: ScopedThreadRef, title: string) => {
      if (!readEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope)) return;
 +    const initialTitle = readThreadSummaryTitle(threadRef.environmentId, threadRef.threadId) ?? title;
      setRenamingThreadRef(threadRef);
+     setRenamingSection(sectionByThreadKey.get(scopedThreadKey(threadRef)) ?? "active");
 -    setRenamingTitle(title);
 -    renamingOriginalTitleRef.current = title;
 +    setRenamingTitle(initialTitle);

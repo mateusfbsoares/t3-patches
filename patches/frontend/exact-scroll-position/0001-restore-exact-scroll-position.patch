@@ -136,14 +136,11 @@ diff --git a/apps/web/src/components/ChatView.tsx b/apps/web/src/components/Chat
 index 9f31f13f..51c9a762 100644
 --- a/apps/web/src/components/ChatView.tsx
 +++ b/apps/web/src/components/ChatView.tsx
-@@ -492,6 +492,7 @@ import { threadRuntimeIsActive, type ThreadStructure } from "@t3tools/client-run
+@@ -492,3 +492,4 @@ import { threadRuntimeIsActive, type ThreadStructure } from "@t3tools/client-run
  import { resolveUnstartedThreadModelSelection } from "@t3tools/client-runtime/state/unstarted-thread-model";
  import { useDelayedStatus } from "../hooks/useDelayedStatus";
- import { useTimelineFollow } from "./chat/useTimelineFollow";
 +import { hasCitationLanded } from "./chat/landedCitations";
- import {
-   type EnvironmentUnavailableState,
-   useSystemComposerBanners,
+ import { useTimelineFollow } from "./chat/useTimelineFollow";
 @@ -868,8 +869,23 @@ export default function ChatView(props: ChatViewProps) {
    const citationActivation = poppedOut
      ? (popoutCitation?.activation ?? "")

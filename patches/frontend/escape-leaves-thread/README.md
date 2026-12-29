@@ -7,7 +7,7 @@ Esc never stops a working thread anymore, here or in side chats and pop-outs. Us
 Esc does not leave:
 
 - With text in the composer, while dictating, in a side chat, a thread pop-out or a new thread that has not been sent yet.
-- When menus, dialogs, thread find, text selection, sidebar multi-selection or read aloud take Esc first.
+- When menus, dialogs, the usage limits panel, thread find, text selection, sidebar multi-selection or read aloud take Esc first.
 
 It takes the Esc binding of **Thread: Stop** and its conditions, such as an empty composer.
 

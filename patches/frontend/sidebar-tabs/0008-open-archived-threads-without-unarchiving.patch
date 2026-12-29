@@ -131,11 +131,18 @@ index 1432f8810d..41ab6a1841 100644
  import { ComposerBannerStack, type ComposerBannerStackItem } from "./chat/ComposerBannerStack";
  import { modelFallbackBannerItem } from "./chat/ComposerUsageLimits";
  import { ComposerSurface } from "./chat/ComposerSurface";
-@@ -3199,8 +3200,10 @@ export default function ChatView(props: ChatViewProps) {
+@@ -3199,15 +3200,17 @@ export default function ChatView(props: ChatViewProps) {
      messages,
    );
    const threadHandoffBannerItem = useThreadHandoffBannerItem(activeThreadShell);
 +  const archivedThreadBannerItem = useArchivedThreadBannerItem(activeThreadShell);
+   const codexCliNotice = useCodexCliNotice({
+     environmentId,
+     provider: activeProviderStatus,
+     config: serverConfig,
+     onOpenProviderSetup: (instanceId) =>
+       void navigate({ to: "/settings/providers", search: { environmentId, instanceId } }),
+   });
    const composerBannerItems = (() => {
      const handoffItems = threadHandoffBannerItem === null ? [] : [threadHandoffBannerItem];
 +    const archivedItems = archivedThreadBannerItem === null ? [] : [archivedThreadBannerItem];

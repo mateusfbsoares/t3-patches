@@ -175,7 +175,7 @@ index 8aba3bb258..209accfc00 100644
 +    });
    };
  
-   const submitBrowseFolder = async (
+   const submitBrowseFolder = async (rawCwd: string, closeProjectView?: () => void) => {
 @@ -2600,23 +2621,24 @@ function OpenCommandPaletteDialog(props: {
        return;
      }

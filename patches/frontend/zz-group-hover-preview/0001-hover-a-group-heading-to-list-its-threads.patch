@@ -50,10 +50,10 @@ index 1b7bb01673..67e62dc564 100644
 +    outline.section === "snoozed" || outline.section === "settled"
 +      ? outline.members.filter(isVisibleThread)
 +      : openGroupThreads(outline.group.id);
-   const pinnedByGroup = pinnedThreadsByGroup(threads);
-   const groupPinTargets = (outline: Parameters<typeof SidebarThreadGroup>[0]["outline"]) =>
-     threadGroupPinTargets(
-@@ -2529,7 +2538,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+   // An archived, deleted or filtered row takes its editor along without a blur. End the rename, or
+   // the editor would take focus when the row returns.
+   if (renamingThreadKey !== null && !orderedThreadKeys.includes(renamingThreadKey)) {
+@@ -2529,8 +2538,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
    // The ref write stops the compiler memoizing this, and every row receives it.
    const startThreadRename = useStableCallback((threadRef: ScopedThreadRef, title: string) => {
      if (!readEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope)) return;
@@ -61,6 +61,7 @@ index 1b7bb01673..67e62dc564 100644
 +    const initialTitle =
 +      readThreadSummaryTitle(threadRef.environmentId, threadRef.threadId) ?? title;
      setRenamingThreadRef(threadRef);
+     setRenamingSection(sectionByThreadKey.get(scopedThreadKey(threadRef)) ?? "active");
      setRenamingTitle(initialTitle);
      renamingOriginalTitleRef.current = initialTitle;
 @@ -3275,7 +3285,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve

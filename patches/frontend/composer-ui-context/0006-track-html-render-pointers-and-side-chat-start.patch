@@ -32,9 +32,7 @@ diff --git a/apps/web/src/components/chat/useComposerSend.ts b/apps/web/src/comp
 index 3fd420f6..69c25c58 100644
 --- a/apps/web/src/components/chat/useComposerSend.ts
 +++ b/apps/web/src/components/chat/useComposerSend.ts
-@@ -760,6 +760,9 @@ export function useComposerSend(input: ComposerSendInput) {
-         return;
-       }
+@@ -763,4 +763,7 @@ export function useComposerSend(input: ComposerSendInput) {
        const sendsDraft = hasSendableContent && !sendCtx.answeringPendingUserInput;
 +      const uiContextForSideChat = hasSendableContent
 +        ? (optionalRecording("formatting", () => uiContextTracker.peekFormattedContext()) ?? null)

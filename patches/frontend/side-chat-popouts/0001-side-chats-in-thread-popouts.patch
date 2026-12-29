@@ -240,7 +240,6 @@ index bf28f0d3..2301c93e 100644
 -  expect(drawerState()).toMatchObject({ terminalOpen: true, activeTerminalId: "drawer-terminal" });
 -});
 diff --git a/apps/web/src/lib/revealThreadTerminal.ts b/apps/web/src/lib/revealThreadTerminal.ts
-index 9eac713b..f7450541 100644
 --- a/apps/web/src/lib/revealThreadTerminal.ts
 +++ b/apps/web/src/lib/revealThreadTerminal.ts
 @@ -1,12 +1,7 @@
@@ -257,27 +256,27 @@ index 9eac713b..f7450541 100644
  import { closeRightPanel } from "./closeRightPanel";
  import { focusTerminalOnNavigation } from "./terminalFocus";
  
-@@ -27,16 +22,14 @@ export function revealThreadTerminal(
-     focusTerminalOnNavigation(threadRef, terminalId);
-     return;
-   }
--  // The drawer is in the chat column: a maximized panel hides it and a sheet covers it. A pop-out
--  // draws no conversation tabs, so a stored panel that holds only those is not in the way.
+@@ -21,17 +16,15 @@
+ ): boolean {
+   const panels = useRightPanelStore.getState();
+   const stored = selectThreadRightPanelState(panels.byThreadKey, threadRef);
+-  // A pop-out draws no conversation tabs, so a stored panel that holds only those is not in the way.
 -  const shown = isThreadPoppedOut(threadRef) ? withoutConversationSurfaces(stored) : stored;
--  if (shown.isOpen) {
-+  // The drawer is in the chat column: a maximized panel hides it and a sheet covers it.
-+  if (stored.isOpen) {
-     if (options.sheetLayout) {
-       closeRightPanel(
-         threadRef,
--        shown.surfaces.find((surface) => surface.id === shown.activeSurfaceId) ?? null,
-+        stored.surfaces.find((surface) => surface.id === stored.activeSurfaceId) ?? null,
-       );
--    } else if (shown.maximized) {
-+    } else if (stored.maximized) {
-       panels.setMaximized(threadRef, false);
-     }
+-  if (!shown.isOpen) return false;
++  if (!stored.isOpen) return false;
+   if (options.sheetLayout) {
+     closeRightPanel(
+       threadRef,
+-      shown.surfaces.find((surface) => surface.id === shown.activeSurfaceId) ?? null,
++      stored.surfaces.find((surface) => surface.id === stored.activeSurfaceId) ?? null,
+     );
+     return true;
    }
+-  if (!shown.maximized) return false;
++  if (!stored.maximized) return false;
+   panels.setMaximized(threadRef, false);
+   return true;
+ }
 diff --git a/apps/web/src/lib/sideChatPane.ts b/apps/web/src/lib/sideChatPane.ts
 index 9700044f..74047396 100644
 --- a/apps/web/src/lib/sideChatPane.ts

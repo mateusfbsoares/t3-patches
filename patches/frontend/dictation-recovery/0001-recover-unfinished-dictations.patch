@@ -2,8 +2,7 @@ diff --git a/apps/web/src/components/chat/ChatComposer.tsx b/apps/web/src/compon
 index 4e2aab80..e752e25e 100644
 --- a/apps/web/src/components/chat/ChatComposer.tsx
 +++ b/apps/web/src/components/chat/ChatComposer.tsx
-@@ -4,6 +4,7 @@ import { voiceMessageDuration } from "@t3tools/shared/speech";
- import { recordingFile } from "../files/voiceWaveform";
+@@ -6,5 +6,6 @@ import { voiceMessageDuration } from "@t3tools/shared/speech";
  import { readVoiceRecording, saveVoiceRecording } from "../../lib/voiceRecordingStore";
  import { VoiceInputSetup } from "./VoiceInputSetup";
 +import { useDictationRecoveryBanner } from "./ComposerDictationRecovery";

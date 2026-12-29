@@ -599,7 +599,7 @@
        const nextButton =
          drawer.querySelectorAll<HTMLButtonElement>("[data-stash-restore]")[nextIndex];
 @@ -288,143 +606,206 @@
-   }, [view]);
+   }, [composerFormRef, view]);
  
    return (
 -    <ComposerBanner.Root
@@ -791,7 +791,7 @@
 -                      className="z-10"
 -                      aria-label={gt`Delete stashed prompt`}
 -                      onPointerDown={(event) => event.preventDefault()}
--                      onClick={() => onDelete(entry)}
+-                      onClick={() => handleDelete(entry)}
 -                    />
 -                  </ComposerBanner.Actions>
 -                </ComposerBanner.Row>
@@ -923,7 +923,7 @@
 +                        className="z-10"
 +                        aria-label={gt`Delete stashed prompt`}
 +                        onPointerDown={(event) => event.preventDefault()}
-+                        onClick={() => onDelete(entry)}
++                        onClick={() => handleDelete(entry)}
 +                      />
 +                    </ComposerBanner.Actions>
 +                  </ComposerBanner.Row>
@@ -1197,7 +1197,7 @@
    };
    const toggleStashMenuStable = useStableCallback(toggleStashMenu);
  
-@@ -939,33 +997,41 @@
+@@ -936,31 +994,39 @@
    const view = useOwnerWindow();
    // Read at event time, so the scope registers once per mounted composer instead of
    // re-registering (and reshuffling capture-scope priority) whenever a guard flips.
@@ -1208,9 +1208,7 @@
 -    event.stopPropagation();
 -    if (event.repeat) return;
 -    if (isCommandPaletteOpen(view) || isRevertingCheckpoint()) return;
--    if (isContextMenuOpen() || view.document.querySelector(OPEN_MODAL_DIALOG_SELECTOR) !== null)
--      return;
--    if (!embedded && view.document.querySelector(OPEN_SHEET_SELECTOR) !== null) return;
+-    if (isContextMenuOpen() || isComposerBehindModal(view.document, { embedded })) return;
 -    if (embedded && !isSideChatCommandTarget(event.target)) return;
 -    if (
 -      event.target instanceof Element &&
@@ -1236,9 +1234,7 @@
 +      event.stopPropagation();
 +      if (event.repeat) return;
 +      if (isCommandPaletteOpen(view) || isRevertingCheckpoint()) return;
-+      if (isContextMenuOpen() || view.document.querySelector(OPEN_MODAL_DIALOG_SELECTOR) !== null)
-+        return;
-+      if (!embedded && view.document.querySelector(OPEN_SHEET_SELECTOR) !== null) return;
++      if (isContextMenuOpen() || isComposerBehindModal(view.document, { embedded })) return;
 +      if (embedded && !isSideChatCommandTarget(event.target)) return;
 +      if (
 +        event.target instanceof Element &&

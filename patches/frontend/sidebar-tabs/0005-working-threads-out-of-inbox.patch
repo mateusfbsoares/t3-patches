@@ -156,7 +156,7 @@ index b439ee1..23abc98 100644
      snoozedThreads: partition.snoozedThreads,
      settledThreads: partition.settledThreads,
      visibleThreads: partition.visibleThreads,
-@@ -1565,6 +1569,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -1590,6 +1594,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
        settledThreads,
        loadedThreads: threads,
      });
@@ -166,9 +166,9 @@ index b439ee1..23abc98 100644
 +        groupOutlinesByGroup.has(groupId) ? [] : [members[0]!.group!],
 +      )
 +    : [];
-   const pinnedByGroup = pinnedThreadsByGroup(threads);
-   const groupPinTargets = (outline: Parameters<typeof SidebarThreadGroup>[0]["outline"]) =>
-     threadGroupPinTargets(
+   // An archived, deleted or filtered row takes its editor along without a blur. End the rename, or
+   // the editor would take focus when the row returns.
+   if (renamingThreadKey !== null && !orderedThreadKeys.includes(renamingThreadKey)) {
 @@ -2588,6 +2598,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
      inboxTab &&
      draftIds.length === 0 &&

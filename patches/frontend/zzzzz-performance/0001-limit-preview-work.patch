@@ -189,7 +189,7 @@ index b128659d7a..3d577513ef 100644
  // Separate hooks cache maps independently of later Sidebar hooks and preserve dnd-kit inputs.
  function useSidebarThreads(input: {
    readonly projectScopeKey: string | null;
-@@ -633,17 +667,32 @@ function useSidebarThreads(input: {
+@@ -634,18 +668,34 @@ function useSidebarThreads(input: {
        ? settledTail.count
        : THREAD_LIST_SETTLED_INITIAL_COUNT;
  
@@ -200,6 +200,7 @@ index b128659d7a..3d577513ef 100644
 -    serverConfigs,
 -    connectedEnvironmentIds,
 -    optimisticDrop,
+-    renamingRow,
 -    workingShelfEnabled,
 -    sortActiveBySend: folderGroups !== null,
 -    clockKey: `${snoozeWakeClock}:${inboxReturnsVersion}`,
@@ -213,6 +214,7 @@ index b128659d7a..3d577513ef 100644
 +        serverConfigs,
 +        connectedEnvironmentIds,
 +        optimisticDrop,
++        renamingRow,
 +        workingShelfEnabled,
 +        sortActiveBySend: folderGroups !== null,
 +        clockKey: `${snoozeWakeClock}:${inboxReturnsVersion}`,
@@ -224,6 +226,7 @@ index b128659d7a..3d577513ef 100644
 +      serverConfigs,
 +      connectedEnvironmentIds,
 +      optimisticDrop,
++      renamingRow,
 +      workingShelfEnabled,
 +      folderGroups,
 +      snoozeWakeClock,
