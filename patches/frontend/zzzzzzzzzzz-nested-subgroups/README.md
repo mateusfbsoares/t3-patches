@@ -25,3 +25,5 @@ As before, only this app sees subgroups. Ones saved before stay as they were.
 Requires [Thread Subgroups](../workspace-thread-subgroups), [Manual Subgroup Order](../zzzzzz-manual-subgroup-order) and [Thread Path](../workspace-z-thread-path). Made on top of the whole patch set, so it applies last. Run `./install.sh` from the repository root to apply all patches, then [activate the frontend](../../../README.md#activate-once).
 
 **Retire when** an official nightly nests thread groups at any depth.
+
+[Fork branch](https://github.com/mateusfbsoares/t3code/tree/zzzzzzzzzzz-nested-subgroups)
