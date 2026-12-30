@@ -7,3 +7,5 @@ Clicking or right-clicking the tab closes the preview. Desk items, pinned tabs a
 Requires [Now Threads](../zzzz-now-threads). Applies on top of the complete stack.
 
 No upstream idea.
+
+[Fork branch](https://github.com/mateusfbsoares/t3code/tree/zzzzzzzzz-now-tab-preview)
