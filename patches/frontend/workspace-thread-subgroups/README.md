@@ -27,7 +27,7 @@ Split a sidebar thread group into collapsible subgroups. [Nested Subgroups](../z
 
 **Only this app sees subgroups.** Each thread keeps its real group, so mobile, other devices and agents list one flat group. The arrangement (including empty subgroups) is saved in this app's local storage, under `t3code:sidebar:subgroups`.
 
-The Settled tab lists groups without subgroups.
+The Settled tab lists groups without subgroups, unless [Groups in All Tabs](../zzzzzzzzzzzz-groups-in-all-tabs) is applied.
 
 Run `./install.sh` from the repository root to apply all patches, then [activate the frontend](../../../README.md#activate-once). It builds on Tidy Collapsed Groups and Working Side Chats, so the folder name sorts after them.
 
