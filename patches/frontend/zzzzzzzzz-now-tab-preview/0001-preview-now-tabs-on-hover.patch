@@ -1,0 +1,132 @@
+diff --git a/apps/web/src/components/sidebar/PinnedThreadTabs.browser.test.tsx b/apps/web/src/components/sidebar/PinnedThreadTabs.browser.test.tsx
+index d0b994763a..55b0f933fb 100644
+--- a/apps/web/src/components/sidebar/PinnedThreadTabs.browser.test.tsx
++++ b/apps/web/src/components/sidebar/PinnedThreadTabs.browser.test.tsx
+@@ -11,10 +11,11 @@ import {
+   RouterProvider,
+ } from "@tanstack/react-router";
+ import { expect, it, vi } from "vite-plus/test";
+-import { page } from "vite-plus/test/browser";
++import { page, userEvent } from "vite-plus/test/browser";
+ 
+ import { useDeskNowItems, useNowThreadsStore } from "~/nowThreadsStore";
+ import { pinThreadTab, usePinnedThreadTabsStore } from "~/pinnedThreadTabsStore";
++import { SidebarThreadHoverPreviewPortal } from "./SidebarThreadHoverPreview";
+ import { render } from "../../../test/render";
+ import { PinnedThreadTabs } from "./PinnedThreadTabs";
+ 
+@@ -26,6 +27,12 @@ vi.mock("../../state/entities", async (importOriginal) => ({
+     ["thread-0", "thread-1"].map((threadId) => ({ environmentId: "environment", threadId })),
+ }));
+ 
++vi.mock("./ThreadPreviewChat", () => ({
++  ThreadPreviewChat: ({ threadRef }: { threadRef: { threadId: string } }) => (
++    <div>Preview of {threadRef.threadId}</div>
++  ),
++}));
++
+ function pinTabs(count: number) {
+   localStorage.clear();
+   usePinnedThreadTabsStore.setState({ tabs: [] });
+@@ -209,3 +216,36 @@ it("shows Now threads first with their countdown, once each", async () => {
+   useNowThreadsStore.setState({ entries: [] });
+   useDeskNowItems.setState({ items: [] });
+ });
++
++it("previews a Now thread beside the sidebar while Ctrl is held", async () => {
++  // The preview needs room to the right of the sidebar.
++  await page.viewport(1400, 900);
++  pinTabs(0);
++  vi.spyOn(window, "fetch").mockRejectedValue(new Error("no service in tests"));
++  useDeskNowItems.setState({ items: [] });
++  useNowThreadsStore.setState({
++    entries: [{ threadId: "thread-1", until: null, reason: "", addedAt: "2026-12-26T00:00:00Z" }],
++  });
++  await using _tabs = await render(
++    <>
++      <div data-slot="sidebar-container" style={{ display: "flex", width: 300, height: 72 }}>
++        <div style={{ display: "flex", width: 160 }}>
++          <PinnedThreadTabs onBackdrop={false} />
++        </div>
++      </div>
++      <SidebarThreadHoverPreviewPortal />
++    </>,
++  );
++  const preview = page.getByTestId("sidebar-thread-hover-preview");
++  await page.getByRole("button", { name: /^Open Now thread/ }).hover();
++  expect(preview.elements()).toHaveLength(0);
++  await userEvent.keyboard("{Control>}");
++  await expect.element(preview).toHaveTextContent("Preview of thread-1");
++  const sidebar = document.querySelector('[data-slot="sidebar-container"]')!;
++  expect(preview.element().getBoundingClientRect().left).toBeGreaterThanOrEqual(
++    sidebar.getBoundingClientRect().right,
++  );
++  await userEvent.keyboard("{/Control}");
++  await vi.waitFor(() => expect(preview.elements()).toHaveLength(0));
++  useNowThreadsStore.setState({ entries: [] });
++});
+diff --git a/apps/web/src/components/sidebar/PinnedThreadTabs.tsx b/apps/web/src/components/sidebar/PinnedThreadTabs.tsx
+index 4991497e3c..1545360c69 100644
+--- a/apps/web/src/components/sidebar/PinnedThreadTabs.tsx
++++ b/apps/web/src/components/sidebar/PinnedThreadTabs.tsx
+@@ -7,6 +7,7 @@ import { useGT } from "gt-react";
+ import { InboxIcon, PinIcon, TriangleAlertIcon, XIcon, ZapIcon } from "lucide-react";
+ import {
+   type MouseEvent as ReactMouseEvent,
++  type PointerEvent as ReactPointerEvent,
+   useEffect,
+   useRef,
+   useState,
+@@ -37,6 +38,11 @@ import { useUiStateStore } from "../../uiStateStore";
+ import { resolveThreadLastVisitedAt } from "../Sidebar.logic";
+ import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
+ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
++import {
++  closeSidebarThreadHoverPreview,
++  leaveSidebarThreadHoverPreview,
++  openSidebarThreadHoverPreview,
++} from "./SidebarThreadHoverPreview";
+ import { resolveSidebarThreadStatus, TopStatusIcon } from "./SidebarThreadRow";
+ 
+ /** Minimum width per tab when there are several columns. */
+@@ -205,8 +211,23 @@ function NowThreadTabButton({
+   const { level, label } = nowBadge(entry.until, time);
+   if (level === "later") return null;
+   const removeLabel = gt`Remove from Now`;
++  // The same preview as a sidebar row, placed beside the sidebar so it does not cover it.
++  const openPreview = (event: ReactPointerEvent<HTMLDivElement>) => {
++    const tab = event.currentTarget;
++    const rect = tab.getBoundingClientRect();
++    const sidebar = tab.closest('[data-slot="sidebar-container"]')?.getBoundingClientRect();
++    openSidebarThreadHoverPreview({
++      threadRef,
++      row: tab,
++      anchorRight: sidebar?.right ?? rect.right,
++      anchorTop: rect.top,
++      onOpenThread: onActivate,
++    });
++  };
+   return (
+     <div
++      onPointerEnter={openPreview}
++      onPointerLeave={leaveSidebarThreadHoverPreview}
+       className="group/pinned-tab relative flex h-4 min-w-0 items-center [-webkit-app-region:no-drag]"
+       data-active={active ? "true" : undefined}
+       data-now-thread-tab={level}
+@@ -221,8 +242,14 @@ function NowThreadTabButton({
+               "flex h-full w-full min-w-0 cursor-pointer items-center gap-1 rounded-sm px-1.5 text-left text-3xs leading-none outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring",
+               NOW_TAB_CLASS[level],
+             )}
+-            onClick={onActivate}
+-            onContextMenu={(event) => void showNowTabMenu(event, entry.threadId, removeLabel)}
++            onClick={() => {
++              closeSidebarThreadHoverPreview();
++              onActivate();
++            }}
++            onContextMenu={(event) => {
++              closeSidebarThreadHoverPreview();
++              void showNowTabMenu(event, entry.threadId, removeLabel);
++            }}
+           />
+         }
+         label={entry.reason ? `${title} · ${entry.reason}` : title}
