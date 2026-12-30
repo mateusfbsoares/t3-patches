@@ -1,6 +1,6 @@
 # Thread Subgroups
 
-Split a sidebar thread group into collapsible subgroups, one level deep.
+Split a sidebar thread group into collapsible subgroups. [Nested Subgroups](../zzzzzzzzzzz-nested-subgroups) lets them hold more subgroups.
 
 ```text
 ▾ T3                4
