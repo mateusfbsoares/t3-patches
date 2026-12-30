@@ -5,3 +5,5 @@ The hover preview of an archived thread, from the Archived tab or a usage row, s
 Requires [Hover Previews on Ctrl](../zzzzzzz-hover-previews-on-ctrl) and [Sidebar Tabs](../sidebar-tabs).
 
 No upstream idea.
+
+[Fork branch](https://github.com/mateusfbsoares/t3code/tree/zzzzzzzzzz-archived-thread-preview)
