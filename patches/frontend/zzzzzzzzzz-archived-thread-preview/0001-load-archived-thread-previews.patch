@@ -1,0 +1,81 @@
+diff --git a/apps/web/src/components/sidebar/SidebarThreadHoverPreview.browser.test.tsx b/apps/web/src/components/sidebar/SidebarThreadHoverPreview.browser.test.tsx
+index 17366e1c13..3c54ec606e 100644
+--- a/apps/web/src/components/sidebar/SidebarThreadHoverPreview.browser.test.tsx
++++ b/apps/web/src/components/sidebar/SidebarThreadHoverPreview.browser.test.tsx
+@@ -13,15 +13,19 @@ import {
+   type FakeDriver,
+ } from "../../../test/fakeEnvironment";
+ import { openApp } from "../../../test/openApp";
++import { openSidebarThreadHoverPreview } from "./SidebarThreadHoverPreview";
+ 
+-vi.mock("../../../../../packages/client-runtime/src/connection/driver.ts", async (importOriginal) => {
+-  const [actual, { fakeDriver }, Layer] = await Promise.all([
+-    importOriginal<{ readonly ConnectionDriver: Context.Key<unknown, FakeDriver> }>(),
+-    import("../../../test/fakeEnvironment"),
+-    import("effect/Layer"),
+-  ]);
+-  return { ...actual, layer: Layer.succeed(actual.ConnectionDriver, fakeDriver) };
+-});
++vi.mock(
++  "../../../../../packages/client-runtime/src/connection/driver.ts",
++  async (importOriginal) => {
++    const [actual, { fakeDriver }, Layer] = await Promise.all([
++      importOriginal<{ readonly ConnectionDriver: Context.Key<unknown, FakeDriver> }>(),
++      import("../../../test/fakeEnvironment"),
++      import("effect/Layer"),
++    ]);
++    return { ...actual, layer: Layer.succeed(actual.ConnectionDriver, fakeDriver) };
++  },
++);
+ 
+ it("shows the real conversation and composer in a sidebar hover", async () => {
+   await page.viewport(1400, 900);
+@@ -77,3 +81,24 @@ it("shows the real conversation and composer in a sidebar hover", async () => {
+   await userEvent.keyboard("{Escape}");
+   await expect.element(preview).not.toBeInTheDocument();
+ });
++
++it("loads the preview of an archived thread, which no thread list holds", async () => {
++  await page.viewport(1400, 900);
++  const open = threadWithHistory("hover-current", 1);
++  const archived = { ...threadWithHistory("hover-archived", 1), archived: true as const };
++  using _environment = installFakeEnvironment([open, archived], { acceptCommands: true });
++  await using _app = await openApp(`/${ENVIRONMENT_ID}/${open.id}`);
++  await expect.element(page.getByText(`Answer 0 for ${open.id}.`)).toBeVisible();
++
++  openSidebarThreadHoverPreview({
++    threadRef: scopeThreadRef(ENVIRONMENT_ID, archived.id),
++    row: document.body,
++    anchorRight: 260,
++    anchorTop: 200,
++    onOpenThread: () => {},
++  });
++
++  const preview = page.getByTestId("sidebar-thread-hover-preview");
++  await expect.element(preview.getByText(`Answer 0 for ${archived.id}.`)).toBeVisible();
++  await expect.element(preview.getByText("This thread is archived")).toBeVisible();
++});
+diff --git a/apps/web/src/components/sidebar/ThreadPreviewChat.tsx b/apps/web/src/components/sidebar/ThreadPreviewChat.tsx
+index 2208b1b8ab..8b862c4c05 100644
+--- a/apps/web/src/components/sidebar/ThreadPreviewChat.tsx
++++ b/apps/web/src/components/sidebar/ThreadPreviewChat.tsx
+@@ -3,7 +3,7 @@ import { T } from "gt-react";
+ import { lazy, Suspense, useEffect, useState } from "react";
+ 
+ import { ComposerHandleContext } from "~/composerHandleContext";
+-import { useQuietThreadShell } from "~/state/entities";
++import { useQuietThreadShell, useThreadUpdatedAt } from "~/state/entities";
+ import { BackgroundThreadContext } from "../chat/backgroundThread";
+ 
+ const ChatView = lazy(() => import("../ChatView"));
+@@ -46,7 +46,9 @@ function LoadedThreadPreviewChat({
+   onClose,
+ }: Parameters<typeof ThreadPreviewChat>[0]) {
+   const shell = useQuietThreadShell(threadRef);
+-  if (shell === null) return loadingThread;
++  // No thread list holds an archived thread, so wait for its own data instead.
++  const unlistedUpdatedAt = useThreadUpdatedAt(shell === null ? threadRef : null);
++  if (shell === null && unlistedUpdatedAt === null) return loadingThread;
+   return (
+     <Suspense fallback={loadingThread}>
+       <BackgroundThreadContext value>

@@ -90,6 +90,7 @@ Each entry links its folder and its branch in the [fork](https://github.com/mate
 | [Hover Previews on Ctrl](patches/frontend/zzzzzzz-hover-previews-on-ctrl) · [branch](https://github.com/mateusfbsoares/t3code/tree/zzzzzzz-hover-previews-on-ctrl) | Sidebar previews open only while you hold Ctrl (a setting), Escape closes every hover card, the open thread's title has no card, and the Ctrl+K preview looks like the sidebar's. |
 | [Tab Preview Wrapping](patches/frontend/zzzzzzzz-tab-preview-wrapping) · [branch](https://github.com/mateusfbsoares/t3code/tree/zzzzzzzz-tab-preview-wrapping) | In sidebar tab, group and usage row lists, a thread's details wrap below its title instead of squeezing it. |
 | [Now Tab Preview](patches/frontend/zzzzzzzzz-now-tab-preview) · [branch](https://github.com/mateusfbsoares/t3code/tree/zzzzzzzzz-now-tab-preview) | Hold Ctrl over a **Now** tab to see the same thread preview as on a sidebar row. |
+| [Archived Thread Preview](patches/frontend/zzzzzzzzzz-archived-thread-preview) | The hover preview of an archived thread shows its conversation instead of staying on "Loading thread…". |
 
 | Server (the installer does not apply these) | What changes |
 | --- | --- |
