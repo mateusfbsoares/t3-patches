@@ -20,3 +20,5 @@ Working and Snoozed already listed groups and subgroups. Two things stay in Inbo
 Requires [Sidebar Tabs](../sidebar-tabs), [Thread Subgroups](../workspace-thread-subgroups) and [Nested Subgroups](../zzzzzzzzzzz-nested-subgroups). Made on top of the whole patch set, so it applies last. Run `./install.sh` from the repository root to apply all patches, then [activate the frontend](../../../README.md#activate-once).
 
 **Retire when** an official nightly groups threads in every sidebar tab.
+
+[Fork branch](https://github.com/mateusfbsoares/t3code/tree/zzzzzzzzzzzz-groups-in-all-tabs)
