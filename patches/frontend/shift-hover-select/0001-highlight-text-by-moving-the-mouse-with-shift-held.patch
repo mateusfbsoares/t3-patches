@@ -535,21 +535,15 @@ index 0000000000..f2a7c5a3ee
 +    listening.abort();
 +  };
 +}
-diff --git a/docs/user/keyboard-focus.md b/docs/user/keyboard-focus.md
-index 9ed9587c7f..92ce234822 100644
---- a/docs/user/keyboard-focus.md
-+++ b/docs/user/keyboard-focus.md
-@@ -17,6 +17,13 @@ In a web browser, plain `F6` may focus the browser toolbar. Use `mod+F6` and `mo
- - `F2`: Renames the focused thread.
- - `Shift+F10` (or Context Menu key): Opens the focused thread's menu (`Esc` closes it).
+diff --git a/docs/user/composer.md b/docs/user/composer.md
+index 39db91729d..f52bdaccaf 100644
+--- a/docs/user/composer.md
++++ b/docs/user/composer.md
+@@ -14,6 +14,7 @@ Open a file chip to preview. **Unlock** uses the password on your device. Save a
+ ## Reference work
  
-+## Highlight text without clicking
-+
-+Point at the start of the text, hold `Shift` and move the mouse, then let go of `Shift`. The highlight works like one made by dragging, so you can copy or [cite](./composer.md#quote-an-assistant-response) it.
-+
-+- Scroll the wheel while holding `Shift` to reach more text.
-+- `Esc` before letting go puts back what was selected before. So does typing a capital letter.
-+
- ## Focus behavior
- 
- - Closing the command palette returns focus to the composer in chat (or the previous control elsewhere).
+ - Select reply or plan text and choose **Cite**. Select the quote to add a comment. Change live formatting in **Settings → Chat → Rich text composer**.
++- To highlight without clicking, point at the start, hold `Shift`, move the mouse and let go. Scroll while holding to reach more text. `Esc` before letting go, or typing a capital letter, restores the previous selection.
+ - On web and desktop, press the [dictation shortcut](./voice-input.md) with reply text selected to open its citation comment and record there. Enter finishes and saves it.
+ - Type `@` for a thread, project path or model. A mention leaves the workspace and model unchanged. Agents read referenced threads on demand. Dragging a thread from an unlinked environment attaches a transcript instead.
+ - On web and desktop, type `#` and a PR number or search term.

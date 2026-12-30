@@ -1,8 +1,8 @@
 diff --git a/apps/web/src/components/Sidebar.browser.test.tsx b/apps/web/src/components/Sidebar.browser.test.tsx
-index f900975f..4730f7ac 100644
+index 33545b6fd5..bb620d446e 100644
 --- a/apps/web/src/components/Sidebar.browser.test.tsx
 +++ b/apps/web/src/components/Sidebar.browser.test.tsx
-@@ -33,7 +33,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
+@@ -29,7 +29,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
  import { page, userEvent } from "vite-plus/test/browser";
  import { useState } from "react";
  
@@ -11,7 +11,7 @@ index f900975f..4730f7ac 100644
  import { openCommandPalette } from "../commandPaletteBus";
  import { DraftId, useComposerDraftStore } from "../composerDraftStore";
  import { makeThreadFixture } from "../test-fixtures";
-@@ -113,6 +113,12 @@ function project(id: string): Project {
+@@ -110,6 +110,12 @@ function project(id: string): Project {
    };
  }
  
@@ -24,7 +24,7 @@ index f900975f..4730f7ac 100644
  describe("sidebar header new thread", () => {
    it.each([
      { mode: "normal", count: 2, shift: false, picker: true },
-@@ -867,14 +873,9 @@ describe("sidebar settled pagination", () => {
+@@ -1040,14 +1046,9 @@ describe("sidebar settled pagination", () => {
          <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
        </SidebarProvider>,
      );
@@ -41,7 +41,7 @@ index f900975f..4730f7ac 100644
      const retryButton = screen.getByRole("button", {
        name: "Could not load older threads. Retry",
        exact: true,
-@@ -923,14 +924,9 @@ describe("sidebar settled pagination", () => {
+@@ -1096,14 +1097,9 @@ describe("sidebar settled pagination", () => {
          <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
        </SidebarProvider>,
      );
@@ -58,7 +58,7 @@ index f900975f..4730f7ac 100644
      const more = () =>
        screen.container.querySelector<HTMLButtonElement>('[data-sidebar-row="settled:more"]')!;
      await expect.poll(() => more()).not.toBeNull();
-@@ -963,18 +959,10 @@ describe("sidebar settled placement", () => {
+@@ -1136,18 +1132,10 @@ describe("sidebar settled placement", () => {
          <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
        </SidebarProvider>,
      );
@@ -79,7 +79,7 @@ index f900975f..4730f7ac 100644
        .toBe(1);
    });
  
-@@ -1005,14 +993,9 @@ describe("sidebar settled placement", () => {
+@@ -1178,14 +1166,9 @@ describe("sidebar settled placement", () => {
      await using _restore = {
        [Symbol.asyncDispose]: async () => __setClientSettingsForTests(previousSettings),
      };
@@ -96,7 +96,7 @@ index f900975f..4730f7ac 100644
      await expect.poll(settledRow).not.toBeNull();
  
      expect(settledRow()!.querySelector('[data-slot="project-monogram"]')).toBeNull();
-@@ -1244,7 +1227,12 @@ describe("sidebar thread card layout", () => {
+@@ -1417,7 +1400,12 @@ describe("sidebar thread card layout", () => {
      stack.defer(() => style.remove());
      const previousSettings = getClientSettings();
      stack.defer(() => __setClientSettingsForTests(previousSettings));
@@ -110,7 +110,7 @@ index f900975f..4730f7ac 100644
      const shortProject = project("web");
      const longName = "a-project-name-long-enough-to-crowd-any-line-it-is-placed-on";
      const remoteId = EnvironmentId.make("remote");
-@@ -1341,8 +1329,6 @@ describe("sidebar thread card layout", () => {
+@@ -1514,8 +1502,6 @@ describe("sidebar thread card layout", () => {
          </div>
        </SidebarProvider>,
      );
@@ -119,7 +119,7 @@ index f900975f..4730f7ac 100644
      for (const state of states) {
        await expect.element(screen.getByText(thread(state).title).first()).toBeVisible();
      }
-@@ -1508,10 +1494,7 @@ describe("sidebar thread card layout", () => {
+@@ -1681,10 +1667,7 @@ describe("sidebar thread card layout", () => {
        </SidebarProvider>,
      );
  
@@ -131,7 +131,7 @@ index f900975f..4730f7ac 100644
  
      await expect.element(screen.getByText(workingWithSubagents.title)).toBeVisible();
      await expect.element(screen.getByText(workingWithoutSubagents.title)).toBeVisible();
-@@ -1534,7 +1517,7 @@ describe("sidebar thread group collapse", () => {
+@@ -1707,7 +1690,7 @@ describe("sidebar thread group collapse", () => {
    // regression: #51884 toggling a group in Snoozed collapsed the same group in Active above it
    it("expands a group in Snoozed without collapsing it in Active", async () => {
      using stack = new DisposableStack();
@@ -140,7 +140,7 @@ index f900975f..4730f7ac 100644
        const previous = window.localStorage.getItem(key);
        stack.defer(() =>
          previous === null
-@@ -1543,7 +1526,6 @@ describe("sidebar thread group collapse", () => {
+@@ -1716,7 +1699,6 @@ describe("sidebar thread group collapse", () => {
        );
      }
      window.localStorage.removeItem("t3code:sidebar:collapsed-groups");
@@ -148,7 +148,7 @@ index f900975f..4730f7ac 100644
  
      const proj = project("t3code");
      const group = { id: "shared-group", name: "Shared Group" };
-@@ -1590,10 +1572,12 @@ describe("sidebar thread group collapse", () => {
+@@ -1763,21 +1745,22 @@ describe("sidebar thread group collapse", () => {
        screen.container.querySelector<HTMLButtonElement>(
          `button[data-sidebar-row="group:${section}:shared-group"]`,
        )!;
@@ -159,6 +159,22 @@ index f900975f..4730f7ac 100644
 -    expect(heading("active").getAttribute("aria-expanded")).toBe("true");
 +    await screen.getByTestId("sidebar-tab-inbox").click();
 +    await expect.element(heading("active")).toHaveAttribute("aria-expanded", "true");
-   });
- });
  
+-    // A bulk delete must spare selected rows the heading hides.
++    // A bulk delete must spare selected rows the list hides, here behind another tab.
+     const selection = useThreadSelectionStore.getState();
+     stack.defer(() => selection.clearSelection());
+     const modifier = isMacPlatform(navigator.platform) ? "Meta" : "Control";
+-    for (const id of ["active-1", "snoozed-1"]) {
+-      await userEvent.click(screen.getByText(id, { exact: true }), { modifiers: [modifier] });
+-    }
++    await userEvent.click(screen.getByText("active-1", { exact: true }), { modifiers: [modifier] });
++    await screen.getByTestId("sidebar-tab-snoozed").click();
++    await userEvent.click(screen.getByText("snoozed-1", { exact: true }), { modifiers: [modifier] });
+     expect(useThreadSelectionStore.getState().selectedThreadKeys.size).toBe(2);
+-    await userEvent.click(heading("snoozed"));
+-    await expect.element(heading("snoozed")).toHaveAttribute("aria-expanded", "false");
++    await screen.getByTestId("sidebar-tab-inbox").click();
+     await userEvent.click(screen.getByText("active-1", { exact: true }), { button: "right" });
+     await expect.element(page.getByText("Delete (1)", { exact: true })).toBeVisible();
+     await userEvent.keyboard("{Escape}");

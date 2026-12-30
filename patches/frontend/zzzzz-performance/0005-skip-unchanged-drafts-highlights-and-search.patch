@@ -1,7 +1,9 @@
 diff --git a/apps/web/src/components/ChatView.browser.test.tsx b/apps/web/src/components/ChatView.browser.test.tsx
+index a32ff8a1db..ab1b14c9b3 100644
 --- a/apps/web/src/components/ChatView.browser.test.tsx
 +++ b/apps/web/src/components/ChatView.browser.test.tsx
-@@ -471,5 +471,6 @@
+@@ -621,7 +621,8 @@ it.each(["image only", "text with an image"] as const)(
+     await expect.element(page.getByRole("img", { name: "shot.png" })).toBeVisible();
      if (kind === "text with an image") await insertText("Describe this");
      await userEvent.keyboard("{Enter}");
 -    await vi.waitFor(() => expect(launch.calls).toHaveLength(1));
@@ -9,7 +11,11 @@ diff --git a/apps/web/src/components/ChatView.browser.test.tsx b/apps/web/src/co
 +    await vi.waitFor(() => expect(launch.calls).toHaveLength(1), { timeout: 10_000 });
      await userEvent.keyboard("next draft");
      await expect.element(editor).toHaveTextContent("next draft");
-@@ -1445,7 +1446,10 @@
+     launch.release();
+@@ -1613,11 +1614,14 @@ it("recovers a saved voice recording from IndexedDB when reloaded mid-upload", a
+   await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+   await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+ 
 -  await vi.waitFor(() => {
 -    const recovered = useComposerDraftStore.getState().getComposerDraft(threadRef)?.files[0];
 -    expect(recovered?.file).toBeInstanceOf(File);
@@ -25,11 +31,12 @@ diff --git a/apps/web/src/components/ChatView.browser.test.tsx b/apps/web/src/co
 +  );
    await expect.element(page.getByText("Attach again")).not.toBeInTheDocument();
  });
+ 
 diff --git a/apps/web/src/components/CommandPalette.tsx b/apps/web/src/components/CommandPalette.tsx
-index 8aba3bb258..209accfc00 100644
+index b0f9d06f0e..4aa0940467 100644
 --- a/apps/web/src/components/CommandPalette.tsx
 +++ b/apps/web/src/components/CommandPalette.tsx
-@@ -318,6 +318,22 @@ const ADD_PROJECT_ENTRY_GROUP = "add-project";
+@@ -319,6 +319,22 @@ const ADD_PROJECT_ENTRY_GROUP = "add-project";
  const NEW_THREAD_IN_GROUP = "projects";
  const latestProjectOpen = new Map<DraftId | null, symbol>();
  
@@ -52,7 +59,7 @@ index 8aba3bb258..209accfc00 100644
  /** The submenu an open intent starts in; its groups resolve while rendering. */
  function openIntentView(
    intent: CommandPaletteOpenIntent | null,
-@@ -486,7 +502,9 @@ function OpenCommandPaletteDialog(props: {
+@@ -488,7 +504,9 @@ function OpenCommandPaletteDialog(props: {
    const deferredQuery = enteredSearch === searchState ? query : lazyQuery;
    const isActionsOnly = deferredQuery.startsWith(">");
    const [highlight] = useState(createPaletteHighlight);
@@ -63,7 +70,7 @@ index 8aba3bb258..209accfc00 100644
    const [interactedSearchQuery, setInteractedSearchQuery] = useState<string | null>(null);
    const resultListRef = useRef<LegendListRef | null>(null);
    // A pushed view drops the typed highlight until the user moves it again.
-@@ -498,6 +516,7 @@ function OpenCommandPaletteDialog(props: {
+@@ -500,6 +518,7 @@ function OpenCommandPaletteDialog(props: {
      setHighlightedItemValue(null);
    }
    function highlightItem(value: string | null): void {
@@ -71,7 +78,7 @@ index 8aba3bb258..209accfc00 100644
      setHighlightedItemValue(value);
      if (value === "action:open-thread-pull-requests") preloadThreadPullRequestsPanel();
    }
-@@ -2336,22 +2355,23 @@ function OpenCommandPaletteDialog(props: {
+@@ -2337,22 +2356,23 @@ function OpenCommandPaletteDialog(props: {
      pendingAddProjects.current.set(key, submission);
      addProjectSubmission.current = submission;
      const isLatest = () => addProjectSubmission.current === submission;
@@ -111,7 +118,7 @@ index 8aba3bb258..209accfc00 100644
    };
    const addProjectForEnvironment = async (
      input: AddProjectInput,
-@@ -2462,22 +2482,42 @@ function OpenCommandPaletteDialog(props: {
+@@ -2463,22 +2483,42 @@ function OpenCommandPaletteDialog(props: {
        );
        return;
      }
@@ -170,7 +177,7 @@ index 8aba3bb258..209accfc00 100644
          toastManager.add(
            stackedThreadToast({
              type: "error",
-@@ -2485,29 +2525,10 @@ function OpenCommandPaletteDialog(props: {
+@@ -2486,29 +2526,10 @@ function OpenCommandPaletteDialog(props: {
              description: thrownErrorMessage(error, messages) ?? gt`An error occurred.`,
            }),
          );
@@ -203,7 +210,7 @@ index 8aba3bb258..209accfc00 100644
    };
  
    const submitBrowseFolder = async (rawCwd: string, closeProjectView?: () => void) => {
-@@ -2600,23 +2621,24 @@ function OpenCommandPaletteDialog(props: {
+@@ -2606,23 +2627,24 @@ function OpenCommandPaletteDialog(props: {
        return;
      }
      const closeProjectView = captureProjectViewClose();
@@ -245,11 +252,13 @@ index 8aba3bb258..209accfc00 100644
    }
  
    function getDefaultCloneDestination(
-@@ -2792,67 +2814,68 @@ function OpenCommandPaletteDialog(props: {
+@@ -2816,69 +2838,70 @@ function OpenCommandPaletteDialog(props: {
  
      const paletteAtStart = useCommandPaletteStore.getState();
      const flowGeneration = cloneLookupGeneration.current;
 -    using projectOpen = captureProjectOpen();
+     browseNavigation.invalidate();
+     setPendingBrowseItemValue(null);
 -    setIsRemoteProjectCloning(true);
 -    const startResult = await startProjectClone({
 -      environmentId: addProjectCloneFlow.environmentId,
@@ -515,10 +524,10 @@ index 84846cc181..61edf76f99 100644
      return () => {
        clearInterval(timer);
 diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
-index 3d577513ef..6301ace951 100644
+index 4da7ac995c..4bb500e80d 100644
 --- a/apps/web/src/components/Sidebar.tsx
 +++ b/apps/web/src/components/Sidebar.tsx
-@@ -605,6 +605,92 @@ function useSidebarArchivedThreads(
+@@ -621,6 +621,92 @@ function useSidebarArchivedThreads(
    );
  }
  
@@ -611,7 +620,7 @@ index 3d577513ef..6301ace951 100644
  // Separate hooks cache maps independently of later Sidebar hooks and preserve dnd-kit inputs.
  function useSidebarThreads(input: {
    readonly projectScopeKey: string | null;
-@@ -694,27 +780,8 @@ function useSidebarThreads(input: {
+@@ -714,27 +800,8 @@ function useSidebarThreads(input: {
      ],
    );
  
@@ -641,7 +650,7 @@ index 3d577513ef..6301ace951 100644
    // Older settled threads load in pages; the shelf lists them only as far as they are loaded.
    const olderSettledShelf = useOlderSettledShelf({
      scopes: resolveOlderSettledScopes({
-@@ -1490,7 +1557,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -1515,7 +1582,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
        );
      },
    });
@@ -649,7 +658,7 @@ index 3d577513ef..6301ace951 100644
    const manualProjectOrder = useClientSettings(
      (settings) => settings.sidebarProjectSortOrder === "manual",
    );
-@@ -1520,10 +1586,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -1544,10 +1610,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
    );
    const environmentMachineById = useEnvironmentMachines();
    const projectGroupsRef = useRef(projectGroups);
@@ -660,7 +669,7 @@ index 3d577513ef..6301ace951 100644
    // Hold dropped rows until server placement is confirmed; block another pickup from replacing the hold.
    const [optimisticDrop, setOptimisticDrop] = useState<SidebarOptimisticDrop | null>(null);
    const threadSearchInputRef = useRef<HTMLInputElement>(null);
-@@ -1538,9 +1601,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -1562,9 +1625,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
    const isSearchHighlightMoved = useStore(searchHighlight, ({ key }) => key !== null);
    const [lostSearchHighlightKey, setLostSearchHighlightKey] = useState<string | null>(null);
    const clearSearchHighlight = () => searchHighlight.setState({ key: null, scrollIntoView: true });
@@ -671,7 +680,7 @@ index 3d577513ef..6301ace951 100644
    const queuePendingFileDrop = useSidebarPendingFileDropStore((s) => s.queuePendingFileDrop);
    const clearPendingFileDrop = useSidebarPendingFileDropStore((s) => s.clearPendingFileDrop);
    const [renamingThreadRef, setRenamingThreadRef] = useState<ScopedThreadRef | null>(null);
-@@ -1616,35 +1677,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -1643,35 +1704,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
      setPersistedProjectScopeKeys(keys);
      scrollSidebarToTop(sidebarContentRef.current);
    });
@@ -713,7 +722,7 @@ index 3d577513ef..6301ace951 100644
    const routeRowThreadKey =
      routeThreadRef === null
        ? null
-@@ -1879,6 +1920,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -1906,6 +1947,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
      },
    );
  
@@ -721,7 +730,7 @@ index 3d577513ef..6301ace951 100644
    const {
      pinnedThreads,
      draggableThreadKeys,
-@@ -1923,12 +1965,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -1952,12 +1994,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
      delegatedUnderParent,
      routeRowThreadKey,
      departingThreadKey,
@@ -1607,10 +1616,10 @@ index 9187a5fb4d..44fafc5fad 100644
  
  function createRunSnapshot(runId: RunId) {
 diff --git a/apps/web/src/components/files/BrowserDocumentFrame.tsx b/apps/web/src/components/files/BrowserDocumentFrame.tsx
-index 77c7af2394..cedfe1e1a9 100644
+index af1885b04a..5cf30e7c7c 100644
 --- a/apps/web/src/components/files/BrowserDocumentFrame.tsx
 +++ b/apps/web/src/components/files/BrowserDocumentFrame.tsx
-@@ -441,7 +441,7 @@ export function HtmlRenderDocument(props: {
+@@ -456,7 +456,7 @@ export function HtmlRenderDocument(props: {
        "*",
      );
    };
@@ -1619,7 +1628,7 @@ index 77c7af2394..cedfe1e1a9 100644
    const postTheme = () => {
      frameRef.current?.contentWindow?.postMessage(htmlRenderThemeMessage(theme), "*");
    };
-@@ -640,7 +640,7 @@ export function HtmlRenderDocument(props: {
+@@ -655,7 +655,7 @@ export function HtmlRenderDocument(props: {
            // Covers a theme change that landed while the page was loading.
            postTheme();
            postShortcuts();
@@ -2007,7 +2016,7 @@ index 5a091cc30f..13bdd33bda 100644
      () => false,
    );
 diff --git a/apps/web/src/composerDraftStore.test.ts b/apps/web/src/composerDraftStore.test.ts
-index 710c9a3451..9dbf74dc96 100644
+index 70d792ad75..64278f244a 100644
 --- a/apps/web/src/composerDraftStore.test.ts
 +++ b/apps/web/src/composerDraftStore.test.ts
 @@ -86,6 +86,8 @@ import {
@@ -2019,7 +2028,7 @@ index 710c9a3451..9dbf74dc96 100644
    useComposerDraftStore,
    DraftId,
  } from "./composerDraftStore";
-@@ -1007,6 +1009,34 @@ describe("composerDraftStore project draft thread mapping", () => {
+@@ -1027,6 +1029,34 @@ describe("composerDraftStore project draft thread mapping", () => {
      resetComposerDraftStore();
    });
  
@@ -2055,7 +2064,7 @@ index 710c9a3451..9dbf74dc96 100644
      const store = useComposerDraftStore.getState();
      const localThreadRef = scopeThreadRef(TEST_ENVIRONMENT_ID, threadId);
 diff --git a/apps/web/src/composerDraftStore.ts b/apps/web/src/composerDraftStore.ts
-index 22996b55b2..1af92b3352 100644
+index ec73b4c62c..b9e8ae6202 100644
 --- a/apps/web/src/composerDraftStore.ts
 +++ b/apps/web/src/composerDraftStore.ts
 @@ -121,6 +121,7 @@ import {
@@ -2146,7 +2155,7 @@ index 22996b55b2..1af92b3352 100644
          },
          getPromotedDraftRedirect: (draftId) => get().promotedDraftRedirects[draftId] ?? null,
          getDraftThread: (threadRef) => {
-@@ -5261,12 +5265,47 @@ export function useThreadHasUnsentDraft(threadRef: ScopedThreadRef | null): bool
+@@ -5266,12 +5270,47 @@ export function useThreadHasUnsentDraft(threadRef: ScopedThreadRef | null): bool
    return useUnsentDraftKeysStore((state) => (key === null ? false : state.keys.has(key)));
  }
  
@@ -2653,7 +2662,7 @@ index fd80f84db9..fcf4b3fad0 100644
  }
  
 diff --git a/packages/client-runtime/src/state/threadShell.test.ts b/packages/client-runtime/src/state/threadShell.test.ts
-index e71d93509c..2ee58a44fa 100644
+index 44fde51245..4f23255076 100644
 --- a/packages/client-runtime/src/state/threadShell.test.ts
 +++ b/packages/client-runtime/src/state/threadShell.test.ts
 @@ -22,7 +22,7 @@ import type { EnvironmentConnectionPhase } from "../connection/presentation.ts";
@@ -2674,7 +2683,7 @@ index e71d93509c..2ee58a44fa 100644
        expect(renamed[1]?.title).toBe("Renamed");
  
 diff --git a/packages/client-runtime/src/state/threadShell.ts b/packages/client-runtime/src/state/threadShell.ts
-index 8f9d85086d..7933e99e4c 100644
+index 375efb6ab4..c10bb831ee 100644
 --- a/packages/client-runtime/src/state/threadShell.ts
 +++ b/packages/client-runtime/src/state/threadShell.ts
 @@ -16,7 +16,11 @@ import * as Option from "effect/Option";
@@ -2690,7 +2699,7 @@ index 8f9d85086d..7933e99e4c 100644
  
  import type { EnvironmentThreadShell, PendingSubagentRequest, WorkingSideChat } from "./models.ts";
  import {
-@@ -435,7 +439,20 @@ function quietRows<Row>(
+@@ -443,7 +447,20 @@ function quietRows<Row>(
    const rows = Atom.make((get) => {
      const live = get(source);
      const previous = Option.getOrNull(get.self<{ live: typeof live; quiet: typeof live }>());
@@ -2712,7 +2721,7 @@ index 8f9d85086d..7933e99e4c 100644
      let byKey: Map<string, Row> | undefined;
      const quiet = live.map((row, index) => {
        let held = previous.quiet[index];
-@@ -448,9 +465,9 @@ function quietRows<Row>(
+@@ -456,9 +473,9 @@ function quietRows<Row>(
        }
        return held !== undefined && held !== row && same(held, row) ? held : row;
      });
@@ -2724,7 +2733,7 @@ index 8f9d85086d..7933e99e4c 100644
  }
  
  const shellKey = (thread: EnvironmentThreadShell) =>
-@@ -1331,11 +1348,12 @@ export function createEnvironmentThreadShellAtoms(input: {
+@@ -1339,11 +1356,12 @@ export function createEnvironmentThreadShellAtoms(input: {
          );
        }
      }
@@ -2742,7 +2751,7 @@ index 8f9d85086d..7933e99e4c 100644
  
    // Point reads and threadShellsAtom stay complete, so code that asks whether a thread
    // exists (outboxes, drafts, removals) never mistakes a hidden thread for a missing one.
-@@ -1432,15 +1450,19 @@ export function createEnvironmentThreadShellAtoms(input: {
+@@ -1440,15 +1458,19 @@ export function createEnvironmentThreadShellAtoms(input: {
      const threads = get(threadShellsAtom);
      const hidden = get(hiddenThreadKeysAtom);
      const movedCopies = get(movedCopyKeysAtom);
@@ -2771,7 +2780,7 @@ index 8f9d85086d..7933e99e4c 100644
  
    const quietThreadShellsAtom = quietRows(
      visibleThreadShellsAtom,
-@@ -1515,11 +1537,12 @@ export function createEnvironmentThreadShellAtoms(input: {
+@@ -1523,11 +1545,12 @@ export function createEnvironmentThreadShellAtoms(input: {
        next.length = 0;
        next.push(...listed);
      }

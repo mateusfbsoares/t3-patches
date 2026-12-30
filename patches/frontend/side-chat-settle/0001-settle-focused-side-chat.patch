@@ -1,5 +1,5 @@
 diff --git a/apps/web/src/components/ChatView.tsx b/apps/web/src/components/ChatView.tsx
-index eb48213e8d..7afeb73b17 100644
+index 2ac2c7c500..8d39f9979e 100644
 --- a/apps/web/src/components/ChatView.tsx
 +++ b/apps/web/src/components/ChatView.tsx
 @@ -542,6 +542,8 @@ type ChatViewProps =
@@ -27,7 +27,7 @@ index eb48213e8d..7afeb73b17 100644
    } = props;
    const embedded = parentPanel !== undefined;
    const view = useOwnerWindow();
-@@ -2985,6 +2989,7 @@ export default function ChatView(props: ChatViewProps) {
+@@ -3004,6 +3008,7 @@ export default function ChatView(props: ChatViewProps) {
      beginLocalDispatch,
      resetLocalDispatch,
      scrollToEnd,
@@ -36,7 +36,7 @@ index eb48213e8d..7afeb73b17 100644
    });
    const originLink = (() => {
 diff --git a/apps/web/src/components/chat/SideThreadPane.tsx b/apps/web/src/components/chat/SideThreadPane.tsx
-index 49ac113ffd..2721255b7c 100644
+index c46a6c46ce..f2881503fe 100644
 --- a/apps/web/src/components/chat/SideThreadPane.tsx
 +++ b/apps/web/src/components/chat/SideThreadPane.tsx
 @@ -212,8 +212,6 @@ export default function SideThreadPane(props: {
@@ -66,7 +66,7 @@ index 49ac113ffd..2721255b7c 100644
        className="flex h-full min-h-0 flex-col outline-none"
      >
        {isSideChat ? (
-@@ -511,6 +502,7 @@ export default function SideThreadPane(props: {
+@@ -522,6 +513,7 @@ export default function SideThreadPane(props: {
                  threadId={threadId}
                  routeKind="server"
                  embedded={props.parentPanel}
@@ -75,10 +75,10 @@ index 49ac113ffd..2721255b7c 100644
              </div>
            </ComposerHandleContext>
 diff --git a/apps/web/src/components/chat/ThreadRelationshipsControl.browser.test.tsx b/apps/web/src/components/chat/ThreadRelationshipsControl.browser.test.tsx
-index d2b44b4785..84fda2dabd 100644
+index acdac742a2..ecc5a7f3d5 100644
 --- a/apps/web/src/components/chat/ThreadRelationshipsControl.browser.test.tsx
 +++ b/apps/web/src/components/chat/ThreadRelationshipsControl.browser.test.tsx
-@@ -438,3 +438,28 @@ it("formats subagent tooltip previews as plain text and hides completion placeho
+@@ -440,3 +440,28 @@ it("formats subagent tooltip previews as plain text and hides completion placeho
    const placeholderTooltip = await waitForTooltip("Placeholder child");
    expect(placeholderTooltip).not.toContain("Child task ended with status completed");
  });
@@ -108,10 +108,10 @@ index d2b44b4785..84fda2dabd 100644
 +  await expect.element(screen.getByText("Answered")).toBeVisible();
 +});
 diff --git a/apps/web/src/components/chat/ThreadRelationshipsControl.tsx b/apps/web/src/components/chat/ThreadRelationshipsControl.tsx
-index defaf770c1..464e540881 100644
+index 09a2e4f08a..71896a3503 100644
 --- a/apps/web/src/components/chat/ThreadRelationshipsControl.tsx
 +++ b/apps/web/src/components/chat/ThreadRelationshipsControl.tsx
-@@ -51,6 +51,7 @@ import {
+@@ -48,6 +48,7 @@ import {
    ArrowRightIcon,
    BotIcon,
    ChevronDownIcon,
@@ -119,7 +119,7 @@ index defaf770c1..464e540881 100644
    CornerLeftUpIcon,
    GitForkIcon,
    MessagesSquareIcon,
-@@ -190,12 +191,14 @@ const isFinishedAgentStatus = (status: string | null | undefined) =>
+@@ -189,12 +190,14 @@ const isFinishedAgentStatus = (status: string | null | undefined) =>
  
  function ThreadLineageGroup<Row extends LineageRow>(props: {
    readonly label: string | null;
@@ -134,7 +134,7 @@ index defaf770c1..464e540881 100644
    const expanded = props.onExpandedChange ? props.expanded : uncontrolledExpanded;
    const [visibleCount, setVisibleCount] = useState(THREAD_LINEAGE_INITIAL_COUNT);
    const { visibleRows, hiddenCount } = resolveThreadLineageWindow(props.rows, visibleCount);
-@@ -215,7 +218,7 @@ function ThreadLineageGroup<Row extends LineageRow>(props: {
+@@ -214,7 +217,7 @@ function ThreadLineageGroup<Row extends LineageRow>(props: {
              else setUncontrolledExpanded(next);
            }}
          >
@@ -143,7 +143,7 @@ index defaf770c1..464e540881 100644
            <span className={cn(THREAD_DETAILS_PANEL_LABEL_CLASS, "min-w-0 flex-1 truncate")}>
              {props.label}
            </span>
-@@ -823,6 +826,12 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
+@@ -838,6 +841,12 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
        // Disconnect lives in this heading, so a thread with only side chats still shows it.
        (canDetach && sideChats.length > 0));
    const sideChatsVisible = props.showSideChats && sideChats.length > 0;
@@ -156,7 +156,7 @@ index defaf770c1..464e540881 100644
    const runningSideChats = sideChats.filter(({ edge }) => edge.status === "running").length;
  
    if (!lineageVisible && !sideChatsVisible) {
-@@ -1332,11 +1341,20 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
+@@ -1348,11 +1357,20 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
            <ThreadLineageGroup
              key={`${scopedThreadKey(ref)}:side-chats`}
              label={null}
@@ -179,10 +179,10 @@ index defaf770c1..464e540881 100644
        ) : null}
      </TooltipProvider>
 diff --git a/apps/web/src/components/chat/useChatShortcuts.browser.test.tsx b/apps/web/src/components/chat/useChatShortcuts.browser.test.tsx
-index 72d1846756..a1e16ef58a 100644
+index 8ce44cc839..cdf0e8ecf4 100644
 --- a/apps/web/src/components/chat/useChatShortcuts.browser.test.tsx
 +++ b/apps/web/src/components/chat/useChatShortcuts.browser.test.tsx
-@@ -87,6 +87,7 @@ function Chat(props: {
+@@ -88,6 +88,7 @@ function Chat(props: {
    queued?: string[];
    contextReads?: string[];
    copied?: string[];
@@ -190,7 +190,7 @@ index 72d1846756..a1e16ef58a 100644
    previewFocus?: boolean;
  }) {
    useChatShortcuts({
-@@ -98,6 +99,7 @@ function Chat(props: {
+@@ -99,6 +100,7 @@ function Chat(props: {
        ctrl("x", "thread.stop", true),
        ctrl("u", "usage.cost"),
        ctrl("c", "thread.copyReference", true),
@@ -198,7 +198,7 @@ index 72d1846756..a1e16ef58a 100644
        ...compileResolvedKeybindingsConfig([
          { key: "mod+e", command: "chat.find", when: "composerFocus" },
          { key: "ctrl+shift+enter", command: "thread.steerQueuedMessage" },
-@@ -136,6 +138,7 @@ function Chat(props: {
+@@ -137,6 +139,7 @@ function Chat(props: {
      commands: {
        "chat.find": () => void props.finds?.push("main"),
        "thread.copyReference": () => void props.copied?.push("main"),
@@ -206,7 +206,7 @@ index 72d1846756..a1e16ef58a 100644
        "thread.stop": () => void props.stops?.push("main"),
        "thread.steerQueuedMessage": () => void props.queued?.push("main steer"),
        "thread.editQueuedMessage": () => void props.queued?.push("main edit"),
-@@ -204,6 +207,7 @@ const sideChatKeybindings: ResolvedKeybindingsConfig = [
+@@ -205,6 +208,7 @@ const sideChatKeybindings: ResolvedKeybindingsConfig = [
    ctrl("m", "modelPicker.toggle", true),
    ctrl("x", "thread.stop", true),
    ctrl("c", "thread.copyReference", true),
@@ -214,7 +214,7 @@ index 72d1846756..a1e16ef58a 100644
    // The default find and queue rules, with ctrl for mod so they match on every platform.
    ...compileResolvedKeybindingsConfig([
      { key: "ctrl+f", command: "chat.find", when: "!terminalFocus && !previewFocus" },
-@@ -221,6 +225,7 @@ function SideChat(props: {
+@@ -222,6 +226,7 @@ function SideChat(props: {
    findCloses?: string[];
    queued?: string[];
    copied?: string[];
@@ -222,7 +222,7 @@ index 72d1846756..a1e16ef58a 100644
  }) {
    const [composerElement, setComposerElement] = useState<HTMLDivElement | null>(null);
    useChatShortcuts({
-@@ -250,6 +255,7 @@ function SideChat(props: {
+@@ -251,6 +256,7 @@ function SideChat(props: {
      commands: {
        "thread.stop": () => void props.stops.push("stop"),
        "thread.copyReference": () => void props.copied?.push("side"),
@@ -230,7 +230,7 @@ index 72d1846756..a1e16ef58a 100644
        "chat.find": () => void props.finds?.push("side"),
        "thread.steerQueuedMessage": () => void props.queued?.push("side steer"),
        "thread.editQueuedMessage": () => void props.queued?.push("side edit"),
-@@ -497,6 +503,24 @@ it("runs thread.copyReference for the side chat when focus is inside the side ch
+@@ -498,6 +504,24 @@ it("runs thread.copyReference for the side chat when focus is inside the side ch
    expect(copied).toEqual(["side", "main"]);
  });
  
@@ -256,10 +256,10 @@ index 72d1846756..a1e16ef58a 100644
    const stops: string[] = [];
    const findCloses: string[] = [];
 diff --git a/apps/web/src/components/chat/useChatShortcuts.ts b/apps/web/src/components/chat/useChatShortcuts.ts
-index 6f5e4de8c2..85f39c37b1 100644
+index 29cc428120..f26b378b63 100644
 --- a/apps/web/src/components/chat/useChatShortcuts.ts
 +++ b/apps/web/src/components/chat/useChatShortcuts.ts
-@@ -53,6 +53,7 @@ const SIDE_CHAT_OWN_COMMANDS: ReadonlySet<KeybindingCommand> = new Set([
+@@ -55,6 +55,7 @@ const SIDE_CHAT_OWN_COMMANDS: ReadonlySet<KeybindingCommand> = new Set([
    "chat.find",
    "thread.copyReference",
    "thread.toggleRead",
@@ -373,7 +373,7 @@ index be38215f3a..89f74107b9 100644
 +  },
 +);
 diff --git a/apps/web/src/components/chat/useThreadLifecycle.tsx b/apps/web/src/components/chat/useThreadLifecycle.tsx
-index a241e50632..a02068a291 100644
+index 6f348dc897..af3e34688a 100644
 --- a/apps/web/src/components/chat/useThreadLifecycle.tsx
 +++ b/apps/web/src/components/chat/useThreadLifecycle.tsx
 @@ -156,6 +156,8 @@ interface ThreadLifecycleInput {
@@ -393,7 +393,7 @@ index a241e50632..a02068a291 100644
      persistThreadSettingsForNextTurn,
    } = input;
    const gt = useGT();
-@@ -792,6 +795,22 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
+@@ -793,6 +796,22 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
      "thread.settle": ({ event }) => {
        if (eventDocument(event).querySelector(TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR) !== null)
          return false;
@@ -417,12 +417,15 @@ index a241e50632..a02068a291 100644
        // A held key would go on to settle the thread it opens; act on the first press only.
        if (event.repeat || !activeThreadShell || !activeThreadRef || !serverConfigLoaded) return;
 diff --git a/docs/user/thread-sidebar.md b/docs/user/thread-sidebar.md
-index ab50380b86..af84ecfa4a 100644
+index 41b2459ebb..ed373e359d 100644
 --- a/docs/user/thread-sidebar.md
 +++ b/docs/user/thread-sidebar.md
-@@ -155,4 +155,5 @@ Ask a quick side question about a thread without polluting its history. A side c
- - Side chats stay in their original project. To continue in another project, choose **Fork from this response** under a reply, then move the new thread. On web and desktop, **Context from** links back to the thread that supplied the side chat's context.
- - **Find later**: Listed under **Side chats** in thread details (web/desktop) or above the composer (mobile); hidden from the main sidebar.
- - **Bring results back**: Click **Add to chat** in the side chat, or `@`-mention its title in the parent composer (not readable by external OpenCode servers).
-+- **Settle**: With focus in a side chat (web/desktop), press the `thread.settle` key. Its tab closes and it moves under **Settled** in the **Side chats** list. Sending a message there, or choosing **Un-settle** in it, brings it back.
- - **Lifecycle**: Closing an unused side chat deletes it. Deleting or archiving the parent thread deletes or archives its side chats.
+@@ -51,6 +51,8 @@ Choose **Resume** in an empty composer after reset. If the provider gives a rese
+ 
+ On web or desktop send `/side <question>` or `/btw <question>`, or select reply text and choose **Ask in side chat**. The side chat shares the parent's folder, permissions and starting context. Find it under **Side chats** in thread details or above the mobile composer. Choose **Add to chat** to bring back results. Deleting or archiving the parent also affects its side chats.
+ 
++With focus in a side chat (web and desktop), the `thread.settle` key closes its tab and moves it under **Settled** in the **Side chats** list. Sending a message there, or choosing **Un-settle** in it, brings it back.
++
+ ![The right panel, highlighted, open beside a thread. Its + button opens a new tab: Browser, Terminal, Files, Diff, Pull request, Linked items, Device, or Side chat](./images/right-panel.webp)
+ 
+ Side chats and [subagents](./subagents.md) open beside the thread. Cmd/Ctrl-click to open in the main view. Change the default in **Settings → Chat**. For a separate desktop window enable **Settings → Labs → Thread pop-out windows** and choose **Pop out into window** from the thread menu.

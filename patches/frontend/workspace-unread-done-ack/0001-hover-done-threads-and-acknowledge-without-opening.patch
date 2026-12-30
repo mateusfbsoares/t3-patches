@@ -1,8 +1,8 @@
 diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
-index f5ee2faabf..db3d4cecd0 100644
+index 4681266c40..0e4378fea6 100644
 --- a/apps/web/src/components/Sidebar.tsx
 +++ b/apps/web/src/components/Sidebar.tsx
-@@ -5095,6 +5095,21 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -5123,6 +5123,21 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                  });
                              }}
                              hasWorkingThreads={workingGroups?.has(outline.group.id)}
@@ -24,7 +24,7 @@ index f5ee2faabf..db3d4cecd0 100644
                            />,
                          );
                          continue;
-@@ -5132,6 +5147,21 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -5160,6 +5175,21 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                optimisticDrop === null
                              }
                              canEdit={sub.members.length === 0 || canOperateThreads(sub.members)}
@@ -745,7 +745,7 @@ index c901012f12..f529e98d5f 100644
          <span
            className={cn(
 diff --git a/apps/web/src/components/sidebar/SidebarThreadRow.tsx b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
-index 80bcb155cb..03d274cfdc 100644
+index 684809c83e..00f3895c66 100644
 --- a/apps/web/src/components/sidebar/SidebarThreadRow.tsx
 +++ b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
 @@ -5,6 +5,7 @@ import { useAtomMount, useAtomValue } from "@effect/atom-react";
@@ -764,7 +764,7 @@ index 80bcb155cb..03d274cfdc 100644
    CheckIcon,
    CircleAlertIcon,
    CircleCheckIcon,
-@@ -1545,6 +1547,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -1585,6 +1587,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
      isSelected,
    });
    const isWokeStatus = topStatus?.icon === "woke";
@@ -772,7 +772,7 @@ index 80bcb155cb..03d274cfdc 100644
  
    const branchMismatch = resolveLocalCheckoutBranchMismatch({
      effectiveEnvMode: thread.worktreePath === null ? "local" : "worktree",
-@@ -1593,6 +1596,11 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -1633,6 +1636,11 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
    };
    const wokeAt = isWoke ? props.wokeAt : null;
    const handleDismissWoke = wokeAt === null ? null : () => onAcknowledgeWoke(threadRef, wokeAt);
@@ -784,7 +784,7 @@ index 80bcb155cb..03d274cfdc 100644
    const handleContextMenu = (event: ReactMouseEvent) => {
      event.preventDefault();
      onContextMenu(threadRef, { x: event.clientX, y: event.clientY }, contextMenuSourceOf(event));
-@@ -1712,7 +1720,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -1775,7 +1783,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
      variantAction === "unsnooze" && props.snoozedUntil !== null && props.snoozeSupported;
    if (snoozeHoverOpenRaw && !snoozeHoverSupported) setSnoozeHoverOpen(false);
    const snoozeHoverOpen = snoozeHoverOpenRaw && snoozeHoverSupported;
@@ -794,7 +794,7 @@ index 80bcb155cb..03d274cfdc 100644
    const jumpHintLabel = snoozeMenuOpen ? null : props.jumpLabel;
    const handlePrClick = (event: ReactMouseEvent<HTMLElement>, targetUrl?: string) => {
      const url = targetUrl ?? pr?.url ?? currentLinkedPr?.url;
-@@ -2259,8 +2268,26 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -2322,8 +2331,26 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
        case "time":
          return (
            // Inline, the status shrinks last rather than spilling, and its icon matches the line's text.
@@ -822,7 +822,7 @@ index 80bcb155cb..03d274cfdc 100644
            </span>
          );
        case "title":
-@@ -2453,7 +2480,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -2516,7 +2543,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
      const hoverControlRenders =
        variantAction === "unsnooze"
          ? props.snoozeSupported
@@ -832,7 +832,7 @@ index 80bcb155cb..03d274cfdc 100644
      return (
        <li
          data-thread-item={threadKey}
-@@ -2741,6 +2769,24 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -2806,6 +2834,24 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                        snoozeMenuOpen && "pointer-events-auto static opacity-100",
                      )}
                    >
@@ -856,8 +856,8 @@ index 80bcb155cb..03d274cfdc 100644
 +                    ) : null}
                      {showSnoozeButton ? (
                        <SnoozeMenuButton
-                         open={snoozeMenuOpen}
-@@ -2946,6 +2992,24 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+                         prepare={snoozePrepared}
+@@ -3014,6 +3060,24 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                          <XIcon className="size-3.5" />
                        </SharedTooltipTrigger>
                      ) : null}
@@ -881,4 +881,4 @@ index 80bcb155cb..03d274cfdc 100644
 +                    ) : null}
                      {showSnoozeButton ? (
                        <SnoozeMenuButton
-                         open={snoozeMenuOpen}
+                         prepare={snoozePrepared}

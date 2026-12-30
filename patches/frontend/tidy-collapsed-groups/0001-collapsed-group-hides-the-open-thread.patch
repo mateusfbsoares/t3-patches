@@ -1,10 +1,10 @@
 diff --git a/apps/web/src/components/Sidebar.browser.test.tsx b/apps/web/src/components/Sidebar.browser.test.tsx
-index 63833f5213..cd8b1ef157 100644
+index 11ee500960..0518b1d4b8 100644
 --- a/apps/web/src/components/Sidebar.browser.test.tsx
 +++ b/apps/web/src/components/Sidebar.browser.test.tsx
-@@ -1641,6 +1641,62 @@ describe("sidebar thread group collapse", () => {
-     await screen.getByTestId("sidebar-tab-inbox").click();
-     await expect.element(heading("active")).toHaveAttribute("aria-expanded", "true");
+@@ -1770,6 +1770,62 @@ describe("sidebar thread group collapse", () => {
+     await expect.element(page.getByText("Delete (1)", { exact: true })).toBeVisible();
+     await userEvent.keyboard("{Escape}");
    });
 +  it("hides the open thread with its collapsed group and marks the heading", async () => {
 +    using stack = new DisposableStack();
@@ -66,10 +66,10 @@ index 63833f5213..cd8b1ef157 100644
  
  describe("sidebar thread group rows", () => {
 diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
-index 16af3e3794..d411dec816 100644
+index ee9671116c..5da1bf9f8d 100644
 --- a/apps/web/src/components/Sidebar.tsx
 +++ b/apps/web/src/components/Sidebar.tsx
-@@ -659,7 +659,11 @@ function useSidebarThreads(input: {
+@@ -684,7 +684,11 @@ function useSidebarThreads(input: {
    const projectFolders =
      folderGroups === null
        ? null
@@ -82,7 +82,7 @@ index 16af3e3794..d411dec816 100644
            const collapsed = !resolveProjectExpanded(
              projectExpandedById,
              sidebarFolderExpansionKeys(folder.group),
-@@ -1731,9 +1735,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -1793,9 +1797,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
    const routeDraftRowKey = `draft:${routeDraftIdForRows}`;
    const routeRowKey = draftIdByRowKey.has(routeDraftRowKey) ? routeDraftRowKey : routeRowThreadKey;
  
@@ -96,7 +96,7 @@ index 16af3e3794..d411dec816 100644
        const jumpCommand = threadJumpCommandForIndex(index);
        if (!jumpCommand) break;
        const label = shortcutLabelForCommand(keybindings, jumpCommand);
-@@ -2665,10 +2672,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -2760,10 +2767,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
              key,
              section,
              group,
@@ -108,7 +108,7 @@ index 16af3e3794..d411dec816 100644
            },
          ];
        });
-@@ -3807,7 +3811,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -3916,7 +3920,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
          return;
        }
        if (jumpIndex === null) return;
@@ -117,7 +117,7 @@ index 16af3e3794..d411dec816 100644
      };
      const onCaptureKeyDown = (event: KeyboardEvent) => onWindowKeyDown(event, true);
      const onBubbleKeyDown = (event: KeyboardEvent) => onWindowKeyDown(event, false);
-@@ -3819,6 +3823,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -3928,6 +3932,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
      };
    }, [
      draftIdByRowKey,
@@ -126,10 +126,10 @@ index 16af3e3794..d411dec816 100644
      navigateToDraft,
      navigateToThread,
 diff --git a/apps/web/src/components/sidebar/SidebarThreadGroup.tsx b/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
-index 6d122a7704..37e96f985d 100644
+index b14893a67a..60f04d01b3 100644
 --- a/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
 +++ b/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
-@@ -238,7 +238,7 @@ export function useSidebarOutlines(input: {
+@@ -236,7 +236,7 @@ export function useSidebarOutlines(input: {
        [...outlines.values()].map((outline) => [outline.group.id, outline]),
      ),
      toggleGroup,
@@ -138,7 +138,7 @@ index 6d122a7704..37e96f985d 100644
      orderedThreadKeys: threadKeys.filter(
        (key) => key === routeKey || !outlines.get(key)?.collapsed,
      ),
-@@ -423,6 +423,8 @@ export function SidebarThreadGroup(props: {
+@@ -409,6 +409,8 @@ export function SidebarThreadGroup(props: {
          type="button"
          data-sidebar-row={id}
          aria-expanded={!collapsed}
@@ -147,7 +147,7 @@ index 6d122a7704..37e96f985d 100644
          onClick={props.onToggle}
          className={cn(
            // The count ends where the rows' status icons end. A touch screen shows the menu button beside it.
-@@ -430,6 +432,7 @@ export function SidebarThreadGroup(props: {
+@@ -416,6 +418,7 @@ export function SidebarThreadGroup(props: {
            active
              ? "text-sidebar-foreground"
              : "text-sidebar-foreground/75 hover:text-sidebar-foreground",

@@ -1,5 +1,5 @@
 diff --git a/apps/web/src/components/chat/ChatComposer.tsx b/apps/web/src/components/chat/ChatComposer.tsx
-index 42cff75a92..798711fddf 100644
+index 387f5290c2..10bf168e5a 100644
 --- a/apps/web/src/components/chat/ChatComposer.tsx
 +++ b/apps/web/src/components/chat/ChatComposer.tsx
 @@ -119,6 +119,7 @@ import {
@@ -20,7 +20,7 @@ index 42cff75a92..798711fddf 100644
    shortcutLabelForCommand,
    type ShortcutMatchContext,
  } from "../../keybindings";
-@@ -3265,7 +3269,19 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+@@ -3266,7 +3270,19 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
    const handleSubmitMessage = (event: React.MouseEvent<HTMLButtonElement>) => {
      event.preventDefault();
      const running = phase === "running" || phase === "connecting";
@@ -41,7 +41,7 @@ index 42cff75a92..798711fddf 100644
      submitComposer(
        event,
        resolveComposerDispatchMode({
-@@ -5121,18 +5137,22 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+@@ -5125,18 +5141,22 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
        />
      ) : null;
    // Resolved outside the footer's JSX: inline, the prompt becomes a dependency of the whole footer and every typed character rebuilds it.
@@ -75,7 +75,7 @@ index 42cff75a92..798711fddf 100644
    const stopShortcutLabel = backgroundThread
      ? null
      : shortcutLabelForCommand(keybindings, "thread.stop", {
-@@ -5645,6 +5665,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+@@ -5649,6 +5669,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                      runId={activeThread?.runtime?.activeRunId ?? null}
                      followUpBehavior={followUpBehavior}
                      canSteer={canSteer}
@@ -109,12 +109,12 @@ index 190a1e1b06..3806634586 100644
          stopShortcutLabel={props.stopShortcutLabel ?? null}
          voiceInputActive={props.voiceInputActive ?? false}
 diff --git a/apps/web/src/components/chat/ComposerPrimaryActions.browser.test.tsx b/apps/web/src/components/chat/ComposerPrimaryActions.browser.test.tsx
-index 80fe7998ad..d931895e5e 100644
+index edb57458a0..8d7aa23b8d 100644
 --- a/apps/web/src/components/chat/ComposerPrimaryActions.browser.test.tsx
 +++ b/apps/web/src/components/chat/ComposerPrimaryActions.browser.test.tsx
-@@ -231,3 +231,46 @@ it("previews the action the held modifier selects after paste resets shortcut st
-   await act(() => window.dispatchEvent(new KeyboardEvent("keyup", { key })));
-   expect(send()).toHaveAccessibleName("Steer message");
+@@ -315,3 +315,46 @@ it("a pen or touch tap aimed at Stop right after a send stops the turn", async (
+   expect(props.onInterrupt).toHaveBeenCalledTimes(2);
+   frame.remove();
  });
 +
 +it("matches the configured alternate shortcut modifiers before previewing Queue", async () => {
@@ -160,10 +160,10 @@ index 80fe7998ad..d931895e5e 100644
 +  expect(send()).toHaveAccessibleName("Steer message");
 +});
 diff --git a/apps/web/src/components/chat/ComposerPrimaryActions.tsx b/apps/web/src/components/chat/ComposerPrimaryActions.tsx
-index 59efaba6c3..d5b077c153 100644
+index 4b15f7dd1d..dff3211b82 100644
 --- a/apps/web/src/components/chat/ComposerPrimaryActions.tsx
 +++ b/apps/web/src/components/chat/ComposerPrimaryActions.tsx
-@@ -22,7 +22,12 @@ import { useStableCallback } from "~/hooks/useStableCallback";
+@@ -24,7 +24,12 @@ import { useStableCallback } from "~/hooks/useStableCallback";
  import { useFormattingLocale } from "~/i18n/I18nProvider";
  import type { MessageResolver } from "~/i18n/messages";
  import { formatContextWindowTokens } from "~/lib/contextWindow";
@@ -177,7 +177,7 @@ index 59efaba6c3..d5b077c153 100644
  import { useShortcutModifierState } from "../../shortcutModifierState";
  import { StageBackdropButtonArt, useSidebarStageBackdropVariant } from "../SidebarStageBackdrop";
  import { Button } from "../ui/button";
-@@ -53,6 +58,7 @@ interface ComposerPrimaryActionsProps {
+@@ -57,6 +62,7 @@ interface ComposerPrimaryActionsProps {
    runId?: string | null;
    followUpBehavior?: "queue" | "steer";
    canSteer?: boolean;
@@ -185,7 +185,7 @@ index 59efaba6c3..d5b077c153 100644
    alternateShortcutLabel?: string | null;
    stopShortcutLabel?: string | null;
    /** Dictation is running; Send finishes it and submits once the transcript lands. */
-@@ -279,6 +285,7 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
+@@ -309,6 +315,7 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
    runId = null,
    followUpBehavior = "steer",
    canSteer = true,
@@ -193,7 +193,7 @@ index 59efaba6c3..d5b077c153 100644
    alternateShortcutLabel = null,
    stopShortcutLabel = null,
    voiceInputActive = false,
-@@ -315,14 +322,18 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
+@@ -345,14 +352,18 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
      ? { onPointerDown: preventPointerFocus }
      : undefined;
    const environmentIdentificationMode = useEnvironmentIdentificationMode();
@@ -216,7 +216,7 @@ index 59efaba6c3..d5b077c153 100644
      if (override !== pointer) setPointer(override);
    };
  
-@@ -334,7 +345,8 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
+@@ -364,7 +375,8 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
      const capture = { capture: true, signal: controller.signal };
      const clear = () => setPointer(null);
      const onKey = (event: KeyboardEvent) => {
@@ -226,7 +226,7 @@ index 59efaba6c3..d5b077c153 100644
      };
      view.addEventListener("keydown", onKey, capture);
      view.addEventListener("keyup", onKey, capture);
-@@ -487,7 +499,7 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
+@@ -517,7 +529,7 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
                ? gt`Updating queued message`
                : gt`Submitting message`
              : null));

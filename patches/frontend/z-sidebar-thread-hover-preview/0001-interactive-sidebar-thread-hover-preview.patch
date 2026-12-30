@@ -1,5 +1,5 @@
 diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
-index 2d8c58e446..9122f718b4 100644
+index 807c7c819d..11dbb765ba 100644
 --- a/apps/web/src/components/Sidebar.tsx
 +++ b/apps/web/src/components/Sidebar.tsx
 @@ -1,5 +1,6 @@
@@ -9,7 +9,7 @@ index 2d8c58e446..9122f718b4 100644
  import { isVisibleThread } from "~/lib/threadPlaceholders";
  import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
  import { type M, msg, T, useGT, useMessages, plural, part } from "gt-react";
-@@ -5637,6 +5638,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -5665,6 +5666,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
          </SidebarGroup>
        </SidebarContent>
        <SidebarChromeFooter isElectron={isElectron} />
@@ -330,7 +330,7 @@ index 0000000000..46d96b72a0
 +  );
 +}
 diff --git a/apps/web/src/components/sidebar/SidebarThreadRow.tsx b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
-index 6fc2fa0b39..7304397d61 100644
+index 65a1c5d252..8441370d67 100644
 --- a/apps/web/src/components/sidebar/SidebarThreadRow.tsx
 +++ b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
 @@ -5,6 +5,12 @@ import { useAtomMount, useAtomValue } from "@effect/atom-react";
@@ -346,7 +346,7 @@ index 6fc2fa0b39..7304397d61 100644
  import { SnoozeHoverPicker } from "./SnoozeHoverPicker";
  import { resolveCompletionVisitedAt } from "./SidebarDoneHoverPreview";
  import { ThreadTerminalStatusButton } from "../ThreadStatusIndicators";
-@@ -2460,6 +2466,34 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -2523,6 +2529,34 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
      ) : null;
    const sideChatListHeight = (thread.workingSideChats?.length ?? 0) * 1.5;
    const shows = (id: SidebarRowItemId) => !props.layout.hidden.some((token) => token.id === id);
@@ -381,7 +381,7 @@ index 6fc2fa0b39..7304397d61 100644
  
    if (variant !== "card") {
      const outline = variant === "outline";
-@@ -2548,15 +2582,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -2611,15 +2645,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
          ) : null}
          <ThreadHoverCardTrigger
            card={detailsTooltip}
@@ -398,20 +398,22 @@ index 6fc2fa0b39..7304397d61 100644
            render={
              <div
                ref={rowRef}
-@@ -2584,9 +2610,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -2647,11 +2673,11 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                  outline ? "ps-3" : inFolder && "ps-9",
                )}
                style={outline ? skipOffscreenStyle : undefined}
 -              onClick={handleClick}
++              onClick={handleRowClick}
+               onFocusCapture={prepareSnooze}
+               onPointerOverCapture={prepareSnooze}
 -              onPointerEnter={intentPrefetch.onPointerEnter}
 -              onPointerLeave={intentPrefetch.onPointerLeave}
-+              onClick={handleRowClick}
 +              onPointerEnter={handleRowPointerEnter}
 +              onPointerLeave={handleRowPointerLeave}
                onPointerDown={intentPrefetch.onPointerDown}
                onDoubleClick={handleDoubleClick}
                onKeyDown={handleKeyDown}
-@@ -2879,7 +2905,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -2945,7 +2971,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
            notesHoverOpen ||
            modelPickerOpen ||
            sortable?.isDragging ||
@@ -421,14 +423,16 @@ index 6fc2fa0b39..7304397d61 100644
          }
          render={
            <div
-@@ -2893,9 +2920,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -2959,11 +2986,11 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
              data-testid="sidebar-row-card"
              aria-busy={isRegeneratingTitle || undefined}
              className={rowSurfaceClassName}
 -            onClick={handleClick}
++            onClick={handleRowClick}
+             onFocusCapture={prepareSnooze}
+             onPointerOverCapture={prepareSnooze}
 -            onPointerEnter={intentPrefetch.onPointerEnter}
 -            onPointerLeave={intentPrefetch.onPointerLeave}
-+            onClick={handleRowClick}
 +            onPointerEnter={handleRowPointerEnter}
 +            onPointerLeave={handleRowPointerLeave}
              onPointerDown={intentPrefetch.onPointerDown}
