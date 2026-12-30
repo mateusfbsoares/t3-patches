@@ -88,6 +88,7 @@ Each entry links its folder and its branch in the [fork](https://github.com/mate
 | [Patch Stack Performance](patches/frontend/zzzzz-performance) · [branch](https://github.com/mateusfbsoares/t3code/tree/zzzzz-performance) | Limits preview rendering, skips idle work, and batches storage updates across the full patch stack. |
 | [Manual Subgroup Order](patches/frontend/zzzzzz-manual-subgroup-order) · [branch](https://github.com/mateusfbsoares/t3code/tree/zzzzzz-manual-subgroup-order) | Keeps a dragged subgroup where it is dropped, also when it has no threads. |
 | [Hover Previews on Ctrl](patches/frontend/zzzzzzz-hover-previews-on-ctrl) · [branch](https://github.com/mateusfbsoares/t3code/tree/zzzzzzz-hover-previews-on-ctrl) | Sidebar previews open only while you hold Ctrl (a setting), Escape closes every hover card, the open thread's title has no card, and the Ctrl+K preview looks like the sidebar's. |
+| [Tab Preview Wrapping](patches/frontend/zzzzzzzz-tab-preview-wrapping) · [branch](https://github.com/mateusfbsoares/t3code/tree/zzzzzzzz-tab-preview-wrapping) | In sidebar tab, group and usage row lists, a thread's details wrap below its title instead of squeezing it. |
 
 | Server (the installer does not apply these) | What changes |
 | --- | --- |
