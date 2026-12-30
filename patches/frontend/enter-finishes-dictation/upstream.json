@@ -37,10 +37,8 @@
     {
       "label": "dictation docs",
       "file": "docs/user/voice-input.md",
-      "from": "## Dictate and shortcuts",
-      "to": "\n## ",
-      "fingerprint": "d79a8221a4879dd5"
+      "fingerprint": "0ee5d205a61e9ebd"
     }
   ],
-  "reviewed": "v0.1.19-nightly.20261226.6820"
+  "reviewed": "v0.1.19-nightly.20261230.7045"
 }
