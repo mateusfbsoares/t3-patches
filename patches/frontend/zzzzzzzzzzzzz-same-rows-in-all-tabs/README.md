@@ -15,3 +15,5 @@ The buttons on a hovered row are the same as before. Inbox and Working keep thei
 Requires [Sidebar Tabs](../sidebar-tabs), [Groups in All Tabs](../zzzzzzzzzzzz-groups-in-all-tabs) and [Archived Thread Preview](../zzzzzzzzzz-archived-thread-preview). Made on top of the whole patch set, so it applies last. Run `./install.sh` from the repository root to apply all patches, then [activate the frontend](../../../README.md#activate-once).
 
 **Retire when** an official nightly draws these tabs' rows alike.
+
+[Fork branch](https://github.com/mateusfbsoares/t3code/tree/zzzzzzzzzzzzz-same-rows-in-all-tabs)
