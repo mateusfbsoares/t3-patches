@@ -1,8 +1,8 @@
 diff --git a/apps/web/src/components/chat/ChatComposer.tsx b/apps/web/src/components/chat/ChatComposer.tsx
-index 19eec072..7ade8d3a 100644
+index c28de9a281..91ec8fb0cb 100644
 --- a/apps/web/src/components/chat/ChatComposer.tsx
 +++ b/apps/web/src/components/chat/ChatComposer.tsx
-@@ -3896,10 +3896,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+@@ -3943,10 +3943,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
        runtimeMode: compatibleRuntimeMode,
        runtimeModeCeilingDenial,
        runtimeModeLimits,
@@ -14,7 +14,7 @@ index 19eec072..7ade8d3a 100644
          !requiresSelections,
        target,
      });
-@@ -5249,7 +5248,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+@@ -5325,7 +5324,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                        answers={activePendingDraftAnswers}
                        questionIndex={activePendingQuestionIndex}
                        onToggleOption={onSelectActivePendingUserInputOption}
@@ -22,7 +22,7 @@ index 19eec072..7ade8d3a 100644
                        onDismiss={onDismissActivePendingUserInput}
                      />
                    </FileLinkOpenerContext>
-@@ -5526,7 +5524,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+@@ -5602,7 +5600,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                              ? gt`Choose an option above`
                              : activePendingProgress.activeQuestion?.options.length === 0
                                ? gt`Type your answer`
@@ -32,7 +32,7 @@ index 19eec072..7ade8d3a 100644
                              ? gt`Choose a project above to start a thread`
                              : showProviderUnavailable
 diff --git a/apps/web/src/components/chat/ComposerPendingUserInputPanel.browser.test.tsx b/apps/web/src/components/chat/ComposerPendingUserInputPanel.browser.test.tsx
-index 48f07cd0..b4494905 100644
+index 8731ba0276..3b7cce6fef 100644
 --- a/apps/web/src/components/chat/ComposerPendingUserInputPanel.browser.test.tsx
 +++ b/apps/web/src/components/chat/ComposerPendingUserInputPanel.browser.test.tsx
 @@ -39,7 +39,6 @@ function panel(onToggleOption: (questionId: string, optionValue: string) => bool
@@ -43,7 +43,7 @@ index 48f07cd0..b4494905 100644
        onDismiss={vi.fn()}
      />
    );
-@@ -222,7 +221,6 @@ it("shows the next question from the top after the previous one was scrolled", a
+@@ -249,7 +248,6 @@ it("shows the next question from the top after the previous one was scrolled", a
          answers={{}}
          questionIndex={questionIndex}
          onToggleOption={vi.fn(() => true)}
@@ -52,7 +52,7 @@ index 48f07cd0..b4494905 100644
        />
      </div>
 diff --git a/apps/web/src/components/chat/ComposerPendingUserInputPanel.navigation.browser.test.tsx b/apps/web/src/components/chat/ComposerPendingUserInputPanel.navigation.browser.test.tsx
-index e1b49cd2..78eab4ec 100644
+index e1b49cd24c..78eab4ecf5 100644
 --- a/apps/web/src/components/chat/ComposerPendingUserInputPanel.navigation.browser.test.tsx
 +++ b/apps/web/src/components/chat/ComposerPendingUserInputPanel.navigation.browser.test.tsx
 @@ -5,7 +5,6 @@ import {
@@ -284,7 +284,7 @@ index e1b49cd2..78eab4ec 100644
 +  expect(requests.activePendingProgress?.resolvedAnswer).toBe("Incremental\n\none by one");
  });
 diff --git a/apps/web/src/components/chat/ComposerPendingUserInputPanel.tsx b/apps/web/src/components/chat/ComposerPendingUserInputPanel.tsx
-index 00fcd937..9daeac32 100644
+index 27d092b1bb..62bab369f1 100644
 --- a/apps/web/src/components/chat/ComposerPendingUserInputPanel.tsx
 +++ b/apps/web/src/components/chat/ComposerPendingUserInputPanel.tsx
 @@ -8,13 +8,10 @@ import {
@@ -301,7 +301,7 @@ index 00fcd937..9daeac32 100644
  import { type PendingUserInput } from "../../session-logic";
  import type { PendingUserInputDraftAnswer } from "@t3tools/client-runtime/state/pending-user-input";
  import { derivePendingUserInputProgress } from "../../pendingUserInput";
-@@ -38,7 +35,6 @@ interface PendingUserInputPanelProps {
+@@ -40,7 +37,6 @@ interface PendingUserInputPanelProps {
    questionIndex: number;
    /** False when the option could not be taken; the panel then neither selects nor advances. */
    onToggleOption: (questionId: string, optionValue: string) => boolean;
@@ -309,7 +309,7 @@ index 00fcd937..9daeac32 100644
    onDismiss: (requestId: RuntimeRequestId) => void;
  }
  
-@@ -51,7 +47,6 @@ export const ComposerPendingUserInputPanel = memo(function ComposerPendingUserIn
+@@ -54,7 +50,6 @@ export const ComposerPendingUserInputPanel = memo(function ComposerPendingUserIn
    answers,
    questionIndex,
    onToggleOption,
@@ -317,7 +317,7 @@ index 00fcd937..9daeac32 100644
    onDismiss,
  }: PendingUserInputPanelProps) {
    if (pendingUserInputs.length === 0) return null;
-@@ -69,7 +64,6 @@ export const ComposerPendingUserInputPanel = memo(function ComposerPendingUserIn
+@@ -73,7 +68,6 @@ export const ComposerPendingUserInputPanel = memo(function ComposerPendingUserIn
        answers={answers}
        questionIndex={questionIndex}
        onToggleOption={onToggleOption}
@@ -325,15 +325,15 @@ index 00fcd937..9daeac32 100644
        onDismiss={onDismiss}
      />
    );
-@@ -84,7 +78,6 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
+@@ -89,7 +83,6 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
    answers,
    questionIndex,
    onToggleOption,
 -  onAdvance,
    onDismiss,
  }: {
-   prompt: PendingUserInput;
-@@ -95,89 +88,30 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
+   embedded: boolean;
+@@ -101,89 +94,30 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
    answers: Record<string, PendingUserInputDraftAnswer>;
    questionIndex: number;
    onToggleOption: (questionId: string, optionValue: string) => boolean;
@@ -385,9 +385,9 @@ index 00fcd937..9daeac32 100644
 -        autoAdvanceTimerRef.current = null;
 -      }
 -    };
--    if (disabled || activeQuestion?.id === undefined) clearAutoAdvance();
+-    if (responseDisabled || activeQuestion?.id === undefined) clearAutoAdvance();
 -    return clearAutoAdvance;
--  }, [activeQuestion?.id, disabled]);
+-  }, [activeQuestion?.id, responseDisabled]);
 -
 -  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- typing replaces the picked option, so it stops that option's auto-advance timer
 -  useEffect(() => {
@@ -427,7 +427,7 @@ index 00fcd937..9daeac32 100644
    };
  
    const selectOptionFromShortcut = useEffectEvent(handleOptionSelection);
-@@ -332,18 +266,13 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
+@@ -348,18 +282,13 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
              <ComposerBanner.Body className="ps-6 pe-4 pb-1 wrap-anywhere sm:ps-5.5">
                {/* Rows span the header row's width so the radios align with the question text and the shortcut column sits under the dismiss button. */}
                <div
@@ -447,7 +447,7 @@ index 00fcd937..9daeac32 100644
                    const className = cn(
                      questionTextAlign,
                      "group flex w-full items-start gap-2.5 rounded-md bg-transparent py-1.5 ps-2 sm:ps-1.5 outline-none transition-colors duration-150 focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary/25",
-@@ -388,6 +317,8 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
+@@ -405,6 +334,8 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
                          type="button"
                          aria-pressed={isSelected}
                          disabled={disabled || isResponding}
@@ -457,7 +457,7 @@ index 00fcd937..9daeac32 100644
                            handleOptionSelection(activeQuestion.id, optionValue);
                          }}
 diff --git a/apps/web/src/components/chat/usePendingThreadRequests.ts b/apps/web/src/components/chat/usePendingThreadRequests.ts
-index 80374194..1975d560 100644
+index 80374194be..1975d5609b 100644
 --- a/apps/web/src/components/chat/usePendingThreadRequests.ts
 +++ b/apps/web/src/components/chat/usePendingThreadRequests.ts
 @@ -559,64 +559,6 @@ export function usePendingThreadRequests(input: {
@@ -535,7 +535,7 @@ index 80374194..1975d560 100644
    };
    const onSelectActivePendingUserInputOptionStable = useStableCallback(
 diff --git a/packages/client-runtime/src/state/pendingUserInput.test.ts b/packages/client-runtime/src/state/pendingUserInput.test.ts
-index 65006299..9ddc6627 100644
+index 038e45a1fa..9df71e6ad3 100644
 --- a/packages/client-runtime/src/state/pendingUserInput.test.ts
 +++ b/packages/client-runtime/src/state/pendingUserInput.test.ts
 @@ -32,13 +32,15 @@ const nativeChoiceQuestion = {
@@ -561,10 +561,10 @@ index 65006299..9ddc6627 100644
  
    it("lets an optional text question stay blank", () => {
 diff --git a/packages/client-runtime/src/state/pendingUserInput.ts b/packages/client-runtime/src/state/pendingUserInput.ts
-index b1d0de07..a7fb59d4 100644
+index 43eec05fa1..d1188f1768 100644
 --- a/packages/client-runtime/src/state/pendingUserInput.ts
 +++ b/packages/client-runtime/src/state/pendingUserInput.ts
-@@ -75,14 +75,17 @@ export function resolvePendingUserInputAnswer(
+@@ -76,14 +76,17 @@ export function resolvePendingUserInputAnswer(
        : question.initialAnswer !== undefined
          ? (draft?.customAnswer ?? null)
          : normalizeDraftAnswer(draft?.customAnswer);
@@ -584,14 +584,20 @@ index b1d0de07..a7fb59d4 100644
    const fallback =
      customAnswer ??
      (question.allowCustomAnswer !== false && (draft?.attachmentCount ?? 0) > 0 ? "" : null);
-@@ -91,11 +94,12 @@ export function resolvePendingUserInputAnswer(
+@@ -92,12 +95,17 @@ export function resolvePendingUserInputAnswer(
      if (selectedOptionValues.length === 0) {
        return selectionsRequired ? null : (fallback ?? (question.required ? null : []));
      }
--    return selectedOptionValues.length >= (question.minSelections ?? 1)
+-    return selectedOptionValues.length >= (question.minSelections ?? 1) &&
+-      selectedOptionValues.length <= (question.maxSelections ?? Infinity)
 -      ? selectedOptionValues
 -      : null;
-+    if (selectedOptionValues.length < (question.minSelections ?? 1)) return null;
++    if (
++      selectedOptionValues.length < (question.minSelections ?? 1) ||
++      selectedOptionValues.length > (question.maxSelections ?? Infinity)
++    ) {
++      return null;
++    }
 +    return note === null ? selectedOptionValues : [...selectedOptionValues, note];
    }
 -  return selectedOptionValues[0] ?? fallback;
@@ -601,7 +607,7 @@ index b1d0de07..a7fb59d4 100644
  }
  
  export function setPendingUserInputCustomAnswer(
-@@ -108,7 +112,7 @@ export function setPendingUserInputCustomAnswer(
+@@ -110,7 +118,7 @@ export function setPendingUserInputCustomAnswer(
    }
  
    const selectedOptionValues =
@@ -610,7 +616,7 @@ index b1d0de07..a7fb59d4 100644
        ? undefined
        : normalizeSelectedOptionValues(question, draft?.selectedOptionValues);
    return {
-@@ -122,7 +126,7 @@ export function isPendingUserInputOptionSelected(
+@@ -124,7 +132,7 @@ export function isPendingUserInputOptionSelected(
    draft: PendingUserInputDraftAnswer | undefined,
    optionValue: string,
  ): boolean {
@@ -619,7 +625,7 @@ index b1d0de07..a7fb59d4 100644
      return false;
    }
  
-@@ -146,6 +150,9 @@ export function togglePendingUserInputOptionSelection(
+@@ -148,6 +156,9 @@ export function togglePendingUserInputOptionSelection(
      return draft ?? {};
    }
  
@@ -629,7 +635,7 @@ index b1d0de07..a7fb59d4 100644
    if (question.multiSelect) {
      const selectedOptionValues = normalizeSelectedOptionValues(
        question,
-@@ -156,7 +163,7 @@ export function togglePendingUserInputOptionSelection(
+@@ -158,7 +169,7 @@ export function togglePendingUserInputOptionSelection(
        : [...selectedOptionValues, resolvedOptionValue];
  
      return {
@@ -638,7 +644,7 @@ index b1d0de07..a7fb59d4 100644
        ...(nextSelectedOptionValues.length > 0
          ? { selectedOptionValues: nextSelectedOptionValues }
          : {}),
-@@ -164,7 +171,7 @@ export function togglePendingUserInputOptionSelection(
+@@ -166,7 +177,7 @@ export function togglePendingUserInputOptionSelection(
    }
  
    return {

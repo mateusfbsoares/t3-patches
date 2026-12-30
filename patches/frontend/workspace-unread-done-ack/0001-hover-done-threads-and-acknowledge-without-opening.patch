@@ -1,8 +1,8 @@
 diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
-index 1338884161f..443c5b7a471 100644
+index f5ee2faabf..db3d4cecd0 100644
 --- a/apps/web/src/components/Sidebar.tsx
 +++ b/apps/web/src/components/Sidebar.tsx
-@@ -4938,6 +4938,21 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -5095,6 +5095,21 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                  });
                              }}
                              hasWorkingThreads={workingGroups?.has(outline.group.id)}
@@ -24,10 +24,10 @@ index 1338884161f..443c5b7a471 100644
                            />,
                          );
                          continue;
-@@ -4978,6 +4993,21 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
-                             tint={
-                               groupTintEnabled ? groupIconColor(sub.outline.group.icon) : undefined
+@@ -5132,6 +5147,21 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+                               optimisticDrop === null
                              }
+                             canEdit={sub.members.length === 0 || canOperateThreads(sub.members)}
 +                            projectNameOf={(thread) =>
 +                              projectDisplayNameByKey.get(
 +                                `${thread.environmentId}:${thread.projectId}`,
@@ -48,7 +48,7 @@ index 1338884161f..443c5b7a471 100644
                          continue;
 diff --git a/apps/web/src/components/sidebar/SidebarDoneHoverPreview.browser.test.tsx b/apps/web/src/components/sidebar/SidebarDoneHoverPreview.browser.test.tsx
 new file mode 100644
-index 00000000000..39c98424ddc
+index 0000000000..39c98424dd
 --- /dev/null
 +++ b/apps/web/src/components/sidebar/SidebarDoneHoverPreview.browser.test.tsx
 @@ -0,0 +1,169 @@
@@ -223,7 +223,7 @@ index 00000000000..39c98424ddc
 +});
 diff --git a/apps/web/src/components/sidebar/SidebarDoneHoverPreview.tsx b/apps/web/src/components/sidebar/SidebarDoneHoverPreview.tsx
 new file mode 100644
-index 00000000000..d12432d1ed0
+index 0000000000..3e79b506d9
 --- /dev/null
 +++ b/apps/web/src/components/sidebar/SidebarDoneHoverPreview.tsx
 @@ -0,0 +1,335 @@
@@ -563,10 +563,10 @@ index 00000000000..d12432d1ed0
 +  );
 +}
 diff --git a/apps/web/src/components/sidebar/SidebarSubgroup.tsx b/apps/web/src/components/sidebar/SidebarSubgroup.tsx
-index 503a3d9ff30..0299af91776 100644
+index d9cbdbe5ac..21099ceeb7 100644
 --- a/apps/web/src/components/sidebar/SidebarSubgroup.tsx
 +++ b/apps/web/src/components/sidebar/SidebarSubgroup.tsx
-@@ -78,7 +78,14 @@ import {
+@@ -76,7 +76,14 @@ import {
    SIDEBAR_SORTABLE_DRAG_ENABLED,
    TopStatusIcon,
    resolveThreadStatusPresentation,
@@ -581,10 +581,10 @@ index 503a3d9ff30..0299af91776 100644
  
  function useCreateEmptyGroup() {
    const gt = useGT();
-@@ -159,6 +166,12 @@ export function SidebarSubgroupHeading(props: {
+@@ -156,6 +163,12 @@ export function SidebarSubgroupHeading(props: {
+   contextDrag: boolean;
    draggable: boolean;
    canEdit: boolean;
-   tint: ProjectIconColor | undefined;
 +  projectNameOf?: ((thread: EnvironmentThreadShell) => string | null) | undefined;
 +  environmentLabelOf?: ((thread: EnvironmentThreadShell) => string | null) | undefined;
 +  providerEntriesOf?:
@@ -594,7 +594,7 @@ index 503a3d9ff30..0299af91776 100644
  }) {
    const gt = useGT();
    const { sortableId, groupId, name, collapsed, active, members } = props;
-@@ -171,9 +184,19 @@ export function SidebarSubgroupHeading(props: {
+@@ -168,9 +181,19 @@ export function SidebarSubgroupHeading(props: {
    const localLastVisitedAtById = useUiStateStore((state) =>
      collapsed ? state.threadLastVisitedAtById : null,
    );
@@ -614,7 +614,7 @@ index 503a3d9ff30..0299af91776 100644
    const status = headingStatus
      ? resolveThreadStatusPresentation(gt, { ...headingStatus, woke: false })
      : null;
-@@ -288,13 +311,32 @@ export function SidebarSubgroupHeading(props: {
+@@ -279,13 +302,32 @@ export function SidebarSubgroupHeading(props: {
            {name}
          </span>
          {status ? (
@@ -655,10 +655,10 @@ index 503a3d9ff30..0299af91776 100644
          <span className="flex min-w-3 justify-center text-xs font-normal text-secondary-label tabular-nums not-any-pointer-coarse:group-any-hover/thread-subgroup:opacity-0">
            {visibleMembers.length}
 diff --git a/apps/web/src/components/sidebar/SidebarThreadGroup.tsx b/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
-index bf3eb2f7e59..d7a14bd7e65 100644
+index c901012f12..f529e98d5f 100644
 --- a/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
 +++ b/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
-@@ -68,7 +68,14 @@ import {
+@@ -66,7 +66,14 @@ import {
    TopStatusIcon,
    resolveSideChatsStatusPresentation,
    resolveThreadStatusPresentation,
@@ -673,10 +673,10 @@ index bf3eb2f7e59..d7a14bd7e65 100644
  import { Button } from "../ui/button";
  import { SharedTooltipTrigger } from "../ui/shared-tooltip";
  import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
-@@ -326,6 +333,10 @@ export function SidebarThreadGroup(props: {
+@@ -324,6 +331,10 @@ export function SidebarThreadGroup(props: {
+   /** Read when the menu opens: the projects and machines a new thread in the group can start in. */
    newThreadDestinations: () => readonly ThreadGroupDestination[];
    onNewThread: (projectRef: ScopedProjectRef) => void;
-   tint: ProjectIconColor | undefined;
 +  projectNameOf?: ((thread: Thread) => string | null) | undefined;
 +  environmentLabelOf?: ((thread: Thread) => string | null) | undefined;
 +  providerEntriesOf?: ((thread: Thread) => ReadonlyMap<string, SidebarProviderEntry>) | undefined;
@@ -684,7 +684,7 @@ index bf3eb2f7e59..d7a14bd7e65 100644
  }) {
    const gt = useGT();
    const { group, active, collapsed, members, id, section } = props.outline;
-@@ -390,9 +401,19 @@ export function SidebarThreadGroup(props: {
+@@ -388,9 +399,19 @@ export function SidebarThreadGroup(props: {
    const localLastVisitedAtById = useUiStateStore((state) =>
      collapsed ? state.threadLastVisitedAtById : null,
    );
@@ -704,7 +704,7 @@ index bf3eb2f7e59..d7a14bd7e65 100644
    const status = headingStatus
      ? resolveThreadStatusPresentation(gt, { ...headingStatus, woke: false })
      : collapsed
-@@ -517,13 +538,32 @@ export function SidebarThreadGroup(props: {
+@@ -509,13 +530,32 @@ export function SidebarThreadGroup(props: {
            </span>
          ) : null}
          {status ? (
@@ -745,10 +745,10 @@ index bf3eb2f7e59..d7a14bd7e65 100644
          <span
            className={cn(
 diff --git a/apps/web/src/components/sidebar/SidebarThreadRow.tsx b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
-index 62366179336..fbc80ca954f 100644
+index 80bcb155cb..03d274cfdc 100644
 --- a/apps/web/src/components/sidebar/SidebarThreadRow.tsx
 +++ b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
-@@ -4,6 +4,7 @@ import { useAtomMount, useAtomValue } from "@effect/atom-react";
+@@ -5,6 +5,7 @@ import { useAtomMount, useAtomValue } from "@effect/atom-react";
  import { asLaunchingThread, isThreadRunWorking } from "@t3tools/client-runtime/state/thread-inbox";
  import { ThreadHoverCard, ThreadHoverCardTrigger } from "../ThreadHoverCard";
  import { SnoozeHoverPicker } from "./SnoozeHoverPicker";
@@ -756,7 +756,7 @@ index 62366179336..fbc80ca954f 100644
  import { ThreadTerminalStatusButton } from "../ThreadStatusIndicators";
  import { discardComposerDraft } from "../../lib/discardComposerDraft";
  import { useComposerDraftModelState } from "../../composerDraftStore";
-@@ -50,6 +51,7 @@ import {
+@@ -49,6 +50,7 @@ import {
    ArchiveIcon,
    ArrowRightLeftIcon,
    BotIcon,
@@ -764,7 +764,7 @@ index 62366179336..fbc80ca954f 100644
    CheckIcon,
    CircleAlertIcon,
    CircleCheckIcon,
-@@ -1518,6 +1520,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -1545,6 +1547,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
      isSelected,
    });
    const isWokeStatus = topStatus?.icon === "woke";
@@ -772,7 +772,7 @@ index 62366179336..fbc80ca954f 100644
  
    const branchMismatch = resolveLocalCheckoutBranchMismatch({
      effectiveEnvMode: thread.worktreePath === null ? "local" : "worktree",
-@@ -1566,6 +1569,11 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -1593,6 +1596,11 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
    };
    const wokeAt = isWoke ? props.wokeAt : null;
    const handleDismissWoke = wokeAt === null ? null : () => onAcknowledgeWoke(threadRef, wokeAt);
@@ -784,7 +784,7 @@ index 62366179336..fbc80ca954f 100644
    const handleContextMenu = (event: ReactMouseEvent) => {
      event.preventDefault();
      onContextMenu(threadRef, { x: event.clientX, y: event.clientY }, contextMenuSourceOf(event));
-@@ -1685,7 +1693,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -1712,7 +1720,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
      variantAction === "unsnooze" && props.snoozedUntil !== null && props.snoozeSupported;
    if (snoozeHoverOpenRaw && !snoozeHoverSupported) setSnoozeHoverOpen(false);
    const snoozeHoverOpen = snoozeHoverOpenRaw && snoozeHoverSupported;
@@ -794,7 +794,7 @@ index 62366179336..fbc80ca954f 100644
    const jumpHintLabel = snoozeMenuOpen ? null : props.jumpLabel;
    const handlePrClick = (event: ReactMouseEvent<HTMLElement>, targetUrl?: string) => {
      const url = targetUrl ?? pr?.url ?? currentLinkedPr?.url;
-@@ -2214,8 +2223,26 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -2259,8 +2268,26 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
        case "time":
          return (
            // Inline, the status shrinks last rather than spilling, and its icon matches the line's text.
@@ -822,7 +822,7 @@ index 62366179336..fbc80ca954f 100644
            </span>
          );
        case "title":
-@@ -2408,7 +2435,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -2453,7 +2480,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
      const hoverControlRenders =
        variantAction === "unsnooze"
          ? props.snoozeSupported
@@ -832,7 +832,7 @@ index 62366179336..fbc80ca954f 100644
      return (
        <li
          data-thread-item={threadKey}
-@@ -2701,6 +2729,24 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -2741,6 +2769,24 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                        snoozeMenuOpen && "pointer-events-auto static opacity-100",
                      )}
                    >
@@ -857,7 +857,7 @@ index 62366179336..fbc80ca954f 100644
                      {showSnoozeButton ? (
                        <SnoozeMenuButton
                          open={snoozeMenuOpen}
-@@ -2905,6 +2951,24 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -2946,6 +2992,24 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                          <XIcon className="size-3.5" />
                        </SharedTooltipTrigger>
                      ) : null}

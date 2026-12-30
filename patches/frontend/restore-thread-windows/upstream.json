@@ -22,8 +22,8 @@
       "file": "apps/web/src/threadPopoutStore.ts",
       "from": "export async function openThreadPopout(",
       "to": "\n}",
-      "fingerprint": "25ea2a924fe5f433"
+      "fingerprint": "b7d86e02f6f192c2"
     }
   ],
-  "reviewed": "v0.1.18-nightly.20261221.6574"
+  "reviewed": "v0.1.19-nightly.20261230.7032"
 }

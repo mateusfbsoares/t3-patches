@@ -1,16 +1,16 @@
 diff --git a/apps/web/src/components/ThreadPopoutHost.tsx b/apps/web/src/components/ThreadPopoutHost.tsx
-index 25196a01d2..d13f6f8d0e 100644
+index ab49899ca5..5da299b65e 100644
 --- a/apps/web/src/components/ThreadPopoutHost.tsx
 +++ b/apps/web/src/components/ThreadPopoutHost.tsx
-@@ -53,6 +53,7 @@ import { Empty, EmptyContent, EmptyHeader, EmptyTitle } from "./ui/empty";
- import { dispatchPreviewAction } from "./preview/previewActionBus";
+@@ -55,6 +55,7 @@ import { Empty, EmptyContent, EmptyHeader, EmptyTitle } from "./ui/empty";
+ import { dispatchPreviewAction, type PreviewAction } from "./preview/previewActionBus";
  import { PortalContainerContext } from "./ui/portal-container";
  import { SharedTooltipProvider } from "./ui/shared-tooltip";
 +import { installInstantTitles } from "~/lib/instantTitles";
  
  /**
   * The router as a pop-out's chat uses it. The app has one router, and its location is what the
-@@ -123,6 +124,7 @@ function startPopoutWindow(view: Window): () => void {
+@@ -144,6 +145,7 @@ function startPopoutWindow(view: Window): () => void {
      ),
      registerOpenFavoriteEditorCommand(view),
      startShiftSelection(view),
@@ -19,10 +19,10 @@ index 25196a01d2..d13f6f8d0e 100644
    return () => {
      for (const stop of stops) stop();
 diff --git a/apps/web/src/components/settings/ThemeEditorPanel.tsx b/apps/web/src/components/settings/ThemeEditorPanel.tsx
-index 79a4521d18..9d24697128 100644
+index cf38f79a94..de8ab1fbdf 100644
 --- a/apps/web/src/components/settings/ThemeEditorPanel.tsx
 +++ b/apps/web/src/components/settings/ThemeEditorPanel.tsx
-@@ -696,7 +696,7 @@ export function ThemeEditorPanel({
+@@ -503,7 +503,7 @@ export function ThemeEditorPanel({
          if (hoverTarget !== target || !target.isConnected) return;
          const inspection = inspectThemeRoleAtElement(target);
          if (inspection) showInspection(inspection);
@@ -145,7 +145,7 @@ index 46d96b72a0..b842c91139 100644
        className="z-50 flex overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-2xl"
      >
 diff --git a/apps/web/src/components/sidebar/SidebarThreadRow.tsx b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
-index 417407d62e..80092cedf7 100644
+index 7304397d61..840db9d4ad 100644
 --- a/apps/web/src/components/sidebar/SidebarThreadRow.tsx
 +++ b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
 @@ -8,7 +8,7 @@ import { ThreadHoverCard, ThreadHoverCardTrigger } from "../ThreadHoverCard";
@@ -157,7 +157,7 @@ index 417407d62e..80092cedf7 100644
    useIsSidebarHoverPreviewActive,
  } from "./SidebarThreadHoverPreview";
  import { SnoozeHoverPicker } from "./SnoozeHoverPicker";
-@@ -2501,9 +2501,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -2490,9 +2490,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
        metadataCard: detailsTooltip,
      });
    };
@@ -216,10 +216,10 @@ index c1b8f9cc7e..3990c77328 100644
        {children}
        <ChevronRightIcon className="-me-0.5 ms-auto opacity-80" />
 diff --git a/apps/web/src/components/ui/popover.tsx b/apps/web/src/components/ui/popover.tsx
-index 851b0f5bf8..b68dd7ffad 100644
+index 64b06cc206..0d7ff3eadb 100644
 --- a/apps/web/src/components/ui/popover.tsx
 +++ b/apps/web/src/components/ui/popover.tsx
-@@ -19,7 +19,7 @@ function Popover<Payload = unknown>(props: PopoverPrimitive.Root.Props<Payload>)
+@@ -22,7 +22,7 @@ function Popover<Payload = unknown>(props: PopoverPrimitive.Root.Props<Payload>)
  
  function PopoverTrigger({ className, children, ...props }: PopoverPrimitive.Trigger.Props) {
    return (
@@ -466,10 +466,10 @@ index 48060f4677..a13dbb261e 100644
          props.onMouseEnter?.(event);
          // Base UI also cancels delayed hover opens through this action.
 diff --git a/apps/web/src/index.css b/apps/web/src/index.css
-index 1d4fbdac54..266cafb603 100644
+index 6da7a4f872..926f5f831e 100644
 --- a/apps/web/src/index.css
 +++ b/apps/web/src/index.css
-@@ -3050,3 +3050,11 @@ code {
+@@ -3064,3 +3064,11 @@ code {
  .messages-timeline-scroll:focus-visible {
    outline: none;
  }
@@ -551,10 +551,10 @@ index 0000000000..dfd37c5757
 +  };
 +}
 diff --git a/apps/web/src/main.tsx b/apps/web/src/main.tsx
-index 1009c57f93..20f6692e4e 100644
+index a2fd1efaa8..0bceeaf28f 100644
 --- a/apps/web/src/main.tsx
 +++ b/apps/web/src/main.tsx
-@@ -13,8 +13,11 @@ import { AppRoot } from "./AppRoot";
+@@ -15,8 +15,11 @@ import { AppRoot } from "./AppRoot";
  import { preloadConnectOnboardingDialog } from "./components/cloud/ConnectOnboardingDialogHost";
  import { whenLocaleReady } from "./i18n/runtime";
  import { chunkLoadState } from "./lib/chunkReloadGuard";

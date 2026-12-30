@@ -1,17 +1,16 @@
 diff --git a/apps/web/src/components/ThreadNotificationCoordinator.badge.browser.test.ts b/apps/web/src/components/ThreadNotificationCoordinator.badge.browser.test.ts
-index 607f9b171b..2105a08fd8 100644
+index c86398184b..7fbb46749c 100644
 --- a/apps/web/src/components/ThreadNotificationCoordinator.badge.browser.test.ts
 +++ b/apps/web/src/components/ThreadNotificationCoordinator.badge.browser.test.ts
-@@ -105,6 +105,7 @@ vi.mock(import("../threadNotifications"), async (original) => ({
- import { useRightPanelStore } from "../rightPanelStore";
+@@ -111,6 +111,7 @@ vi.mock(import("../threadNotifications"), async (original) => ({
+ import { selectActiveRightPanelSurface, useRightPanelStore } from "../rightPanelStore";
  import { useUiStateStore } from "../uiStateStore";
  import { startThreadNotifications } from "./ThreadNotificationCoordinator";
 +import { threadSettledByUser } from "../threadSettledByUser";
  
  let registry: AtomRegistry.AtomRegistry;
  const shellAtom = Atom.family((_id: string) => Atom.make<unknown>(null));
-@@ -676,4 +677,74 @@ it.each(["toast", "desktop"] as const)(
-     if (surface === "toast") expect(state.closeToast).toHaveBeenCalledWith("side-chat-toast");
+@@ -834,3 +835,73 @@ it.each(["macOS notification", "toast"])(
      else expect(TestNotification.sent[0]!.close).toHaveBeenCalledOnce();
    },
  );
@@ -86,10 +85,10 @@ index 607f9b171b..2105a08fd8 100644
 +  await vi.waitFor(() => expect(TestNotification.sent).toHaveLength(1));
 +});
 diff --git a/apps/web/src/components/ThreadNotificationCoordinator.tsx b/apps/web/src/components/ThreadNotificationCoordinator.tsx
-index 8796c17a63..5910652c55 100644
+index 7f6819322e..556865e1dd 100644
 --- a/apps/web/src/components/ThreadNotificationCoordinator.tsx
 +++ b/apps/web/src/components/ThreadNotificationCoordinator.tsx
-@@ -51,7 +51,8 @@ import {
+@@ -60,6 +60,7 @@ import {
  import { isThreadPoppedOut, isThreadPopoutFocused, revealThreadPopout } from "../threadPopoutStore";
  import { toastManager } from "./ui/toast";
  import { headerThreadNotices } from "../headerThreadNotices";
@@ -97,8 +96,7 @@ index 8796c17a63..5910652c55 100644
  import { hasUnseenPermissionDenial } from "@t3tools/client-runtime/state/thread-settled";
  import { selectProjectGroupingSettings } from "@t3tools/client-runtime/state/project-grouping";
  import {
-   buildSidebarProjectSnapshots,
-@@ -137,6 +138,21 @@ export function startThreadNotifications(
+@@ -178,6 +179,21 @@ export function startThreadNotifications(
    };
    const visitedAtMs = (thread: EnvironmentThreadShell) =>
      thread.lastVisitedAt ? Date.parse(thread.lastVisitedAt) : Number.NEGATIVE_INFINITY;
@@ -117,11 +115,11 @@ index 8796c17a63..5910652c55 100644
 +  // threads you settled, or saw being settled, until they are un-settled.
 +  const watchedCompletions = new Map<string, number>();
 +  const settledByYou = new Set<string>();
-   const forgetNotification = (tag: string, notification: Notification) => {
+   const forgetNotification = (tag: string, notification: PendingNotification) => {
      if (pending.get(tag)?.notification !== notification) return;
      pending.delete(tag);
-@@ -161,7 +177,15 @@ export function startThreadNotifications(
-       notification.addEventListener("close", () => forgetNotification(tag, notification));
+@@ -206,7 +222,15 @@ export function startThreadNotifications(
+       notification.addEventListener?.("close", () => forgetNotification(tag, notification));
      }
    };
 +  // When each thread had last been read as its newest notice was shown.
@@ -136,7 +134,7 @@ index 8796c17a63..5910652c55 100644
      const tag = threadNotificationTag(environmentId, thread.id);
      const entry = pending.get(tag);
      if (entry === undefined || !(visitedAtMs(thread) > entry.visitedAtMs)) return;
-@@ -204,6 +228,13 @@ export function startThreadNotifications(
+@@ -249,6 +273,13 @@ export function startThreadNotifications(
      }
      if (count !== badged.size) setNotificationBadge(badged.size);
    };
@@ -150,7 +148,7 @@ index 8796c17a63..5910652c55 100644
    const closeThreadNotifications = (environmentId: EnvironmentId, threadId: ThreadId) => {
      const opened = threadKey({ environmentId, threadId });
      closeToasts((key) => key === opened);
-@@ -307,6 +338,7 @@ export function startThreadNotifications(
+@@ -452,6 +483,7 @@ export function startThreadNotifications(
        (!isOnScreen(environmentId, thread) || isThreadPoppedOut(threadRef))
      ) {
        const toastKey = threadKey({ environmentId, threadId: thread.id });
@@ -158,7 +156,7 @@ index 8796c17a63..5910652c55 100644
        if (headerThreadNotices.hasHost()) {
          const noticeId = headerThreadNotices.add({
            onRemove: () => forgetToast(toastKey, noticeId),
-@@ -471,4 +503,13 @@ export function startThreadNotifications(
+@@ -640,6 +672,15 @@ export function startThreadNotifications(
          completedAt: settled ? completedAt : null,
          backgroundWake: rawThread.latestRunBackgroundWake === true,
        };
@@ -172,7 +170,9 @@ index 8796c17a63..5910652c55 100644
 +        watchedCompletions.set(key, state.completedAt);
 +      }
        next.set(thread.id, state);
-@@ -501,6 +542,18 @@ export function startThreadNotifications(
+       changed.push([newResult ? NOTHING_ANNOUNCED : prior, state]);
+       closeVisitedPending(environmentId, thread);
+@@ -681,6 +722,18 @@ export function startThreadNotifications(
          void getMessages().then((m) => {
            if (watched.get(environmentId) !== entry) return;
            const current = entry.previous.get(threadId);
@@ -191,7 +191,7 @@ index 8796c17a63..5910652c55 100644
            if (current && visitedAtMs(current.thread) <= visitedAtMs(state.thread)) {
              present(environmentId, state, kind, m);
            }
-@@ -675,7 +728,8 @@ export function startThreadNotifications(
+@@ -871,6 +924,7 @@ export function startThreadNotifications(
      unsubscribeEnvironmentIds();
      for (const unsubscribe of unsubscribeHidden) unsubscribe();
      unsubscribeRoute();
@@ -199,7 +199,6 @@ index 8796c17a63..5910652c55 100644
      unsubscribePanel();
      for (const entry of watched.values()) entry.unsubscribe();
      watched.clear();
-     stopModeListeners();
 diff --git a/apps/web/src/hooks/useThreadActions.ts b/apps/web/src/hooks/useThreadActions.ts
 index 246afda850..68b1462aa6 100644
 --- a/apps/web/src/hooks/useThreadActions.ts

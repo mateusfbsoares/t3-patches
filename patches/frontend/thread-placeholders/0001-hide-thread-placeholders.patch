@@ -1,5 +1,5 @@
 diff --git a/apps/web/src/components/CommandPalette.logic.ts b/apps/web/src/components/CommandPalette.logic.ts
-index f9132e4cb8..d13b748b61 100644
+index 0762eb4316..f2b579392a 100644
 --- a/apps/web/src/components/CommandPalette.logic.ts
 +++ b/apps/web/src/components/CommandPalette.logic.ts
 @@ -1,3 +1,4 @@
@@ -7,7 +7,7 @@ index f9132e4cb8..d13b748b61 100644
  import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
  import { resolveThreadActivityTimestamp } from "@t3tools/client-runtime/state/thread-sort";
  import {
-@@ -502,7 +503,7 @@ export function buildThreadActionItems<TThread extends BuildThreadActionItemsThr
+@@ -503,7 +504,7 @@ export function buildThreadActionItems<TThread extends BuildThreadActionItemsThr
    resolve: MessageResolver = mSource,
  ): CommandPaletteActionItem[] {
    // Callers order these: recents by last use, search results by rank.
@@ -17,7 +17,7 @@ index f9132e4cb8..d13b748b61 100644
    return visibleThreads.map((thread) => {
      const project = input.projectByKey.get(`${thread.environmentId}:${thread.projectId}`);
 diff --git a/apps/web/src/components/CommandPalette.tsx b/apps/web/src/components/CommandPalette.tsx
-index 8e122524f0..bf1065f0f8 100644
+index ef21691956..48b51cc108 100644
 --- a/apps/web/src/components/CommandPalette.tsx
 +++ b/apps/web/src/components/CommandPalette.tsx
 @@ -1,3 +1,4 @@
@@ -25,7 +25,7 @@ index 8e122524f0..bf1065f0f8 100644
  import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
  import { msg, T, useGT, useMessages, Var } from "gt-react";
  import { type MessageResolver } from "../i18n/messages";
-@@ -1088,7 +1089,10 @@ function OpenCommandPaletteDialog(props: {
+@@ -1034,7 +1035,10 @@ function OpenCommandPaletteDialog(props: {
      const now = new Date().toISOString();
      // Exclude subagents, delegated tasks, side chats, workflow steps, and departed copies so opening a project lands on a top-level thread.
      const openableThreads = filterSearchableThreads(readVisibleThreadShells()).filter(
@@ -37,7 +37,7 @@ index 8e122524f0..bf1065f0f8 100644
      );
      const latestThread = groupedProjectKeys
        ? (sortThreads(
-@@ -2468,7 +2472,7 @@ function OpenCommandPaletteDialog(props: {
+@@ -2402,7 +2406,7 @@ function OpenCommandPaletteDialog(props: {
        }
        const latestThread = getLatestThreadForProject(
          filterSearchableThreads(readVisibleThreadShells()).filter(
@@ -47,10 +47,10 @@ index 8e122524f0..bf1065f0f8 100644
          existing.id,
          clientSettings.sidebarThreadSortOrder,
 diff --git a/apps/web/src/components/Sidebar.browser.test.tsx b/apps/web/src/components/Sidebar.browser.test.tsx
-index 876c8980e2..9e5ab4ba28 100644
+index 1f28deb986..64d8684e7e 100644
 --- a/apps/web/src/components/Sidebar.browser.test.tsx
 +++ b/apps/web/src/components/Sidebar.browser.test.tsx
-@@ -1682,6 +1682,47 @@ describe("sidebar thread group collapse", () => {
+@@ -1755,6 +1755,47 @@ describe("sidebar thread group collapse", () => {
  });
  
  describe("sidebar thread group rows", () => {
@@ -99,15 +99,17 @@ index 876c8980e2..9e5ab4ba28 100644
    it("hides the project icon on a grouped row when the layout hides it", async () => {
      const previousSettings = getClientSettings();
 diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
-index f2f5fe07a8..88e87014cf 100644
+index 583dfc533f..31558add46 100644
 --- a/apps/web/src/components/Sidebar.tsx
 +++ b/apps/web/src/components/Sidebar.tsx
-@@ -1,3 +1,4 @@
+@@ -1,5 +1,6 @@
+ import { isEditableFocused } from "../lib/editableFocus";
+ import { isScopedSelectAllEvent } from "../lib/selectAll";
 +import { isVisibleThread } from "~/lib/threadPlaceholders";
  import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
  import { type M, msg, T, useGT, useMessages, plural, part } from "gt-react";
  import { useSearchQueryHistoryStore } from "../searchQueryHistoryStore";
-@@ -608,10 +609,18 @@ function useSidebarThreads(input: {
+@@ -621,10 +622,18 @@ function useSidebarThreads(input: {
      clockKey: `${snoozeWakeClock}:${inboxReturnsVersion}`,
    });
  
@@ -128,7 +130,7 @@ index f2f5fe07a8..88e87014cf 100644
    // Older settled threads load in pages; the shelf lists them only as far as they are loaded.
    const olderSettledShelf = useOlderSettledShelf({
      scopes: resolveOlderSettledScopes({
-@@ -649,7 +658,7 @@ function useSidebarThreads(input: {
+@@ -662,7 +671,7 @@ function useSidebarThreads(input: {
    const projectFolders =
      folderGroups === null
        ? null
@@ -137,7 +139,7 @@ index f2f5fe07a8..88e87014cf 100644
            const collapsed = !resolveProjectExpanded(
              projectExpandedById,
              sidebarFolderExpansionKeys(folder.group),
-@@ -700,14 +709,18 @@ function useSidebarThreads(input: {
+@@ -713,14 +722,18 @@ function useSidebarThreads(input: {
      threads,
      searchableThreads:
        optimisticDrop === null
@@ -158,7 +160,7 @@ index f2f5fe07a8..88e87014cf 100644
      settledVisibleCount,
      settledCount,
      olderSettledShelf,
-@@ -736,7 +749,7 @@ function useSidebarThreads(input: {
+@@ -749,7 +762,7 @@ function useSidebarThreads(input: {
      renderedSettledThreads,
      visibleSnoozedThreads,
      visibleWorkingThreads,
@@ -167,7 +169,7 @@ index f2f5fe07a8..88e87014cf 100644
      threadByKey: new Map(orderedThreads.map((thread) => [threadShellKey(thread), thread] as const)),
      settledThreadKeys: new Set(settledThreads.map(threadShellKey)),
      snoozedThreadKeys: new Set(snoozedThreads.map(threadShellKey)),
-@@ -1380,8 +1393,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -1402,8 +1415,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
        snapshot.threads
          .filter(
            (thread) =>
@@ -179,7 +181,7 @@ index f2f5fe07a8..88e87014cf 100644
          )
          // An archived thread has no snooze, even if it was snoozed when archived.
          .map((thread) => ({
-@@ -2604,6 +2618,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -2648,6 +2662,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
          event.activatorEvent instanceof PointerEvent ? event.activatorEvent.clientY : null,
      });
    };
@@ -187,7 +189,7 @@ index f2f5fe07a8..88e87014cf 100644
    const hasProjectFolders = projectFolders !== null && projectFolders.length > 0;
    // Subscribe to draft content only when an otherwise empty sidebar could toggle its empty state.
    const canShowEmptyState =
-@@ -2663,7 +2678,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -2707,7 +2722,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
              section,
              group,
              // A collapsed group keeps the open thread's row, so the user can see where they are.
@@ -198,7 +200,7 @@ index f2f5fe07a8..88e87014cf 100644
            },
          ];
        });
-@@ -3981,8 +3998,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -4041,8 +4058,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                  tab={tab}
                  tabs={{
                    inbox: {
@@ -209,7 +211,7 @@ index f2f5fe07a8..88e87014cf 100644
                    },
                    working: { count: workingThreads.length, threads: workingThreads },
                    snoozed: { count: snoozedThreads.length, threads: snoozedThreads },
-@@ -4399,20 +4416,24 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -4461,20 +4478,24 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                optimisticDrop === null
                              }
                              timestampFormat={timestampFormat}
@@ -259,10 +261,10 @@ index d646226a30..83de16cbbf 100644
        .filter((thread) => thread.environmentId === environmentId)
        .toSorted((left, right) => right.updatedAt.localeCompare(left.updatedAt));
 diff --git a/apps/web/src/components/chat/useComposerMenuItems.ts b/apps/web/src/components/chat/useComposerMenuItems.ts
-index 7f589335e9..37d6ee069a 100644
+index c5ed19bce0..57484dc144 100644
 --- a/apps/web/src/components/chat/useComposerMenuItems.ts
 +++ b/apps/web/src/components/chat/useComposerMenuItems.ts
-@@ -33,6 +33,7 @@ import {
+@@ -37,6 +37,7 @@ import {
    getProviderSlashCommandsForSlashMenu,
  } from "@t3tools/client-runtime/providerSkills";
  import { searchProviderSkills } from "../../providerSkillSearch";
@@ -270,7 +272,7 @@ index 7f589335e9..37d6ee069a 100644
  import { useProjects, useVisibleThreadShells } from "~/state/entities";
  import { useEnvironmentIdentities, useEnvironmentMachines } from "~/state/environments";
  import { offersLinkedEnvironmentsAtom } from "~/state/peerLinks";
-@@ -226,7 +227,7 @@ export function useComposerMenuItems({
+@@ -232,7 +233,7 @@ export function useComposerMenuItems({
        return [
          ...matchComposerThreadItems(
            {
@@ -280,7 +282,7 @@ index 7f589335e9..37d6ee069a 100644
              linkedEnvironments,
              excludeThreadId: activeThreadId,
 diff --git a/apps/web/src/components/recentThreads/RecentThreadSwitcher.tsx b/apps/web/src/components/recentThreads/RecentThreadSwitcher.tsx
-index eeb82b9d4f..df1eaf48a0 100644
+index 122a27647f..d5d655e630 100644
 --- a/apps/web/src/components/recentThreads/RecentThreadSwitcher.tsx
 +++ b/apps/web/src/components/recentThreads/RecentThreadSwitcher.tsx
 @@ -1,3 +1,4 @@
@@ -288,11 +290,15 @@ index eeb82b9d4f..df1eaf48a0 100644
  import { RegistryContext, useAtomValue } from "@effect/atom-react";
  import {
    parseScopedThreadKey,
-@@ -102,3 +103,3 @@ function createRecentThreadSwitcher(router: AnyRouter, registry: AtomRegistry.At
+@@ -122,7 +123,7 @@ function createRecentThreadSwitcher(router: AnyRouter, registry: AtomRegistry.At
+   const openableKeys = () => {
+     const active = registry
        .get(environmentThreadShells.visibleThreadShellsAtom)
 -      .filter((t) => t.archivedAt === null);
 +      .filter((t) => t.archivedAt === null && isVisibleThread(t));
      const moved = movedThreadCopyKeys(active);
+     const { draftThreadsByThreadKey, draftsByThreadKey } = useComposerDraftStore.getState();
+     return new Set([
 diff --git a/apps/web/src/components/settings/ArchivedThreadsPanel.tsx b/apps/web/src/components/settings/ArchivedThreadsPanel.tsx
 index 84890b0a63..fbc6e50dcd 100644
 --- a/apps/web/src/components/settings/ArchivedThreadsPanel.tsx
@@ -311,7 +317,7 @@ index 84890b0a63..fbc6e50dcd 100644
          if (!project) return [];
          return [
 diff --git a/apps/web/src/components/sidebar/SidebarThreadGroup.tsx b/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
-index ef0ca5baac..1663645adc 100644
+index cb0dbe1312..b14893a67a 100644
 --- a/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
 +++ b/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
 @@ -1,3 +1,4 @@
@@ -319,7 +325,7 @@ index ef0ca5baac..1663645adc 100644
  import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
  import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
  import {
-@@ -294,6 +295,9 @@ export function SidebarThreadGroup(props: {
+@@ -292,6 +293,9 @@ export function SidebarThreadGroup(props: {
  }) {
    const gt = useGT();
    const { group, active, collapsed, members, id, section } = props.outline;
@@ -329,7 +335,7 @@ index ef0ca5baac..1663645adc 100644
    const settled = section === "settled";
    const snoozed = section === "snoozed";
    const m = useMessages();
-@@ -311,7 +315,7 @@ export function SidebarThreadGroup(props: {
+@@ -309,7 +313,7 @@ export function SidebarThreadGroup(props: {
    const snoozeGateNow = new Date(snoozeGateNowMs).toISOString();
    let snoozeGateEdgeAt: number | null = null;
    if (menuOpen && !snoozed) {
@@ -338,7 +344,7 @@ index ef0ca5baac..1663645adc 100644
        const messageAt = Date.parse(member.latestUserMessageAt ?? "");
        if (Number.isNaN(messageAt)) continue;
        if (!hasQueuedTurnStart(member, { now: member.latestUserMessageAt ?? "" })) continue;
-@@ -343,12 +347,12 @@ export function SidebarThreadGroup(props: {
+@@ -341,12 +345,12 @@ export function SidebarThreadGroup(props: {
      collapsed ? state.threadLastVisitedAtById : null,
    );
    const headingStatus = localLastVisitedAtById
@@ -353,7 +359,7 @@ index ef0ca5baac..1663645adc 100644
    const pullRequestLabel = `${pullRequestCount}${props.outline.partial ? "+" : ""}`;
    const { listeners, node, setNodeRef, transform, transition, isDragging } = useSortable({
      id,
-@@ -474,7 +478,7 @@ export function SidebarThreadGroup(props: {
+@@ -466,7 +470,7 @@ export function SidebarThreadGroup(props: {
              menuOpen && "not-any-pointer-coarse:opacity-0",
            )}
          >
@@ -362,7 +368,7 @@ index ef0ca5baac..1663645adc 100644
            {props.outline.partial ? "+" : null}
          </span>
        </button>
-@@ -557,12 +561,12 @@ export function SidebarThreadGroup(props: {
+@@ -549,12 +553,12 @@ export function SidebarThreadGroup(props: {
                {section === "pinned" ? <T>Unpin group</T> : <T>Pin group</T>}
              </MenuItem>
            ) : null}
@@ -377,7 +383,7 @@ index ef0ca5baac..1663645adc 100644
                <AlarmClockOffIcon />
                <T>Wake group</T>
              </MenuItem>
-@@ -570,7 +574,7 @@ export function SidebarThreadGroup(props: {
+@@ -562,7 +566,7 @@ export function SidebarThreadGroup(props: {
              <MenuSub>
                <MenuSubTrigger
                  disabled={

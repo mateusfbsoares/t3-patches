@@ -1,5 +1,5 @@
 diff --git a/apps/web/src/components/chat/ModelPickerContent.tsx b/apps/web/src/components/chat/ModelPickerContent.tsx
-index c83bbede28..a4dedb3f44 100644
+index 1b9d084761..66d16d7f06 100644
 --- a/apps/web/src/components/chat/ModelPickerContent.tsx
 +++ b/apps/web/src/components/chat/ModelPickerContent.tsx
 @@ -48,7 +48,7 @@ import {
@@ -11,7 +11,7 @@ index c83bbede28..a4dedb3f44 100644
  import { registerModelPickerContent } from "../../modelPickerVisibility";
  import { primaryServerKeybindingsAtom } from "../../state/server";
  import {
-@@ -333,13 +333,17 @@ function ModelPickerList({
+@@ -334,13 +334,17 @@ function ModelPickerList({
    );
  }
  
@@ -32,7 +32,7 @@ index c83bbede28..a4dedb3f44 100644
    return null;
  }
  
-@@ -928,21 +932,75 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
+@@ -940,21 +944,75 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
    const onWindowKeyDown = (event: globalThis.KeyboardEvent) => {
      const motion = modelPickerMotionKey(event);
      if (motion !== null && !event.defaultPrevented && !isCommandPaletteOpen(view)) {
@@ -118,7 +118,7 @@ index c83bbede28..a4dedb3f44 100644
      }
      if (
 diff --git a/apps/web/src/components/chat/ProviderModelPicker.composition.browser.test.tsx b/apps/web/src/components/chat/ProviderModelPicker.composition.browser.test.tsx
-index 82b9e1be0c..1765252de5 100644
+index 903031ef91..5a86df6593 100644
 --- a/apps/web/src/components/chat/ProviderModelPicker.composition.browser.test.tsx
 +++ b/apps/web/src/components/chat/ProviderModelPicker.composition.browser.test.tsx
 @@ -1,5 +1,8 @@
@@ -273,13 +273,29 @@ index 82b9e1be0c..1765252de5 100644
    const popout = window.open("about:blank", "", "popup,width=640,height=480");
    if (popout === null) throw new Error("expected pop-out window to open");
 diff --git a/apps/web/src/components/chat/ProviderModelPicker.tsx b/apps/web/src/components/chat/ProviderModelPicker.tsx
-index 58a4b7608c..87242abc19 100644
+index dddcfc1688..41b26e1cb1 100644
 --- a/apps/web/src/components/chat/ProviderModelPicker.tsx
 +++ b/apps/web/src/components/chat/ProviderModelPicker.tsx
-@@ -513,6 +513,28 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
-                   data-model-picker-effort
-                   className="flex min-h-0 w-48 flex-col sm:shrink-0 border-l border-border/70 bg-muted/40 max-sm:h-64 max-sm:w-full max-sm:border-t max-sm:border-l-0"
-                   onKeyDown={(event) => {
+@@ -645,25 +645,42 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
+                 {/* One fixed height, so a model with more options never resizes the popup. Short
+                   windows shrink it and keep the footer. */}
+                 <div className="flex h-86.5 min-h-0 [--available-height:initial] [--available-width:initial] max-sm:h-auto max-sm:flex-col">
+-                  {picker}
+-                  <div
+-                    data-model-picker-effort
+-                    className="flex min-h-0 w-48 flex-col sm:shrink-0 border-l border-border/70 bg-muted/40 max-sm:h-64 max-sm:w-full max-sm:border-t max-sm:border-l-0"
+-                    onKeyDown={(event) => {
+-                      if (
+-                        event.key !== "ArrowLeft" ||
+-                        event.altKey ||
+-                        event.ctrlKey ||
+-                        event.metaKey
+-                      )
++                {picker}
++                <div
++                  data-model-picker-effort
++                  className="flex min-h-0 w-48 flex-col sm:shrink-0 border-l border-border/70 bg-muted/40 max-sm:h-64 max-sm:w-full max-sm:border-t max-sm:border-l-0"
++                  onKeyDown={(event) => {
 +                    if (
 +                      event.key === "Enter" &&
 +                      !event.altKey &&
@@ -299,9 +315,25 @@ index 58a4b7608c..87242abc19 100644
 +                        event.stopPropagation();
 +                        target.click();
 +                        setIsMenuOpen(false);
-+                        return;
+                         return;
+-                      event.preventDefault();
+-                      event.stopPropagation();
+-                      searchInputRef.current?.focus();
+-                    }}
+-                  >
+-                    {props.effortColumn}
+-                  </div>
 +                      }
 +                    }
-                     if (event.key !== "ArrowLeft" || event.altKey || event.ctrlKey || event.metaKey)
-                       return;
-                     event.preventDefault();
++                    if (event.key !== "ArrowLeft" || event.altKey || event.ctrlKey || event.metaKey)
++                      return;
++                    event.preventDefault();
++                    event.stopPropagation();
++                    searchInputRef.current?.focus();
++                  }}
++                >
++                  {props.effortColumn}
++                </div>
+                 </div>
+                 {props.footer}
+               </div>

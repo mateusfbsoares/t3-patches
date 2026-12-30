@@ -1,13 +1,15 @@
 diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
-index af5dcda539d..dd17f30137d 100644
+index 2d8c58e446..9122f718b4 100644
 --- a/apps/web/src/components/Sidebar.tsx
 +++ b/apps/web/src/components/Sidebar.tsx
-@@ -1,3 +1,4 @@
+@@ -1,5 +1,6 @@
+ import { isEditableFocused } from "../lib/editableFocus";
+ import { isScopedSelectAllEvent } from "../lib/selectAll";
 +import { SidebarThreadHoverPreviewPortal } from "./sidebar/SidebarThreadHoverPreview";
  import { isVisibleThread } from "~/lib/threadPlaceholders";
  import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
  import { type M, msg, T, useGT, useMessages, plural, part } from "gt-react";
-@@ -5524,6 +5525,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -5637,6 +5638,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
          </SidebarGroup>
        </SidebarContent>
        <SidebarChromeFooter isElectron={isElectron} />
@@ -17,7 +19,7 @@ index af5dcda539d..dd17f30137d 100644
  }
 diff --git a/apps/web/src/components/sidebar/SidebarThreadHoverPreview.tsx b/apps/web/src/components/sidebar/SidebarThreadHoverPreview.tsx
 new file mode 100644
-index 00000000000..46d96b72a0e
+index 0000000000..46d96b72a0
 --- /dev/null
 +++ b/apps/web/src/components/sidebar/SidebarThreadHoverPreview.tsx
 @@ -0,0 +1,306 @@
@@ -328,7 +330,7 @@ index 00000000000..46d96b72a0e
 +  );
 +}
 diff --git a/apps/web/src/components/sidebar/SidebarThreadRow.tsx b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
-index 2e1572951ef..f865097d2ba 100644
+index 6fc2fa0b39..7304397d61 100644
 --- a/apps/web/src/components/sidebar/SidebarThreadRow.tsx
 +++ b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
 @@ -5,6 +5,12 @@ import { useAtomMount, useAtomValue } from "@effect/atom-react";
@@ -344,7 +346,7 @@ index 2e1572951ef..f865097d2ba 100644
  import { SnoozeHoverPicker } from "./SnoozeHoverPicker";
  import { resolveCompletionVisitedAt } from "./SidebarDoneHoverPreview";
  import { ThreadTerminalStatusButton } from "../ThreadStatusIndicators";
-@@ -2442,6 +2448,34 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -2460,6 +2466,34 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
      ) : null;
    const sideChatListHeight = (thread.workingSideChats?.length ?? 0) * 1.5;
    const shows = (id: SidebarRowItemId) => !props.layout.hidden.some((token) => token.id === id);
@@ -379,7 +381,7 @@ index 2e1572951ef..f865097d2ba 100644
  
    if (variant !== "card") {
      const outline = variant === "outline";
-@@ -2535,15 +2569,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -2548,15 +2582,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
          ) : null}
          <ThreadHoverCardTrigger
            card={detailsTooltip}
@@ -396,7 +398,7 @@ index 2e1572951ef..f865097d2ba 100644
            render={
              <div
                ref={rowRef}
-@@ -2571,9 +2597,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -2584,9 +2610,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                  outline ? "ps-3" : inFolder && "ps-9",
                )}
                style={outline ? skipOffscreenStyle : undefined}
@@ -409,7 +411,7 @@ index 2e1572951ef..f865097d2ba 100644
                onPointerDown={intentPrefetch.onPointerDown}
                onDoubleClick={handleDoubleClick}
                onKeyDown={handleKeyDown}
-@@ -2865,7 +2891,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -2879,7 +2905,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
            notesHoverOpen ||
            modelPickerOpen ||
            sortable?.isDragging ||
@@ -419,7 +421,7 @@ index 2e1572951ef..f865097d2ba 100644
          }
          render={
            <div
-@@ -2879,9 +2906,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -2893,9 +2920,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
              data-testid="sidebar-row-card"
              aria-busy={isRegeneratingTitle || undefined}
              className={rowSurfaceClassName}
@@ -433,7 +435,7 @@ index 2e1572951ef..f865097d2ba 100644
              onDoubleClick={handleDoubleClick}
              onKeyDown={handleKeyDown}
 diff --git a/apps/web/src/components/sidebar/SidebarThreadTabs.tsx b/apps/web/src/components/sidebar/SidebarThreadTabs.tsx
-index c3df7e2d90d..f0a2aa72874 100644
+index eb301ad02c..b9509dae93 100644
 --- a/apps/web/src/components/sidebar/SidebarThreadTabs.tsx
 +++ b/apps/web/src/components/sidebar/SidebarThreadTabs.tsx
 @@ -21,6 +21,13 @@ import { textDirection } from "~/textDirection";
@@ -450,7 +452,7 @@ index c3df7e2d90d..f0a2aa72874 100644
  import {
    resolveSideChatsStatusPresentation,
    resolveThreadStatusPresentation,
-@@ -93,6 +100,7 @@ export function SidebarThreadTabs({
+@@ -92,6 +99,7 @@ export function SidebarThreadTabs({
    const [snoozePickerOpen, setSnoozePickerOpen] = useState(false);
    const [inboxMenuPoint, setInboxMenuPoint] = useState<{ x: number; y: number } | null>(null);
    const [modelPickerTab, setModelPickerTab] = useState<SidebarTab | null>(null);
@@ -458,7 +460,7 @@ index c3df7e2d90d..f0a2aa72874 100644
    // As the sidebar narrows, labels give way to icons one by one. Counts and Working always show.
    const entries = [
      {
-@@ -146,7 +154,9 @@ export function SidebarThreadTabs({
+@@ -145,7 +153,9 @@ export function SidebarThreadTabs({
            // The open tab's threads are already listed right below.
            const canPreview = value !== tab && threads.length > 0;
            const keepOpenForPicker =
@@ -469,7 +471,7 @@ index c3df7e2d90d..f0a2aa72874 100644
            return (
              <PreviewCard
                key={value}
-@@ -162,7 +172,9 @@ export function SidebarThreadTabs({
+@@ -161,7 +171,9 @@ export function SidebarThreadTabs({
                      value={value}
                      aria-label={`${label} ${count}`}
                      onClick={() => {

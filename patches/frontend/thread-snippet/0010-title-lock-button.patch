@@ -1,7 +1,8 @@
 diff --git a/apps/web/src/components/sidebar/SidebarThreadRow.tsx b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
+index 71ba2a5563..25da94eb9c 100644
 --- a/apps/web/src/components/sidebar/SidebarThreadRow.tsx
 +++ b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
-@@ -176,6 +176,7 @@ import {
+@@ -168,6 +168,7 @@ import {
  } from "./sidebarRowLayout";
  import { ActivityShimmerOverlay } from "../chat/TimelineRowParts";
  import { observeVisibleAnimation } from "~/lib/visibleAnimation";
@@ -9,7 +10,7 @@ diff --git a/apps/web/src/components/sidebar/SidebarThreadRow.tsx b/apps/web/src
  import { useOwnerWindow } from "~/lib/ownerWindow";
  import { visibleClock } from "~/lib/visibleClock";
  import { useThreadHasUnsentDraft } from "../../composerDraftStore";
-@@ -1379,7 +1380,8 @@ const NO_INTENT_PREFETCH = {
+@@ -1093,7 +1094,8 @@ const NO_INTENT_PREFETCH = {
  function observeTitleLines(container: HTMLSpanElement | null) {
    if (container === null || typeof ResizeObserver === "undefined") return;
    const observer = new ResizeObserver(() => {
@@ -19,7 +20,7 @@ diff --git a/apps/web/src/components/sidebar/SidebarThreadRow.tsx b/apps/web/src
      const row = container.closest("[data-sidebar-row]");
      if (!(title instanceof HTMLElement) || row?.matches(":hover, :has(:focus-visible)")) return;
      const lines = Math.round(title.offsetHeight / parseFloat(getComputedStyle(title).lineHeight));
-@@ -1807,46 +1809,62 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -1511,47 +1513,63 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
      />
    ) : (
      <span
@@ -29,7 +30,8 @@ diff --git a/apps/web/src/components/sidebar/SidebarThreadRow.tsx b/apps/web/src
 +        "inline-flex min-w-0 gap-1",
 +        titleWraps || variant !== "card" ? "items-start" : "items-center",
          sidebarRowItemFlexClassName({ id: "title", form: null, key: "title" }, titleStretches),
--        shouldRecede ? "font-normal" : "font-medium",
+-        // A wrapped title keeps one weight: a heavier selected one can take a second line.
+-        shouldRecede || titleWraps ? "font-normal" : "font-medium",
 -        isRegeneratingTitle
 -          ? cn("relative text-muted-foreground", titleOverflowClassName)
 -          : variant !== "slim"
@@ -70,7 +72,8 @@ diff --git a/apps/web/src/components/sidebar/SidebarThreadRow.tsx b/apps/web/src
 +        ref={isRegeneratingTitle ? observeVisibleAnimation : undefined}
 +        className={cn(
 +          "min-w-0 text-start text-sm transition-opacity motion-reduce:transition-none",
-+          shouldRecede ? "font-normal" : "font-medium",
++          // A wrapped title keeps one weight: a heavier selected one can take a second line.
++          shouldRecede || titleWraps ? "font-normal" : "font-medium",
 +          isRegeneratingTitle
 +            ? cn("relative text-muted-foreground", titleOverflowClassName)
 +            : variant !== "slim"
@@ -120,6 +123,7 @@ diff --git a/apps/web/src/components/sidebar/SidebarThreadRow.tsx b/apps/web/src
  
 diff --git a/apps/web/src/components/sidebar/SidebarThreadTitleLockButton.tsx b/apps/web/src/components/sidebar/SidebarThreadTitleLockButton.tsx
 new file mode 100644
+index 0000000000..51c71632c3
 --- /dev/null
 +++ b/apps/web/src/components/sidebar/SidebarThreadTitleLockButton.tsx
 @@ -0,0 +1,117 @@
@@ -241,6 +245,7 @@ new file mode 100644
 +  );
 +}
 diff --git a/apps/web/src/components/sidebar/threadSummaryStore.ts b/apps/web/src/components/sidebar/threadSummaryStore.ts
+index 4fa98df64b..6c467e6fb2 100644
 --- a/apps/web/src/components/sidebar/threadSummaryStore.ts
 +++ b/apps/web/src/components/sidebar/threadSummaryStore.ts
 @@ -166,6 +166,19 @@ export function hasManualThreadTitle(

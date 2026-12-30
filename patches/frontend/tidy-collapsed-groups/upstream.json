@@ -14,8 +14,8 @@
       "file": "apps/web/src/components/sidebar/SidebarThreadGroup.tsx",
       "from": "export function SidebarThreadGroup(",
       "to": "\n}\n",
-      "fingerprint": "1b16d33c5e9e0a45"
+      "fingerprint": "8613813caf593690"
     }
   ],
-  "reviewed": "v0.1.18-nightly.20261224.6733"
+  "reviewed": "v0.1.19-nightly.20261230.7032"
 }

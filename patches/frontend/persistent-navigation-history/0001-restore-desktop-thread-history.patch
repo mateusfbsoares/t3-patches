@@ -1,16 +1,16 @@
 diff --git a/apps/web/src/appInit.tsx b/apps/web/src/appInit.tsx
-index 7d073b30..52b74315 100644
+index fad0979a3b..31477c6af4 100644
 --- a/apps/web/src/appInit.tsx
 +++ b/apps/web/src/appInit.tsx
-@@ -64,6 +64,7 @@ import { isLocalEnvironmentDisabled } from "./localEnvironment";
+@@ -71,6 +71,7 @@ import { isLocalEnvironmentDisabled } from "./localEnvironment";
  import { startProviderAuthDelivery } from "./providerAuthDelivery";
  import { getRouter, type AppRouter } from "./router";
- import { useThreadPopoutStore } from "./threadPopoutStore";
+ import { isThreadPoppedOut, useThreadPopoutStore } from "./threadPopoutStore";
 +import { startDesktopNavigationPersistence } from "./desktopNavigationPersistence";
  import { appAtomRegistry } from "./rpc/atomRegistry";
  import { environmentProjects } from "./state/projects";
  import { primaryRelayTracingAllowedAtom, primaryServerConfigAtom } from "./state/server";
-@@ -282,9 +283,10 @@ function startThreadOverlayRetention(router: AppRouter): void {
+@@ -303,9 +304,10 @@ function startThreadOverlayRetention(router: AppRouter): void {
   * Starts every app-lifetime service once, before the first render, and returns the router.
   * They run for the life of the page, so their disposers are dropped here.
   */
@@ -24,7 +24,7 @@ index 7d073b30..52b74315 100644
    const router = getRouter(
 diff --git a/apps/web/src/desktopNavigationPersistence.ts b/apps/web/src/desktopNavigationPersistence.ts
 new file mode 100644
-index 00000000..15fa1bd7
+index 0000000000..15fa1bd792
 --- /dev/null
 +++ b/apps/web/src/desktopNavigationPersistence.ts
 @@ -0,0 +1,99 @@
@@ -128,10 +128,10 @@ index 00000000..15fa1bd7
 +  navigation.addEventListener("currententrychange", saveNavigation);
 +}
 diff --git a/apps/web/src/main.tsx b/apps/web/src/main.tsx
-index 5968420c..1009c57f 100644
+index dbb592a1e2..a2fd1efaa8 100644
 --- a/apps/web/src/main.tsx
 +++ b/apps/web/src/main.tsx
-@@ -18,52 +18,52 @@ import "./patchReport";
+@@ -20,52 +20,52 @@ import "./patchReport";
  const stopTrackingKeyboardLayout = trackKeyboardLayout();
  import.meta.hot?.dispose(stopTrackingKeyboardLayout);
  

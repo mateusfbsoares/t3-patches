@@ -1,8 +1,8 @@
 diff --git a/apps/web/src/components/ChatView.tsx b/apps/web/src/components/ChatView.tsx
-index 467f28b40e..9d1937aa9f 100644
+index f3446237d0..4745571cf0 100644
 --- a/apps/web/src/components/ChatView.tsx
 +++ b/apps/web/src/components/ChatView.tsx
-@@ -474,6 +474,7 @@ import { ThreadVisitWatermark } from "./chat/ThreadVisitWatermark";
+@@ -484,6 +484,7 @@ import { ThreadVisitWatermark } from "./chat/ThreadVisitWatermark";
  import { ChatTerminalDrawers } from "./chat/ChatTerminalDrawers";
  import { RightPanelTerminalReconciler } from "./PersistentThreadTerminals";
  import { ChatRightPanel } from "./chat/ChatRightPanel";
@@ -10,7 +10,7 @@ index 467f28b40e..9d1937aa9f 100644
  import type { RightPanelTabsHandle } from "./RightPanelTabs";
  import { pastedSecretReferenceFiles } from "@t3tools/client-runtime/secret-request";
  import { useDraftEnvironmentRouting } from "./chat/useDraftEnvironmentRouting";
-@@ -4171,7 +4172,7 @@ export default function ChatView(props: ChatViewProps) {
+@@ -4248,7 +4249,7 @@ export default function ChatView(props: ChatViewProps) {
        {rightPanelControlsAtRoot && !embedded ? panelLayoutControls : null}
        <div
          className={cn(
@@ -19,7 +19,7 @@ index 467f28b40e..9d1937aa9f 100644
            rightPanelMaximized ? "w-0 flex-none" : "flex-1",
          )}
          data-chat-column-maximized-away={rightPanelMaximized ? "true" : "false"}
-@@ -4184,6 +4185,9 @@ export default function ChatView(props: ChatViewProps) {
+@@ -4261,6 +4262,9 @@ export default function ChatView(props: ChatViewProps) {
          inert={rightPanelMaximized}
          onMouseUp={preventMiddleClickPasteOutsideEditable}
        >
@@ -117,10 +117,10 @@ index 0000000000..f5757ac899
 +  );
 +}
 diff --git a/apps/web/src/components/chat/RightPanelSurfaceContent.tsx b/apps/web/src/components/chat/RightPanelSurfaceContent.tsx
-index 7205dadf3b..51bfb9f338 100644
+index c3fc3ac8a0..110c0f5a1a 100644
 --- a/apps/web/src/components/chat/RightPanelSurfaceContent.tsx
 +++ b/apps/web/src/components/chat/RightPanelSurfaceContent.tsx
-@@ -14,6 +14,7 @@ import type {
+@@ -13,6 +13,7 @@ import type {
  import { scopedThreadKey } from "@t3tools/client-runtime/environment";
  import { lazy, Suspense, useState } from "react";
  import { LinkedThreadPane } from "./LinkedThreadPane";
@@ -128,7 +128,7 @@ index 7205dadf3b..51bfb9f338 100644
  import SideThreadPane from "./SideThreadPane";
  import { ThreadSubagentsPanel } from "./ThreadSubagentsPanel";
  import type { ComposerImageAttachment, DraftId } from "../../composerDraftStore";
-@@ -414,17 +415,19 @@ function SelectedSurface(props: RightPanelSurfaceContentProps) {
+@@ -417,17 +418,19 @@ function SelectedSurface(props: RightPanelSurfaceContentProps) {
      case "thread":
        // Not lazy: revealing a suspended tiptap editor tears down its view and crashes the composer.
        return (
@@ -160,18 +160,18 @@ index 7205dadf3b..51bfb9f338 100644
      case "linked-thread":
        return (
 diff --git a/apps/web/src/components/chat/useChatShortcuts.browser.test.tsx b/apps/web/src/components/chat/useChatShortcuts.browser.test.tsx
-index 2ee73f31fb..642517c588 100644
+index f022b5926a..8ce44cc839 100644
 --- a/apps/web/src/components/chat/useChatShortcuts.browser.test.tsx
 +++ b/apps/web/src/components/chat/useChatShortcuts.browser.test.tsx
-@@ -26,6 +26,7 @@ import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
- import type { BranchToolbarHandle } from "../BranchToolbar";
+@@ -22,6 +22,7 @@ import type { BranchToolbarHandle } from "../BranchToolbar";
+ import { FindBar } from "../FindBar";
  import type { ChatComposerHandle } from "./ChatComposer";
  import { ComposerStashMenu } from "./ComposerStashMenu";
 +import { KeyboardChatLine } from "./KeyboardChatLine";
  import { ThreadFindBar } from "./ThreadFindBar";
  import { useAssistantCitationTarget } from "./useAssistantCitationTarget";
  import { useChatShortcuts } from "./useChatShortcuts";
-@@ -438,6 +439,51 @@ it("runs right panel commands from inside a side chat pane, but not thread comma
+@@ -434,6 +435,51 @@ it("runs right panel commands from inside a side chat pane, but not thread comma
    expect(ran).toEqual(["toggle", "close", "toggle"]);
  });
  
@@ -224,10 +224,10 @@ index 2ee73f31fb..642517c588 100644
    const copied: string[] = [];
    await using screen = await render(
 diff --git a/apps/web/src/components/chat/useChatShortcuts.ts b/apps/web/src/components/chat/useChatShortcuts.ts
-index 09bb3b3e8c..3419d51f83 100644
+index d2bdacefa3..29cc428120 100644
 --- a/apps/web/src/components/chat/useChatShortcuts.ts
 +++ b/apps/web/src/components/chat/useChatShortcuts.ts
-@@ -107,6 +107,11 @@ function sideChatOwnerFor(target: EventTarget | null): Element | null {
+@@ -119,6 +119,11 @@ function sideChatOwnerFor(target: EventTarget | null): Element | null {
      : null;
  }
  

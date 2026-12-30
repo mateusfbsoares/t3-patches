@@ -1,8 +1,8 @@
 diff --git a/apps/web/src/components/ThreadNotificationCoordinator.tsx b/apps/web/src/components/ThreadNotificationCoordinator.tsx
-index 159b81e..e6c00b4 100644
+index 81bc86e30c..0d00c60077 100644
 --- a/apps/web/src/components/ThreadNotificationCoordinator.tsx
 +++ b/apps/web/src/components/ThreadNotificationCoordinator.tsx
-@@ -50,7 +50,8 @@ import {
+@@ -59,6 +59,7 @@ import {
  } from "./ThreadNotificationCoordinator.logic";
  import { isThreadPoppedOut, isThreadPopoutFocused, revealThreadPopout } from "../threadPopoutStore";
  import { toastManager } from "./ui/toast";
@@ -10,17 +10,16 @@ index 159b81e..e6c00b4 100644
  import { hasUnseenPermissionDenial } from "@t3tools/client-runtime/state/thread-settled";
  import { selectProjectGroupingSettings } from "@t3tools/client-runtime/state/project-grouping";
  import {
-   buildSidebarProjectSnapshots,
-@@ -67,6 +68,8 @@ interface NotificationState extends ThreadNotificationObservation {
+@@ -77,6 +78,8 @@ interface NotificationState extends ThreadNotificationObservation {
  }
  
  type ToastId = ReturnType<typeof toastManager.add>;
 +// Header notices use numeric ids beside the toast ids.
 +type NoticeId = ToastId | number;
- 
- const RESTING_STATUSES: ReadonlySet<OrchestrationV2ThreadShell["status"]> = new Set([
-   "idle",
-@@ -174,8 +177,8 @@ export function startThreadNotifications(
+ /** A shown notification; on Windows desktop it lives in the main process and has no events here. */
+ type PendingNotification = Pick<Notification, "close"> &
+   Partial<Pick<Notification, "addEventListener">> & { nativeId?: string };
+@@ -219,8 +222,8 @@ export function startThreadNotifications(
      forgetNotification(tag, entry.notification);
    };
    // Toast ids by thread key, so hiding or opening a thread, or removing its environment, closes them.
@@ -31,7 +30,7 @@ index 159b81e..e6c00b4 100644
      const remaining = (openToasts.get(key) ?? []).filter((id) => id !== toastId);
      if (remaining.length === 0) openToasts.delete(key);
      else openToasts.set(key, remaining);
-@@ -183,7 +186,10 @@ export function startThreadNotifications(
+@@ -228,7 +231,10 @@ export function startThreadNotifications(
    const closeToasts = (shouldClose: (key: string) => boolean) => {
      for (const [key, toastIds] of openToasts) {
        if (!shouldClose(key)) continue;
@@ -43,7 +42,7 @@ index 159b81e..e6c00b4 100644
        openToasts.delete(key);
      }
    };
-@@ -298,6 +304,32 @@ export function startThreadNotifications(
+@@ -443,6 +449,32 @@ export function startThreadNotifications(
        (!isOnScreen(environmentId, thread) || isThreadPoppedOut(threadRef))
      ) {
        const toastKey = threadKey({ environmentId, threadId: thread.id });
@@ -77,7 +76,7 @@ index 159b81e..e6c00b4 100644
          onRemove: (): void => forgetToast(toastKey, toastId),
          type: kind === "completion" ? "success" : status === "failed" ? "error" : "warning",
 diff --git a/apps/web/src/components/chat/ChatHeader.tsx b/apps/web/src/components/chat/ChatHeader.tsx
-index e5fdcfc..7b007d1 100644
+index 2de6bf285e..2d5ae249d1 100644
 --- a/apps/web/src/components/chat/ChatHeader.tsx
 +++ b/apps/web/src/components/chat/ChatHeader.tsx
 @@ -52,6 +52,7 @@ import { cn } from "~/lib/utils";
@@ -88,7 +87,7 @@ index e5fdcfc..7b007d1 100644
  import { SharedTooltipTrigger } from "../ui/shared-tooltip";
  
  interface ChatHeaderProps {
-@@ -459,6 +460,7 @@ export const ChatHeader = memo(function ChatHeader({
+@@ -486,6 +487,7 @@ export const ChatHeader = memo(function ChatHeader({
            <div data-selection-actions-slot className="ml-2 shrink-0 empty:hidden" />
          </WorkspaceBreadcrumbItem>
        </WorkspaceBreadcrumb>
@@ -98,7 +97,7 @@ index e5fdcfc..7b007d1 100644
    );
 diff --git a/apps/web/src/components/chat/HeaderThreadNotices.tsx b/apps/web/src/components/chat/HeaderThreadNotices.tsx
 new file mode 100644
-index 0000000..ee8992d
+index 0000000000..bbcfd4c925
 --- /dev/null
 +++ b/apps/web/src/components/chat/HeaderThreadNotices.tsx
 @@ -0,0 +1,117 @@
@@ -221,7 +220,7 @@ index 0000000..ee8992d
 +}
 diff --git a/apps/web/src/components/chat/headerThreadNotices.browser.test.tsx b/apps/web/src/components/chat/headerThreadNotices.browser.test.tsx
 new file mode 100644
-index 0000000..a380e05
+index 0000000000..99983ad213
 --- /dev/null
 +++ b/apps/web/src/components/chat/headerThreadNotices.browser.test.tsx
 @@ -0,0 +1,81 @@
@@ -308,7 +307,7 @@ index 0000000..a380e05
 +});
 diff --git a/apps/web/src/headerThreadNotices.ts b/apps/web/src/headerThreadNotices.ts
 new file mode 100644
-index 0000000..a47496c
+index 0000000000..a47496c687
 --- /dev/null
 +++ b/apps/web/src/headerThreadNotices.ts
 @@ -0,0 +1,67 @@

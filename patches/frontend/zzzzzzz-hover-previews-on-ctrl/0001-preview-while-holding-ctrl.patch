@@ -1,5 +1,5 @@
 diff --git a/apps/web/src/components/ChatView.tsx b/apps/web/src/components/ChatView.tsx
-index a702503424..06b80ee9a0 100644
+index 7dbc18456b..f8b2f2027f 100644
 --- a/apps/web/src/components/ChatView.tsx
 +++ b/apps/web/src/components/ChatView.tsx
 @@ -48,7 +48,12 @@ import { type TerminalLaunchContext, useChatTerminalActions } from "./chat/useCh
@@ -16,7 +16,7 @@ index a702503424..06b80ee9a0 100644
  import { THREAD_FIND_BAR_RESERVED_HEIGHT } from "./chat/ThreadFindBar";
  import { useUsageLimitRecoveryBannerItem } from "./chat/UsageLimitRecoveryBanner";
  import {
-@@ -3416,7 +3421,10 @@ export default function ChatView(props: ChatViewProps) {
+@@ -3415,7 +3420,10 @@ export default function ChatView(props: ChatViewProps) {
    const timelineSkills = activeProviderStatus
      ? resolveProviderMentionSkillsForCwd(activeProviderStatus, gitCwd, retainedSkillMentions)
      : EMPTY_PROVIDER_SKILLS;
@@ -28,7 +28,7 @@ index a702503424..06b80ee9a0 100644
    const isThreadFindActive = useThreadFindOpen(activeThreadRef, threadFindEnabled);
    const openThreadFindStable = useStableCallback((threadRef: ScopedThreadRef) => {
      if (threadFindEnabled && scopedThreadKey(threadRef) === activeThreadKey) {
-@@ -4346,7 +4354,7 @@ export default function ChatView(props: ChatViewProps) {
+@@ -4342,7 +4350,7 @@ export default function ChatView(props: ChatViewProps) {
                serverSkills: serverConfig?.threadFindServerSkills === true,
                providerInstanceId: activeProviderInstanceId,
                thread: activeThreadRef,
@@ -37,7 +37,7 @@ index a702503424..06b80ee9a0 100644
              }}
              store={chatCanvasStore}
              rightPanelOpen={rightPanelOpen}
-@@ -4360,7 +4368,9 @@ export default function ChatView(props: ChatViewProps) {
+@@ -4356,7 +4364,9 @@ export default function ChatView(props: ChatViewProps) {
              onDragLeave={workspaceFileDropHandlers.onDragLeave}
              onDrop={workspaceFileDropHandlers.onDrop}
            >
@@ -49,10 +49,10 @@ index a702503424..06b80ee9a0 100644
              <ChatBannerLane
                environmentId={activeThread.environmentId}
 diff --git a/apps/web/src/components/CommandPalette.tsx b/apps/web/src/components/CommandPalette.tsx
-index 0024f99517..cf451c13ee 100644
+index 1c18dea642..7a1d0d57d2 100644
 --- a/apps/web/src/components/CommandPalette.tsx
 +++ b/apps/web/src/components/CommandPalette.tsx
-@@ -3862,7 +3862,8 @@ function OpenCommandPaletteDialog(props: {
+@@ -3859,7 +3859,8 @@ function OpenCommandPaletteDialog(props: {
                  highlight={highlight}
                  highlightsFirstRow={autoHighlightsFirstRow}
                  firstItemValue={resultRows.itemValues[0]}
@@ -850,13 +850,13 @@ index dd998648a4..671c641295 100644
              settings.showPreviousThreadTitles !==
              DEFAULT_PATCH_SETTINGS.showPreviousThreadTitles ? (
 diff --git a/apps/web/src/components/settings/settingsSearch.ts b/apps/web/src/components/settings/settingsSearch.ts
-index d9c005d09f..a9144c6924 100644
+index 344c55eb32..5a7cfb957c 100644
 --- a/apps/web/src/components/settings/settingsSearch.ts
 +++ b/apps/web/src/components/settings/settingsSearch.ts
-@@ -617,12 +617,20 @@ const SETTINGS_ROWS = [
-     to: "/settings/labs",
+@@ -621,11 +621,21 @@ const SETTINGS_ROWS = [
      searchTerms: [msg("beta collapse hide subagent review pull request watch status replies chat")],
    },
+ 
 +  {
 +    id: "patch-hover-previews-need-ctrl",
 +    title: msg("Hold Ctrl for hover previews"),
@@ -869,12 +869,13 @@ index d9c005d09f..a9144c6924 100644
      id: "patch-show-previous-thread-titles",
      title: msg("Previous thread titles"),
      to: "/settings/patches",
-     searchTerms: [
--      msg("patches past old title history hover card chat header"),
+-    searchTerms: [msg("patches past old title history hover card chat header")],
++    searchTerms: [
 +      msg("patches past old title history hover card sidebar details"),
-     ],
++    ],
    },
- 
+   {
+     id: "open-threads-at-last-user-message",
 diff --git a/apps/web/src/components/sidebar/ProviderThreadsPreview.tsx b/apps/web/src/components/sidebar/ProviderThreadsPreview.tsx
 index 27e0022f4a..931c102b05 100644
 --- a/apps/web/src/components/sidebar/ProviderThreadsPreview.tsx
@@ -1207,7 +1208,7 @@ index 6c70ec7b60..8b800116f1 100644
      document.body,
    );
 diff --git a/apps/web/src/components/sidebar/SidebarThreadRow.tsx b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
-index 5d8adb4eba..a042719874 100644
+index 2a255731e6..045905e483 100644
 --- a/apps/web/src/components/sidebar/SidebarThreadRow.tsx
 +++ b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
 @@ -10,7 +10,7 @@ import {
@@ -1219,7 +1220,7 @@ index 5d8adb4eba..a042719874 100644
  } from "./SidebarThreadHoverPreview";
  import { SnoozeHoverPicker } from "./SnoozeHoverPicker";
  import { resolveCompletionVisitedAt } from "./SidebarDoneHoverPreview";
-@@ -2521,6 +2521,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -2510,6 +2510,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
      const rect = event.currentTarget.getBoundingClientRect();
      openSidebarThreadHoverPreview({
        threadRef: scopeThreadRef(thread.environmentId, thread.id),
@@ -1227,7 +1228,7 @@ index 5d8adb4eba..a042719874 100644
        anchorRight: rect.right,
        anchorTop: rect.top,
        onOpenThread: () => onThreadActivate(threadRef),
-@@ -2625,7 +2626,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -2608,7 +2609,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
          <ThreadHoverCardTrigger
            card={detailsTooltip}
            disabled={hoverPreviewDisabled}
@@ -1236,7 +1237,7 @@ index 5d8adb4eba..a042719874 100644
            render={
              <div
                ref={rowRef}
-@@ -2942,7 +2943,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -2925,7 +2926,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
      >
        <ThreadHoverCardTrigger
          card={detailsTooltip}
@@ -1399,7 +1400,7 @@ index 0000000000..2208b1b8ab
 +  );
 +}
 diff --git a/apps/web/src/components/ui/popover.tsx b/apps/web/src/components/ui/popover.tsx
-index 67c98e10f2..74b7338af1 100644
+index 0d7ff3eadb..bc84e878a0 100644
 --- a/apps/web/src/components/ui/popover.tsx
 +++ b/apps/web/src/components/ui/popover.tsx
 @@ -1,6 +1,9 @@
@@ -1447,7 +1448,7 @@ index 67c98e10f2..74b7338af1 100644
  function PopoverTrigger({ className, children, ...props }: PopoverPrimitive.Trigger.Props) {
    return (
      <PopoverPrimitive.Trigger className={className} data-slot="popover-trigger" {...props} delay={0} closeDelay={0}>
-@@ -99,6 +122,7 @@ function PopoverPopup({
+@@ -102,6 +125,7 @@ function PopoverPopup({
      <PopoverPrimitive.Portal container={usePortalContainer()} keepMounted={keepMounted}>
        {/* A kept-mounted portal stays mounted while closed, so it cannot tell when it is open. */}
        {keepMounted ? null : <OpenPopupRegistration />}
@@ -1923,10 +1924,10 @@ index e6c352382b..5c3c92505b 100644
    (await indexedDB.databases()).map(
      ({ name }) =>
 diff --git a/apps/web/test/fakeEnvironment.ts b/apps/web/test/fakeEnvironment.ts
-index 994bde3e5c..64f3ad8f24 100644
+index 53af483b46..f4348e8455 100644
 --- a/apps/web/test/fakeEnvironment.ts
 +++ b/apps/web/test/fakeEnvironment.ts
-@@ -638,6 +638,7 @@ export function installFakeEnvironment(
+@@ -639,6 +639,7 @@ export function installFakeEnvironment(
      readonly providers?: ReadonlyArray<unknown>;
      readonly settings?: Record<string, unknown>;
      readonly scratchWorkspaceRoot?: string;
@@ -1934,7 +1935,7 @@ index 994bde3e5c..64f3ad8f24 100644
      /** Groups the project with its copy on another machine. */
      readonly repositoryIdentity?: OrchestrationProjectShell["repositoryIdentity"];
    },
-@@ -651,6 +652,7 @@ export function installFakeEnvironment(
+@@ -652,6 +653,7 @@ export function installFakeEnvironment(
        options?.scratchWorkspaceRoot,
      ),
      keybindings: options?.keybindings ?? DEFAULT_RESOLVED_KEYBINDINGS,

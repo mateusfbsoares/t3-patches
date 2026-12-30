@@ -1,5 +1,5 @@
 diff --git a/apps/web/src/components/Sidebar.shortcuts.browser.test.tsx b/apps/web/src/components/Sidebar.shortcuts.browser.test.tsx
-index c313b04..7e26de1 100644
+index c313b04104..7e26de19eb 100644
 --- a/apps/web/src/components/Sidebar.shortcuts.browser.test.tsx
 +++ b/apps/web/src/components/Sidebar.shortcuts.browser.test.tsx
 @@ -1,12 +1,17 @@
@@ -63,10 +63,10 @@ index c313b04..7e26de1 100644
 +  expect(dispatchedCommands().map((command) => command.type)).not.toContain("thread.unsettle");
 +});
 diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
-index 1ce527b..36ff405 100644
+index 30b8128ea3..19d0095edf 100644
 --- a/apps/web/src/components/Sidebar.tsx
 +++ b/apps/web/src/components/Sidebar.tsx
-@@ -6,7 +6,8 @@ import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+@@ -8,7 +8,8 @@ import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
  import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
  import type { ScopedProjectRef, ScopedThreadRef } from "@t3tools/contracts/environment";
  import type { ContextMenuSource } from "@t3tools/contracts/ipc";
@@ -76,15 +76,15 @@ index 1ce527b..36ff405 100644
  import {
    dropThreadContext,
    endThreadContextDrag,
-@@ -143,6 +144,7 @@ import {
+@@ -145,6 +146,7 @@ import {
    useThreadActions,
  } from "../hooks/useThreadActions";
  import { useHandleNewThread } from "../hooks/useHandleNewThread";
 +import { createScratchProjectActions } from "../hooks/useScratchProject";
+ import { newThreadOnBranch } from "../hooks/useThreadActionMenu";
  import { useProjectPin } from "../hooks/useProjectGroupUpdate";
  import { useSidebarProjectGroups } from "../hooks/useSidebarProjectGroups";
- import { isCommandPaletteOpen, openCommandPalette } from "../commandPaletteBus";
-@@ -1950,6 +1952,41 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -1993,6 +1995,41 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
      };
    };
  
@@ -126,7 +126,7 @@ index 1ce527b..36ff405 100644
    const attemptSettle = (
      threadRef: ScopedThreadRef,
      opts: { coSettlingKeys?: ReadonlySet<string> } = {},
-@@ -1992,8 +2029,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -2035,8 +2072,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
      })();
    };
    const attemptSettleStable = useStableCallback(attemptSettle);
@@ -141,10 +141,10 @@ index 1ce527b..36ff405 100644
    const planNextThreadStable = useStableCallback(
      (threadRef: ScopedThreadRef) =>
 diff --git a/apps/web/src/components/chat/useThreadLifecycle.tsx b/apps/web/src/components/chat/useThreadLifecycle.tsx
-index e321336..1387d55 100644
+index af0a162a5f..6f348dc897 100644
 --- a/apps/web/src/components/chat/useThreadLifecycle.tsx
 +++ b/apps/web/src/components/chat/useThreadLifecycle.tsx
-@@ -783,13 +783,9 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
+@@ -794,13 +794,9 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
        if (eventDocument(event).querySelector(TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR) !== null)
          return false;
        if (!threadTriagePermitted(environmentId)) return false;
@@ -161,7 +161,7 @@ index e321336..1387d55 100644
          toastThreadActionFailure(messages(msg("Failed to settle thread"))),
        );
 diff --git a/apps/web/src/components/threadActionMenu.logic.ts b/apps/web/src/components/threadActionMenu.logic.ts
-index 75aa232..7a6b4b3 100644
+index 4d4958309a..323f659289 100644
 --- a/apps/web/src/components/threadActionMenu.logic.ts
 +++ b/apps/web/src/components/threadActionMenu.logic.ts
 @@ -262,7 +262,6 @@ export function buildGroupMenuItems(
@@ -173,7 +173,7 @@ index 75aa232..7a6b4b3 100644
    unpin: "thread.pin",
    "regenerate-title": "thread.regenerateTitle",
 diff --git a/apps/web/src/settleAndAdvance.ts b/apps/web/src/settleAndAdvance.ts
-index c7d7285..400e0df 100644
+index c7d72858f0..400e0df869 100644
 --- a/apps/web/src/settleAndAdvance.ts
 +++ b/apps/web/src/settleAndAdvance.ts
 @@ -11,7 +11,7 @@ export function registerSettleAndAdvance(handler: SettleAndAdvance): () => void
@@ -186,7 +186,7 @@ index c7d7285..400e0df 100644
    if (!registeredSettleAndAdvance) return false;
    registeredSettleAndAdvance(threadRef);
 diff --git a/apps/web/test/fakeEnvironment.ts b/apps/web/test/fakeEnvironment.ts
-index e0433e5..b0e1400 100644
+index 3e7e34687d..18c8cb4ba3 100644
 --- a/apps/web/test/fakeEnvironment.ts
 +++ b/apps/web/test/fakeEnvironment.ts
 @@ -243,6 +243,7 @@ export interface FakeThread {
@@ -197,7 +197,7 @@ index e0433e5..b0e1400 100644
    /** Makes this a thread whose snooze has ended, which the sidebar marks Woke until it is visited. */
    readonly woke?: true;
    /** Makes this a thread deleted on the server: the shell leaves it out and its detail says so. */
-@@ -332,8 +333,8 @@ function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
+@@ -336,8 +337,8 @@ function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
      createdAt: AT,
      updatedAt: AT,
      archivedAt: null,

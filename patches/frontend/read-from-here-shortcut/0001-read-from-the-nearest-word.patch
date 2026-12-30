@@ -1,8 +1,8 @@
 diff --git a/apps/web/src/appInit.tsx b/apps/web/src/appInit.tsx
-index 52b7431..bf46d97 100644
+index 31477c6af4..a65500fdfc 100644
 --- a/apps/web/src/appInit.tsx
 +++ b/apps/web/src/appInit.tsx
-@@ -69,6 +69,7 @@ import { appAtomRegistry } from "./rpc/atomRegistry";
+@@ -76,6 +76,7 @@ import { appAtomRegistry } from "./rpc/atomRegistry";
  import { environmentProjects } from "./state/projects";
  import { primaryRelayTracingAllowedAtom, primaryServerConfigAtom } from "./state/server";
  import { environmentShell } from "./state/shell";
@@ -10,19 +10,19 @@ index 52b7431..bf46d97 100644
  import { startWorkspaceFocus } from "./lib/workspaceFocus";
  import { startI18n, whenLocaleReady } from "./i18n/runtime";
  import { guardDomAgainstPageTranslation } from "./lib/pageTranslationGuard";
-@@ -316,6 +317,7 @@ export async function startAppServices(): Promise<AppRouter> {
+@@ -342,6 +343,7 @@ export async function startAppServices(): Promise<AppRouter> {
    void whenLocaleReady().then(() => startDocumentTitle(router));
-   startKeybindingsUpdateToasts();
+   startKeybindingsUpdateToasts(router);
    startThreadNotifications(appAtomRegistry, router);
 +  if (isElectron) startReloadKeys(window);
    startHostEnvironmentLookup();
    appAtomRegistry.subscribe(primaryRelayTracingAllowedAtom, setServerRelayTelemetry, {
      immediate: true,
 diff --git a/apps/web/src/components/ThreadPopoutHost.tsx b/apps/web/src/components/ThreadPopoutHost.tsx
-index 4177fd2..d353e77 100644
+index 1e677040a7..449b211fdb 100644
 --- a/apps/web/src/components/ThreadPopoutHost.tsx
 +++ b/apps/web/src/components/ThreadPopoutHost.tsx
-@@ -20,6 +20,7 @@ import {
+@@ -21,6 +21,7 @@ import {
    runMainWindowCommand,
  } from "../shortcuts/dispatcher";
  import { useQuietThreadShell } from "../state/entities";
@@ -30,19 +30,19 @@ index 4177fd2..d353e77 100644
  import { useEnvironmentShellStatus } from "../state/shell";
  import { environmentThreadShells, useEnvironmentThread } from "../state/threads";
  import {
-@@ -104,6 +105,7 @@ function startPopoutWindow(view: Window): () => void {
+@@ -111,6 +112,7 @@ function startPopoutWindow(view: Window): () => void {
    };
    const stops = [
      startWorkspaceFocusIn(view.document),
 +    startReloadKeys(view),
      registerCommands(commands, { view }),
-     // Capture phase, so the key also leaves widgets that swallow keys, such as the terminal.
      registerCommands(
+       {
 diff --git a/apps/web/src/components/chat/AssistantSelectionToolbar.tsx b/apps/web/src/components/chat/AssistantSelectionToolbar.tsx
-index a087c6f..92fec10 100644
+index 4be4229e33..d5e15ec7b3 100644
 --- a/apps/web/src/components/chat/AssistantSelectionToolbar.tsx
 +++ b/apps/web/src/components/chat/AssistantSelectionToolbar.tsx
-@@ -25,6 +25,9 @@ import {
+@@ -24,6 +24,9 @@ import {
    type AssistantCitationSourceAnchor,
  } from "~/lib/assistantTextSelection";
  import { isEditableFocused } from "~/lib/editableFocus";
@@ -50,9 +50,9 @@ index a087c6f..92fec10 100644
 +import { distanceToRect, lastPointer, type Point, trackPointer } from "~/lib/lastPointer";
 +import { markReadAloudStart, nearestSpokenWord } from "~/speech/readAloudHighlight";
  import {
+   intersectSelectionRects,
    isSelectionRectVisible,
-   observeSelectionActions,
-@@ -173,6 +176,59 @@ export function AssistantSelectionToolbar({
+@@ -171,6 +174,59 @@ export function AssistantSelectionToolbar({
      toolbar.style.top = `${position.y}px`;
    });
  
@@ -112,7 +112,7 @@ index a087c6f..92fec10 100644
    // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the working row can move the selection without a scroll or selectionchange
    useEffect(() => {
      if (!isWorking && toolbarRef.current) actionsRef.current?.selectionChanged();
-@@ -365,3 +421,16 @@ export function AssistantSelectionToolbar({
+@@ -311,3 +367,16 @@ export function AssistantSelectionToolbar({
      portalContainer ?? document.body,
    );
  }
@@ -130,7 +130,7 @@ index a087c6f..92fec10 100644
 +  return viewports.toSorted((a, b) => distance(a) - distance(b))[0];
 +}
 diff --git a/apps/web/src/components/chat/ReadAloudBar.tsx b/apps/web/src/components/chat/ReadAloudBar.tsx
-index 84251a7..240d0cf 100644
+index 84251a79f9..240d0cf3b4 100644
 --- a/apps/web/src/components/chat/ReadAloudBar.tsx
 +++ b/apps/web/src/components/chat/ReadAloudBar.tsx
 @@ -4,6 +4,7 @@ import { useGT } from "gt-react";
@@ -184,7 +184,7 @@ index 84251a7..240d0cf 100644
    const toggle = paused ? gt`Resume reading` : gt`Pause reading`;
 diff --git a/apps/web/src/components/chat/readFromHereShortcut.browser.test.tsx b/apps/web/src/components/chat/readFromHereShortcut.browser.test.tsx
 new file mode 100644
-index 0000000..d68d08d
+index 0000000000..d68d08d340
 --- /dev/null
 +++ b/apps/web/src/components/chat/readFromHereShortcut.browser.test.tsx
 @@ -0,0 +1,180 @@
@@ -369,10 +369,10 @@ index 0000000..d68d08d
 +  expect(prevented.get("r")).toBe(false);
 +});
 diff --git a/apps/web/src/components/settings/KeybindingsSettings.logic.ts b/apps/web/src/components/settings/KeybindingsSettings.logic.ts
-index 864c8dc..653ff9b 100644
+index 55c7ba4719..e27c4fe48a 100644
 --- a/apps/web/src/components/settings/KeybindingsSettings.logic.ts
 +++ b/apps/web/src/components/settings/KeybindingsSettings.logic.ts
-@@ -618,6 +618,7 @@ const COMMAND_LABELS: Partial<Record<KeybindingCommand, string>> = {
+@@ -623,6 +623,7 @@ const COMMAND_LABELS: Partial<Record<KeybindingCommand, string>> = {
    "composer.workspace": msg("Composer: Workspace"),
    "composer.previousWorktree": msg("Composer: Previous Worktree"),
    "composer.branch": msg("Composer: Branch"),
@@ -382,7 +382,7 @@ index 864c8dc..653ff9b 100644
    "chat.newWithoutProject": msg("Chat: New Without Project"),
 diff --git a/apps/web/src/lib/lastPointer.ts b/apps/web/src/lib/lastPointer.ts
 new file mode 100644
-index 0000000..f76b93d
+index 0000000000..f76b93d0d4
 --- /dev/null
 +++ b/apps/web/src/lib/lastPointer.ts
 @@ -0,0 +1,25 @@
@@ -413,7 +413,7 @@ index 0000000..f76b93d
 +}
 diff --git a/apps/web/src/lib/reloadKeys.ts b/apps/web/src/lib/reloadKeys.ts
 new file mode 100644
-index 0000000..1525d9a
+index 0000000000..1525d9a023
 --- /dev/null
 +++ b/apps/web/src/lib/reloadKeys.ts
 @@ -0,0 +1,32 @@
@@ -450,7 +450,7 @@ index 0000000..1525d9a
 +  return () => view.removeEventListener("keydown", onKeyDown);
 +}
 diff --git a/apps/web/src/speech/readAloudHighlight.ts b/apps/web/src/speech/readAloudHighlight.ts
-index ea0daec..1487e7d 100644
+index ca183b258b..1c7e835fa9 100644
 --- a/apps/web/src/speech/readAloudHighlight.ts
 +++ b/apps/web/src/speech/readAloudHighlight.ts
 @@ -7,6 +7,7 @@ import {
@@ -461,7 +461,7 @@ index ea0daec..1487e7d 100644
  import { isElementOfAnyWindow } from "../lib/ownerWindow";
  import { readAloudController } from "./readAloud";
  
-@@ -160,11 +161,40 @@ function formulaAt(root: HTMLElement, start: number, end: number) {
+@@ -163,12 +164,41 @@ function formulaAt(root: HTMLElement, start: number, end: number) {
    return null;
  }
  
@@ -502,7 +502,8 @@ index ea0daec..1487e7d 100644
 +  });
    const next = reading && id ? roots.get(id)?.ownerDocument.defaultView?.CSS.highlights : undefined;
    if (!highlights || next === registry) return;
-@@ -347,6 +377,50 @@ export function readAloudSourceAt(id: string, markdown: string, node: Node, offs
+   registry?.delete(BLOCK_HIGHLIGHT);
+@@ -353,6 +383,50 @@ export function readAloudSourceAt(id: string, markdown: string, node: Node, offs
    return from !== null && from >= own.start && from < own.end ? from : own.start;
  }
  
@@ -554,10 +555,11 @@ index ea0daec..1487e7d 100644
  function wordAtPoint(id: string, event: MouseEvent) {
    const target = event.target;
 diff --git a/docs/user/keybindings.md b/docs/user/keybindings.md
-index b11cc29..55716bd 100644
+index 02b1f25e6a..76522c8161 100644
 --- a/docs/user/keybindings.md
 +++ b/docs/user/keybindings.md
-@@ -86,5 +86,6 @@ The last matching rule in `keybindings.json` wins, even across different command
+@@ -85,6 +85,7 @@ The last matching rule in `keybindings.json` wins, even across different command
+ - `thread.stop` (`Escape`): Interrupts the running turn when no dialog, menu, Find bar, or text input (except an empty composer) has focus. While the usage limits panel is open, Escape closes it first, even with text in the composer.
  - `thread.popout` (desktop only) opens the thread in its own window or returns it to the main window. Enable **Settings → Labs → Thread pop-out windows** and assign a shortcut to use it.
  - `thread.regenerateTitle`: Regenerates the focused thread's title (unbound by default).
 +- `chat.readFromHere` (`mod+shift+r`): Reads a reply aloud from the start of the selected text, like clicking **Read from here**, or from the word closest to the mouse when nothing is selected. Press it again to read from somewhere else, and `Escape` to stop. In the desktop app, `F5` reloads the window.
@@ -565,7 +567,7 @@ index b11cc29..55716bd 100644
  - `thread.toggleRead` (unbound by default): Marks the focused thread's latest result read or unread.
  - `chat.citeSelection`: Cites the text selected in an assistant message, like clicking **Cite** (unbound by default).
 diff --git a/packages/contracts/src/keybindings.ts b/packages/contracts/src/keybindings.ts
-index 5fa2844..9c85317 100644
+index 5fa2844950..9c85317c9c 100644
 --- a/packages/contracts/src/keybindings.ts
 +++ b/packages/contracts/src/keybindings.ts
 @@ -115,6 +115,7 @@ export const STATIC_KEYBINDING_COMMANDS = [
@@ -577,7 +579,7 @@ index 5fa2844..9c85317 100644
    "chat.newLocal",
    "chat.newWithoutProject",
 diff --git a/packages/shared/src/keybindings.ts b/packages/shared/src/keybindings.ts
-index a6fd3d2..93d860e 100644
+index 589e312f10..2871d19fb9 100644
 --- a/packages/shared/src/keybindings.ts
 +++ b/packages/shared/src/keybindings.ts
 @@ -133,6 +133,7 @@ export const DEFAULT_KEYBINDINGS: ReadonlyArray<KeybindingRule> = [

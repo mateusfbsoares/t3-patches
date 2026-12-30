@@ -34,10 +34,10 @@ index 97be7f5fb8..7558f6358a 100644
 +  await expect.poll(shown).toContain("Only member");
 +});
 diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
-index 1b7bb01673..67e62dc564 100644
+index 9122f718b4..ee52f50137 100644
 --- a/apps/web/src/components/Sidebar.tsx
 +++ b/apps/web/src/components/Sidebar.tsx
-@@ -1954,6 +1954,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -1974,6 +1974,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
          groupOutlinesByGroup.has(groupId) ? [] : [members[0]!.group!],
        )
      : [];
@@ -53,7 +53,7 @@ index 1b7bb01673..67e62dc564 100644
    // An archived, deleted or filtered row takes its editor along without a blur. End the rename, or
    // the editor would take focus when the row returns.
    if (renamingThreadKey !== null && !orderedThreadKeys.includes(renamingThreadKey)) {
-@@ -2529,8 +2538,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -2554,7 +2563,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
    // The ref write stops the compiler memoizing this, and every row receives it.
    const startThreadRename = useStableCallback((threadRef: ScopedThreadRef, title: string) => {
      if (!readEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope)) return;
@@ -63,27 +63,15 @@ index 1b7bb01673..67e62dc564 100644
      setRenamingThreadRef(threadRef);
      setRenamingSection(sectionByThreadKey.get(scopedThreadKey(threadRef)) ?? "active");
      setRenamingTitle(initialTitle);
-     renamingOriginalTitleRef.current = initialTitle;
-@@ -3275,7 +3285,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
-       targetGroup: outlines.get(activeKey)?.group.id ?? draggedSubgroup?.groupId ?? null,
-       targetSubgroup:
-         draggedSubgroup?.name ??
--        (threadByKey.get(activeKey) ? subgroupOf(threadByKey.get(activeKey)!, subgroupByThread) : null),
-+        (threadByKey.get(activeKey)
-+          ? subgroupOf(threadByKey.get(activeKey)!, subgroupByThread)
-+          : null),
-       draggedKeys,
-       contextDrag: false,
-       // Two labels, the hints, and a slim row turning into a card, less the space above the shelves
-@@ -5332,6 +5344,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -5336,6 +5346,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                          const pinTargets = groupPinTargets(outline);
                          items.push(
                            <SidebarThreadGroup
 +                            previewThreads={previewThreadsOf(outline)}
                              key={outline.id}
                              outline={outline}
-                             tint={groupTintEnabled ? groupIconColor(outline.group.icon) : undefined}
-@@ -5435,9 +5448,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+                             canEdit={canOperateThreads(outline.members)}
+@@ -5438,9 +5449,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                          if (!sub) continue;
                          const closed = item.collapsed === true;
                          const nextItem = sidebarListItems[itemIndex + 1];
@@ -94,7 +82,7 @@ index 1b7bb01673..67e62dc564 100644
                          const nextInSameGroup =
                            nextItem !== undefined &&
                            (nextItem.kind === "subgroup" ||
-@@ -5445,6 +5456,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -5448,6 +5457,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                            nextItem.group === item.group;
                          items.push(
                            <SidebarSubgroupHeading
@@ -104,7 +92,7 @@ index 1b7bb01673..67e62dc564 100644
                              key={item.key}
                              sortableId={item.key}
                              groupId={item.group}
-@@ -5592,7 +5606,28 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -5592,7 +5604,28 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                        }
                      }
                      for (const group of workingOnlyGroups) {
@@ -311,10 +299,10 @@ index 0000000000..979025f35e
 +  );
 +}
 diff --git a/apps/web/src/components/sidebar/SidebarSubgroup.tsx b/apps/web/src/components/sidebar/SidebarSubgroup.tsx
-index 0299af9177..fa09f399ea 100644
+index 21099ceeb7..c56b4051d0 100644
 --- a/apps/web/src/components/sidebar/SidebarSubgroup.tsx
 +++ b/apps/web/src/components/sidebar/SidebarSubgroup.tsx
-@@ -85,6 +85,7 @@ import {
+@@ -83,6 +83,7 @@ import {
    resolveCompletionVisitedAt,
    unacknowledgedDoneThreads,
  } from "./SidebarDoneHoverPreview";
@@ -322,7 +310,7 @@ index 0299af9177..fa09f399ea 100644
  import { useMarkThreadVisited } from "../../hooks/useThreadActions";
  
  function useCreateEmptyGroup() {
-@@ -172,6 +173,8 @@ export function SidebarSubgroupHeading(props: {
+@@ -169,6 +170,8 @@ export function SidebarSubgroupHeading(props: {
      | ((thread: EnvironmentThreadShell) => ReadonlyMap<string, SidebarProviderEntry>)
      | undefined;
    onOpenThread?: ((thread: EnvironmentThreadShell) => void) | undefined;
@@ -331,7 +319,7 @@ index 0299af9177..fa09f399ea 100644
  }) {
    const gt = useGT();
    const { sortableId, groupId, name, collapsed, active, members } = props;
-@@ -216,6 +219,7 @@ export function SidebarSubgroupHeading(props: {
+@@ -213,6 +216,7 @@ export function SidebarSubgroupHeading(props: {
        .filter((candidate) => candidate.id !== groupId);
      setTargetGroups(listed);
    };
@@ -339,7 +327,7 @@ index 0299af9177..fa09f399ea 100644
    const { listeners, node, setNodeRef, transform, transition, isDragging } = useSortable({
      id: sortableId,
      disabled: props.draggable ? SIDEBAR_SORTABLE_DRAG_ENABLED : SIDEBAR_SORTABLE_DRAG_DISABLED,
-@@ -294,15 +298,26 @@ export function SidebarSubgroupHeading(props: {
+@@ -285,15 +289,26 @@ export function SidebarSubgroupHeading(props: {
          )}
          <span className="absolute start-0 top-0 h-1/2 w-full rounded-es border-s border-b border-current" />
        </span>
@@ -374,7 +362,7 @@ index 0299af9177..fa09f399ea 100644
        >
          <ChevronDownIcon
            className={cn("size-3 shrink-0 text-icon-muted", collapsed && "-rotate-90")}
-@@ -323,6 +338,7 @@ export function SidebarSubgroupHeading(props: {
+@@ -314,6 +329,7 @@ export function SidebarSubgroupHeading(props: {
                onAcknowledgeAll={() => {
                  for (const thread of doneThreads) acknowledgeDoneThread(thread);
                }}
@@ -382,7 +370,7 @@ index 0299af9177..fa09f399ea 100644
                triggerClassName="-m-0.5 rounded-sm p-0.5 hover:bg-success/15"
              >
                <TopStatusIcon icon={status.icon} className={status.className} />
-@@ -341,7 +357,7 @@ export function SidebarSubgroupHeading(props: {
+@@ -332,7 +348,7 @@ export function SidebarSubgroupHeading(props: {
          <span className="flex min-w-3 justify-center text-xs font-normal text-secondary-label tabular-nums not-any-pointer-coarse:group-any-hover/thread-subgroup:opacity-0">
            {visibleMembers.length}
          </span>
@@ -391,7 +379,7 @@ index 0299af9177..fa09f399ea 100644
        <Menu
          open={menuOpen}
          onOpenChange={(open) => {
-@@ -373,7 +389,8 @@ export function SidebarSubgroupHeading(props: {
+@@ -364,7 +380,8 @@ export function SidebarSubgroupHeading(props: {
            {...(menuPoint
              ? {
                  anchor: {
@@ -402,10 +390,10 @@ index 0299af9177..fa09f399ea 100644
                }
              : {})}
 diff --git a/apps/web/src/components/sidebar/SidebarThreadGroup.tsx b/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
-index 26506275cd..fb194edc55 100644
+index f529e98d5f..2d7fd63d19 100644
 --- a/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
 +++ b/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
-@@ -75,6 +75,10 @@ import {
+@@ -73,6 +73,10 @@ import {
    resolveCompletionVisitedAt,
    unacknowledgedDoneThreads,
  } from "./SidebarDoneHoverPreview";
@@ -416,7 +404,7 @@ index 26506275cd..fb194edc55 100644
  import { useMarkThreadVisited } from "../../hooks/useThreadActions";
  import { Button } from "../ui/button";
  import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-@@ -295,18 +299,29 @@ function GroupWorkingStatus() {
+@@ -294,18 +298,29 @@ function GroupWorkingStatus() {
    );
  }
  
@@ -457,7 +445,7 @@ index 26506275cd..fb194edc55 100644
      </li>
    );
  }
-@@ -337,6 +352,8 @@ export function SidebarThreadGroup(props: {
+@@ -335,6 +350,8 @@ export function SidebarThreadGroup(props: {
    environmentLabelOf?: ((thread: Thread) => string | null) | undefined;
    providerEntriesOf?: ((thread: Thread) => ReadonlyMap<string, SidebarProviderEntry>) | undefined;
    onOpenThread?: ((thread: Thread) => void) | undefined;
@@ -466,7 +454,7 @@ index 26506275cd..fb194edc55 100644
  }) {
    const gt = useGT();
    const { group, active, collapsed, members, id, section } = props.outline;
-@@ -429,6 +446,7 @@ export function SidebarThreadGroup(props: {
+@@ -427,6 +444,7 @@ export function SidebarThreadGroup(props: {
      disabled: props.draggable ? SIDEBAR_SORTABLE_DRAG_ENABLED : SIDEBAR_SORTABLE_DRAG_DISABLED,
      animateLayoutChanges: animateSidebarLayoutChanges,
    });
@@ -474,7 +462,7 @@ index 26506275cd..fb194edc55 100644
    const [cutOffName, setCutOffName] = useState<string | null>(null);
    const dragging = isDragging && !props.contextDrag;
    const offset = dragging ? (transform?.y ?? 0) : null;
-@@ -484,21 +502,32 @@ export function SidebarThreadGroup(props: {
+@@ -476,21 +494,32 @@ export function SidebarThreadGroup(props: {
          setMenuOpen(true);
        }}
      >
@@ -521,7 +509,7 @@ index 26506275cd..fb194edc55 100644
        >
          <ChevronDownIcon
            className={cn("size-3 shrink-0 text-icon-muted", collapsed && "-rotate-90")}
-@@ -519,7 +548,12 @@ export function SidebarThreadGroup(props: {
+@@ -511,7 +540,12 @@ export function SidebarThreadGroup(props: {
            }
            label={group.name}
            align="start"
@@ -535,7 +523,7 @@ index 26506275cd..fb194edc55 100644
          >
            {group.name}
          </SharedTooltipTrigger>
-@@ -550,6 +584,7 @@ export function SidebarThreadGroup(props: {
+@@ -542,6 +576,7 @@ export function SidebarThreadGroup(props: {
                onAcknowledgeAll={() => {
                  for (const thread of doneThreads) acknowledgeDoneThread(thread);
                }}
@@ -543,7 +531,7 @@ index 26506275cd..fb194edc55 100644
                triggerClassName="-m-0.5 rounded-sm p-0.5 hover:bg-success/15"
              >
                <TopStatusIcon icon={status.icon} className={status.className} />
-@@ -574,7 +609,7 @@ export function SidebarThreadGroup(props: {
+@@ -566,7 +601,7 @@ export function SidebarThreadGroup(props: {
            {visibleMembers.length}
            {props.outline.partial ? "+" : null}
          </span>

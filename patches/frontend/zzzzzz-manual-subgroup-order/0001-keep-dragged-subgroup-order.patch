@@ -70,10 +70,10 @@ index 100019d5d8..8890aea9ba 100644
    it("hides the project icon on a grouped row when the layout hides it", async () => {
      const previousSettings = getClientSettings();
 diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
-index b31c2e3f19..9ef877c6cf 100644
+index bb6befe234..175275a599 100644
 --- a/apps/web/src/components/Sidebar.tsx
 +++ b/apps/web/src/components/Sidebar.tsx
-@@ -300,6 +300,8 @@ import {
+@@ -302,6 +302,8 @@ import {
  import { SidebarSubgroupHeading } from "./sidebar/SidebarSubgroup";
  import {
    adjacentSubgroupMembers,
@@ -82,7 +82,7 @@ index b31c2e3f19..9ef877c6cf 100644
    assignSubgroupIn,
    moveSubgroupToGroup,
    subgroupCollapseKey,
-@@ -674,19 +676,23 @@ function useSidebarFolderGroups(
+@@ -676,19 +678,23 @@ function useSidebarFolderGroups(
  
  function useSidebarSectionThreads(partition: ReturnType<typeof partitionSidebarThreads>) {
    const subgroups = useSubgroupStore((store) => store.byThread);
@@ -106,7 +106,7 @@ index b31c2e3f19..9ef877c6cf 100644
      ),
      settledThreads: partition.settledThreads.filter(isVisibleThread),
      // The Working tab lists every running thread, also those that keep their place in the inbox
-@@ -694,6 +700,7 @@ function useSidebarSectionThreads(partition: ReturnType<typeof partitionSidebarT
+@@ -696,6 +702,7 @@ function useSidebarSectionThreads(partition: ReturnType<typeof partitionSidebarT
      workingThreads: adjacentSubgroupMembers(
        partition.workingTabThreads.filter(isVisibleThread),
        subgroups,
@@ -114,7 +114,7 @@ index b31c2e3f19..9ef877c6cf 100644
      ),
    };
  }
-@@ -1292,12 +1299,41 @@ function buildSidebarListRows(input: {
+@@ -1297,12 +1304,41 @@ function buildSidebarListRows(input: {
    >;
    readonly closedSubgroups: readonly string[];
    readonly emptySubgroupsByGroup: Readonly<Record<string, readonly string[]>>;
@@ -157,7 +157,7 @@ index b31c2e3f19..9ef877c6cf 100644
    for (const thread of list) {
      const key = scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
      const outline = outlines.get(key);
-@@ -1324,9 +1360,15 @@ function buildSidebarListRows(input: {
+@@ -1329,9 +1365,15 @@ function buildSidebarListRows(input: {
        const members = outline.members.filter((t) => subgroupOf(t, subgroupByThread) === sub);
        const isPersistedEmpty = (emptySubgroupsByGroup[group] ?? []).includes(sub);
        if (members.some(isVisibleThread) || isPersistedEmpty) {
@@ -176,7 +176,7 @@ index b31c2e3f19..9ef877c6cf 100644
          result.push({
            kind: "subgroup",
            key: subgroupItemKey(section, group, sub),
-@@ -1346,30 +1388,33 @@ function buildSidebarListRows(input: {
+@@ -1351,30 +1393,33 @@ function buildSidebarListRows(input: {
        ...(sub !== null ? { subgroup: sub } : {}),
        ...(!isVisibleThread(thread) || outline.collapsed || closed ? { hidden: true } : {}),
      });
@@ -228,7 +228,7 @@ index b31c2e3f19..9ef877c6cf 100644
    readonly sub: SidebarSubgroupEntry;
    readonly target: NonNullable<ReturnType<typeof resolveSidebarDropTarget>>;
    readonly groupOutlinesByGroup: ReadonlyMap<
-@@ -1390,6 +1435,8 @@ function planSidebarSubgroupDrop(input: {
+@@ -1395,6 +1440,8 @@ function planSidebarSubgroupDrop(input: {
    readonly reorderableKeys: ReadonlySet<string>;
  }) {
    const {
@@ -237,7 +237,7 @@ index b31c2e3f19..9ef877c6cf 100644
      sub,
      target,
      groupOutlinesByGroup,
-@@ -1422,13 +1469,23 @@ function planSidebarSubgroupDrop(input: {
+@@ -1427,13 +1474,23 @@ function planSidebarSubgroupDrop(input: {
      ) {
        return null;
      }
@@ -263,7 +263,7 @@ index b31c2e3f19..9ef877c6cf 100644
    const members = sub.members.filter((member) => !pinned || member.pinnedAt != null);
    const assignments = planSidebarGroupMove({
      members: members.map(threadShellKey),
-@@ -1437,8 +1494,8 @@ function planSidebarSubgroupDrop(input: {
+@@ -1442,8 +1499,8 @@ function planSidebarSubgroupDrop(input: {
      reorderableKeys,
    });
    const thread = members[0];
@@ -274,7 +274,7 @@ index b31c2e3f19..9ef877c6cf 100644
      kind: "thread" as const,
      target,
      thread,
-@@ -1456,6 +1513,7 @@ function planSidebarSubgroupDrop(input: {
+@@ -1461,6 +1518,7 @@ function planSidebarSubgroupDrop(input: {
            unsnooze: false,
          } as const),
    };
@@ -282,7 +282,7 @@ index b31c2e3f19..9ef877c6cf 100644
  }
  
  type LocateRestoreSnapshot = {
-@@ -2015,6 +2073,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -2021,6 +2079,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
    const subgroupByThread = useSubgroupStore((store) => store.byThread);
    const closedSubgroups = useSubgroupStore((store) => store.collapsed);
    const emptySubgroupsByGroup = useSubgroupStore((store) => store.emptyByGroup);
@@ -290,7 +290,7 @@ index b31c2e3f19..9ef877c6cf 100644
    /** A row of a closed subgroup. Settled lists its groups flat. */
    const inClosedSubgroup = (thread: EnvironmentThreadShell, section: SidebarSection) => {
      const name = section === "settled" ? null : subgroupOf(thread, subgroupByThread);
-@@ -3450,6 +3509,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -3465,6 +3524,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
          subgroupByThread,
          closedSubgroups,
          emptySubgroupsByGroup,
@@ -298,7 +298,7 @@ index b31c2e3f19..9ef877c6cf 100644
        });
      // Archived threads are not in the live thread store, so they get their own list.
      if (tab === "archived") return [];
-@@ -3594,6 +3654,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -3620,6 +3680,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
      const sub = subgroupByItemKey.get(activeKey);
      if (sub) {
        return planSidebarSubgroupDrop({
@@ -307,7 +307,7 @@ index b31c2e3f19..9ef877c6cf 100644
          sub,
          target,
          groupOutlinesByGroup,
-@@ -3615,10 +3677,30 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -3645,10 +3707,30 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
        if (order.every((key, index) => key === current[index])) return null;
        // Unpinned members of a pinned group follow its pinned members and hold no place of their own.
        const members = outline.members.filter((member) => !pinned || member.pinnedAt != null);
@@ -340,8 +340,8 @@ index b31c2e3f19..9ef877c6cf 100644
          reorderableKeys,
        });
        const thread = members[0];
-@@ -3726,7 +3808,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
-     if (projectFolders !== null) return;
+@@ -3754,7 +3836,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+   const handleThreadDragEnd = (event: DragEndEvent) => {
      // dnd-kit publishes `over` in an effect, one commit behind the measured collisions.
      const overId = event.collisions?.[0]?.id ?? event.over?.id;
 -    const planned = overId === undefined ? null : planDrop(String(event.active.id), String(overId));
@@ -353,7 +353,7 @@ index b31c2e3f19..9ef877c6cf 100644
      if (planned === null) return;
      if (planned.kind === "subgroup-move") {
        moveSubgroupToGroup(
-@@ -3735,6 +3821,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -3763,6 +3849,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
          planned.toGroup.id,
          planned.members,
        );

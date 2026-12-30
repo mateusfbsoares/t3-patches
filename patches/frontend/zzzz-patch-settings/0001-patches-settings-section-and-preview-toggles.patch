@@ -174,7 +174,7 @@ index 358fca9308..0c012cdde3 100644
    "/settings/open-source-licenses",
  ]);
 diff --git a/apps/web/src/components/settings/SettingsSidebarNav.tsx b/apps/web/src/components/settings/SettingsSidebarNav.tsx
-index d43416c392..362cd5d295 100644
+index 83b39f00dc..884317c6e5 100644
 --- a/apps/web/src/components/settings/SettingsSidebarNav.tsx
 +++ b/apps/web/src/components/settings/SettingsSidebarNav.tsx
 @@ -11,6 +11,7 @@ import { flushSync } from "react-dom";
@@ -185,7 +185,7 @@ index d43416c392..362cd5d295 100644
    FlaskConicalIcon,
    BotIcon,
    PlugIcon,
-@@ -122,6 +123,7 @@ const SETTINGS_SECTION_ICONS: Readonly<
+@@ -124,6 +125,7 @@ const SETTINGS_SECTION_ICONS: Readonly<
    "/settings/secrets": KeyRoundIcon,
    "/settings/maintenance": WrenchIcon,
    "/settings/labs": FlaskConicalIcon,
@@ -194,10 +194,10 @@ index d43416c392..362cd5d295 100644
    "/settings/archived": ArchiveIcon,
  };
 diff --git a/apps/web/src/components/settings/settingsSearch.ts b/apps/web/src/components/settings/settingsSearch.ts
-index 657da56f23..722fbb4de2 100644
+index 4e934435e6..344c55eb32 100644
 --- a/apps/web/src/components/settings/settingsSearch.ts
 +++ b/apps/web/src/components/settings/settingsSearch.ts
-@@ -42,6 +42,7 @@ export type SettingsPath =
+@@ -44,6 +44,7 @@ export type SettingsPath =
    | "/settings/secrets"
    | "/settings/maintenance"
    | "/settings/labs"
@@ -205,7 +205,7 @@ index 657da56f23..722fbb4de2 100644
    | "/settings/about"
    | "/settings/archived";
  
-@@ -125,6 +126,7 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string | Msg
+@@ -130,6 +131,7 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string | Msg
    "/settings/secrets": msg("Secrets"),
    "/settings/maintenance": msg("Maintenance"),
    "/settings/labs": msg("Labs"),
@@ -213,7 +213,7 @@ index 657da56f23..722fbb4de2 100644
    "/settings/about": msg("About"),
    "/settings/voice": msg("Voice"),
    "/settings/archived": msg({
-@@ -182,7 +184,13 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
+@@ -187,7 +189,13 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
    {
      heading: msg("More"),
      headingHidden: true,
@@ -228,22 +228,20 @@ index 657da56f23..722fbb4de2 100644
    },
  ];
  
-@@ -608,6 +616,14 @@ const SETTINGS_SEARCH_ITEMS = [
-     to: "/settings/labs",
+@@ -613,6 +621,12 @@ const SETTINGS_ROWS = [
      searchTerms: [msg("beta collapse hide subagent review pull request watch status replies chat")],
    },
+ 
 +  {
 +    id: "patch-show-previous-thread-titles",
 +    title: msg("Previous thread titles"),
 +    to: "/settings/patches",
-+    searchTerms: [
-+      msg("patches past old title history hover card chat header"),
-+    ],
++    searchTerms: [msg("patches past old title history hover card chat header")],
 +  },
- 
    {
      id: "open-threads-at-last-user-message",
-@@ -1890,6 +1906,7 @@ const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScop
+     title: msg("Open threads at your last message"),
+@@ -2104,6 +2118,7 @@ const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScop
    "/settings/tools": null,
    "/settings/maintenance": null,
    "/settings/labs": null,
