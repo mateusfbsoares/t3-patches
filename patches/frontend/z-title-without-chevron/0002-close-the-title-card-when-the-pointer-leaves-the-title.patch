@@ -1,8 +1,8 @@
 diff --git a/apps/web/src/components/chat/ChatHeader.tsx b/apps/web/src/components/chat/ChatHeader.tsx
-index 781b68a9ba..b910dd6aec 100644
+index e13a968f59050aa9a8d18a55604df3380da57425..85f8062bd2b7a0b89571cd35bbc9da139e903127 100644
 --- a/apps/web/src/components/chat/ChatHeader.tsx
 +++ b/apps/web/src/components/chat/ChatHeader.tsx
-@@ -515,6 +515,7 @@ export const ChatHeader = memo(function ChatHeader({
+@@ -514,6 +514,7 @@ export const ChatHeader = memo(function ChatHeader({
              <ThreadHoverCardTrigger
                side="bottom"
                delay={0}
@@ -11,7 +11,7 @@ index 781b68a9ba..b910dd6aec 100644
                render={
                  <button
 diff --git a/apps/web/src/components/ui/shared-tooltip.tsx b/apps/web/src/components/ui/shared-tooltip.tsx
-index 8ea46d9095..046f99b82a 100644
+index ed192c810af3089d35ee7afe7fec0d2255402340..bd52dc31c112ce3a39a7f4829da63adf6b54672b 100644
 --- a/apps/web/src/components/ui/shared-tooltip.tsx
 +++ b/apps/web/src/components/ui/shared-tooltip.tsx
 @@ -52,6 +52,8 @@ interface SharedTooltipContent {
@@ -23,7 +23,7 @@ index 8ea46d9095..046f99b82a 100644
  }
  
  interface SharedTooltipState extends SharedTooltipContent {
-@@ -255,6 +257,10 @@ export function SharedTooltipProvider({ children }: { children: ReactNode }) {
+@@ -270,6 +272,10 @@ export function SharedTooltipProvider({ children }: { children: ReactNode }) {
          const active = current.current;
          const isOwnActive = active?.anchor === anchor && active.open;
          const isOwnPending = pending.current?.anchor === anchor;
@@ -34,19 +34,19 @@ index 8ea46d9095..046f99b82a 100644
          if (isOwnActive && popupRef.current) {
            // A sidebar badge can move when the pointer enters its popup and the row loses hover.
            active.positionAnchor?.freeze();
-@@ -412,7 +418,10 @@ export function SharedTooltipProvider({ children }: { children: ReactNode }) {
+@@ -427,7 +433,10 @@ export function SharedTooltipProvider({ children }: { children: ReactNode }) {
              collisionAvoidance={state.collisionAvoidance}
              variant={state.variant ?? "default"}
              instantPosition={state.instant}
--            className={cn("pointer-events-auto", state.className)}
+-            className={cn("data-open:pointer-events-auto", state.className)}
 +            className={cn(
-+              state.hoverable === false ? "pointer-events-none" : "pointer-events-auto",
++              state.hoverable === false ? "pointer-events-none" : "data-open:pointer-events-auto",
 +              state.className,
 +            )}
-             onMouseEnter={() => api.holdOpen()}
-             onMouseLeave={(event) => {
-               const next = event.relatedTarget;
-@@ -580,6 +589,7 @@ export function SharedTooltipTrigger({
+             onWheel={(event) => {
+               // The popup is portaled, so the wheel cannot chain to the list under it.
+               if (event.ctrlKey || holdsSelection()) return;
+@@ -601,6 +610,7 @@ export function SharedTooltipTrigger({
    variant,
    className,
    selectable = false,
@@ -54,7 +54,7 @@ index 8ea46d9095..046f99b82a 100644
    disabled,
  }: {
    render: ReactElement;
-@@ -594,6 +604,7 @@ export function SharedTooltipTrigger({
+@@ -615,6 +625,7 @@ export function SharedTooltipTrigger({
    variant?: SharedTooltipContent["variant"];
    className?: SharedTooltipContent["className"];
    selectable?: boolean;
@@ -62,7 +62,7 @@ index 8ea46d9095..046f99b82a 100644
    disabled?: boolean | undefined;
  }) {
    const inactive = disabled ?? renderedDisabled(render);
-@@ -605,6 +616,7 @@ export function SharedTooltipTrigger({
+@@ -626,6 +637,7 @@ export function SharedTooltipTrigger({
        collisionAvoidance,
        holdPositionOnExit,
        selectable,

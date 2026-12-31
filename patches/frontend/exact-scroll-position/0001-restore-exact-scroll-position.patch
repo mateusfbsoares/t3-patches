@@ -1,6 +1,6 @@
 diff --git a/apps/web/src/components/ChatView.citationReturn.browser.test.tsx b/apps/web/src/components/ChatView.citationReturn.browser.test.tsx
 new file mode 100644
-index 00000000000..27c3f0066ef
+index 0000000000000000000000000000000000000000..27c3f0066ef85e639bca0b64208818253eecf7d8
 --- /dev/null
 +++ b/apps/web/src/components/ChatView.citationReturn.browser.test.tsx
 @@ -0,0 +1,128 @@
@@ -133,7 +133,7 @@ index 00000000000..27c3f0066ef
 +  await landed();
 +}, 30_000);
 diff --git a/apps/web/src/components/ChatView.tsx b/apps/web/src/components/ChatView.tsx
-index 222a2341dd8..0efb5de932e 100644
+index 72cf9b1fd2acc614673f7d815d9ba679f5f38f46..8401c77c4a290d5e3ab58f7e98d69b0678bfd6f9 100644
 --- a/apps/web/src/components/ChatView.tsx
 +++ b/apps/web/src/components/ChatView.tsx
 @@ -491,6 +491,7 @@ import { ThreadNow, ThreadSyncStatus } from "./chat/ThreadNow";
@@ -169,10 +169,10 @@ index 222a2341dd8..0efb5de932e 100644
      locationCitation.threadId === threadId
        ? { citation: locationCitation, key: citationActivation }
 diff --git a/apps/web/src/components/chat/MessagesTimeline.browser.test.tsx b/apps/web/src/components/chat/MessagesTimeline.browser.test.tsx
-index 7df92692883..586be343a79 100644
+index 8a8853290b844961ac42bb7d690e352d62b354ce..13af63db374e59ea440f63ec2c7d6d2799596fb7 100644
 --- a/apps/web/src/components/chat/MessagesTimeline.browser.test.tsx
 +++ b/apps/web/src/components/chat/MessagesTimeline.browser.test.tsx
-@@ -1325,6 +1325,67 @@ describe("MessagesTimeline messages", () => {
+@@ -1332,6 +1332,67 @@ describe("MessagesTimeline messages", () => {
      expect(getComputedStyle(actions).opacity).toBe("1");
    });
  
@@ -241,7 +241,7 @@ index 7df92692883..586be343a79 100644
      const source =
        '<script>globalThis.__t3Xss = 1</script><img src="x" onerror="globalThis.__t3Xss = 2">';
 diff --git a/apps/web/src/components/chat/MessagesTimeline.tsx b/apps/web/src/components/chat/MessagesTimeline.tsx
-index 88dfa79afb3..c67fbeec404 100644
+index b9148239cc94c8190572315132799517150626b2..3619287e5708ff86b537ee3abe36a5a57d999445 100644
 --- a/apps/web/src/components/chat/MessagesTimeline.tsx
 +++ b/apps/web/src/components/chat/MessagesTimeline.tsx
 @@ -137,7 +137,7 @@ import { TooltipProvider, TooltipScrollDismissArea } from "../ui/tooltip";
@@ -382,9 +382,9 @@ index 88dfa79afb3..c67fbeec404 100644
 +  }, [awaitingStoredRow, listIdentityKey, storedRowFirstId, syncing]);
 +  const restoreReady = restoringThreadPosition && rows.length > 0 && !awaitingStoredRow;
    const reportLeftEnd = useStableCallback(() => onIsAtEndChange(false));
-   const [heldOpeningTarget, setHeldOpeningTarget] = useState<{
-     readonly identity: string;
-@@ -990,7 +1033,8 @@ const ConversationTimeline = memo(function ConversationTimeline({
+   // A find jump is the reader's navigation only once it leaves the end: a match in the end
+   // band keeps following. The DOM is read because LegendList's scroll state lags a frame.
+@@ -1005,7 +1048,8 @@ const ConversationTimeline = memo(function ConversationTimeline({
    );
    const [timelineScrollNode, setTimelineScrollNode] = useState<HTMLElement | null>(null);
    const {
@@ -394,7 +394,7 @@ index 88dfa79afb3..c67fbeec404 100644
      positioning: citationPositioning,
      onListLoad: onCitationListLoad,
      alwaysRender: citationAlwaysRender,
-@@ -1007,6 +1051,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
+@@ -1022,6 +1066,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
      viewport: timelineViewportElement,
      onManualNavigation: navigateTimeline,
    });
@@ -402,7 +402,7 @@ index 88dfa79afb3..c67fbeec404 100644
    const [findListReady, setFindListReady] = useState(false);
    const handleListLoad = () => {
      onCitationListLoad();
-@@ -1184,6 +1229,8 @@ const ConversationTimeline = memo(function ConversationTimeline({
+@@ -1199,6 +1244,8 @@ const ConversationTimeline = memo(function ConversationTimeline({
            offsetWithinRow: element.getBoundingClientRect().top - row.getBoundingClientRect().top,
            scrollOffset: element.scrollTop,
            atEnd: isAtEnd,
@@ -411,7 +411,7 @@ index 88dfa79afb3..c67fbeec404 100644
            disclosures: {
              runs: paintedRunFolds,
              workGroups: paintedExpandedWorkGroupIds,
-@@ -1371,6 +1418,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
+@@ -1386,6 +1433,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
        syncHistoryAutoLoadStable,
      ],
    );
@@ -419,7 +419,7 @@ index 88dfa79afb3..c67fbeec404 100644
    const citationPositioningIdentityRef = useRef<string | null>(null);
    // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- citation positioning suppresses onIsAtEndChange during scroll, and settling emits no further scroll event
    useLayoutEffect(() => {
-@@ -1380,8 +1428,10 @@ const ConversationTimeline = memo(function ConversationTimeline({
+@@ -1395,8 +1443,10 @@ const ConversationTimeline = memo(function ConversationTimeline({
      }
      const settledSameThread = citationPositioningIdentityRef.current === listIdentityKey;
      citationPositioningIdentityRef.current = null;
@@ -432,7 +432,7 @@ index 88dfa79afb3..c67fbeec404 100644
  
    const laneProbeRef = useRef<HTMLDivElement | null>(null);
    const measureTimelineGutter = (
-@@ -2008,8 +2058,9 @@ const ConversationTimeline = memo(function ConversationTimeline({
+@@ -2024,8 +2074,9 @@ const ConversationTimeline = memo(function ConversationTimeline({
                    "messages-timeline-scroll scrollbar-gutter-both h-full min-h-0 overflow-x-hidden overscroll-y-contain [overflow-anchor:none]",
                    topFadeEnabled && "topbar-scroll-fade",
                    // Scrolling to an unmeasured row lands a frame late; don't paint the rows it passes.
@@ -445,7 +445,7 @@ index 88dfa79afb3..c67fbeec404 100644
                      "invisible",
 diff --git a/apps/web/src/components/chat/landedCitations.ts b/apps/web/src/components/chat/landedCitations.ts
 new file mode 100644
-index 00000000000..9573c1d5145
+index 0000000000000000000000000000000000000000..9573c1d5145b62ae1a491dae3e28df6aceb99d36
 --- /dev/null
 +++ b/apps/web/src/components/chat/landedCitations.ts
 @@ -0,0 +1,48 @@
@@ -498,7 +498,7 @@ index 00000000000..9573c1d5145
 +  return target;
 +}
 diff --git a/apps/web/src/components/chat/timelineScrollAnchoring.test.tsx b/apps/web/src/components/chat/timelineScrollAnchoring.test.tsx
-index dc28174991d..9e0f5ec8268 100644
+index dc28174991d18cb841351311449aab48c647ff02..9e0f5ec8268c4bad6a301b160d0591558ca99f3a 100644
 --- a/apps/web/src/components/chat/timelineScrollAnchoring.test.tsx
 +++ b/apps/web/src/components/chat/timelineScrollAnchoring.test.tsx
 @@ -1,5 +1,5 @@
@@ -589,7 +589,7 @@ index dc28174991d..9e0f5ec8268 100644
 +  }
 +});
 diff --git a/apps/web/src/components/chat/timelineScrollAnchoring.ts b/apps/web/src/components/chat/timelineScrollAnchoring.ts
-index bdd887a3d08..e08c423e177 100644
+index bdd887a3d08dbf3d30971b20bc53bd7d5aebbc08..e08c423e177e8b894c55aca227048f305d33e7dd 100644
 --- a/apps/web/src/components/chat/timelineScrollAnchoring.ts
 +++ b/apps/web/src/components/chat/timelineScrollAnchoring.ts
 @@ -1,4 +1,8 @@
@@ -799,7 +799,7 @@ index bdd887a3d08..e08c423e177 100644
 +  saveTimer ??= setTimeout(saveTimelinePositions, STORAGE_WRITE_DELAY_MS);
  }
 diff --git a/apps/web/src/components/chat/useAssistantCitationTarget.ts b/apps/web/src/components/chat/useAssistantCitationTarget.ts
-index 4be6e5947a1..f9920c673fb 100644
+index 4be6e5947a15c999a02059eb85ef62a70fde67d5..f9920c673fbb445a2fe3fd843a651a2ddfda7c99 100644
 --- a/apps/web/src/components/chat/useAssistantCitationTarget.ts
 +++ b/apps/web/src/components/chat/useAssistantCitationTarget.ts
 @@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
@@ -835,7 +835,7 @@ index 4be6e5947a1..f9920c673fb 100644
      onListLoad,
      alwaysRender:
 diff --git a/apps/web/src/components/chat/useTimelinePositionRestore.ts b/apps/web/src/components/chat/useTimelinePositionRestore.ts
-index 2f88841b63c..4154f0ee0c8 100644
+index 2f88841b63c29479da289254e1284e3e5e64e74e..4154f0ee0c8acad18b94ff733a1573c1397472df 100644
 --- a/apps/web/src/components/chat/useTimelinePositionRestore.ts
 +++ b/apps/web/src/components/chat/useTimelinePositionRestore.ts
 @@ -76,6 +76,29 @@ function rowTargetOffset(

@@ -1,5 +1,5 @@
 diff --git a/apps/web/src/components/ChatView.tsx b/apps/web/src/components/ChatView.tsx
-index 7dbc18456b..f8b2f2027f 100644
+index d6a8b82101f0dcbcf286a188990a4ef6860c2625..0a3d237d2cc5f7d08de54376250a127d4ab19cc0 100644
 --- a/apps/web/src/components/ChatView.tsx
 +++ b/apps/web/src/components/ChatView.tsx
 @@ -48,7 +48,12 @@ import { type TerminalLaunchContext, useChatTerminalActions } from "./chat/useCh
@@ -16,19 +16,19 @@ index 7dbc18456b..f8b2f2027f 100644
  import { THREAD_FIND_BAR_RESERVED_HEIGHT } from "./chat/ThreadFindBar";
  import { useUsageLimitRecoveryBannerItem } from "./chat/UsageLimitRecoveryBanner";
  import {
-@@ -3415,7 +3420,10 @@ export default function ChatView(props: ChatViewProps) {
-   const timelineSkills = activeProviderStatus
-     ? resolveProviderMentionSkillsForCwd(activeProviderStatus, gitCwd, retainedSkillMentions)
-     : EMPTY_PROVIDER_SKILLS;
+@@ -2608,7 +2613,10 @@ export default function ChatView(props: ChatViewProps) {
+     return result;
+   };
+ 
 -  const threadFindEnabled = !hoverPreview && isServerThread && serverConfig?.threadFind === true;
 +  const threadFindAvailable = isServerThread && serverConfig?.threadFind === true;
 +  const threadFindEnabled = !hoverPreview && threadFindAvailable;
 +  // A Ctrl+K preview shows the search match without the find bar.
 +  const previewsMatch = use(PreviewThreadFindContext) !== null;
    const isThreadFindActive = useThreadFindOpen(activeThreadRef, threadFindEnabled);
-   const openThreadFindStable = useStableCallback((threadRef: ScopedThreadRef) => {
-     if (threadFindEnabled && scopedThreadKey(threadRef) === activeThreadKey) {
-@@ -4342,7 +4350,7 @@ export default function ChatView(props: ChatViewProps) {
+   const {
+     showScrollToBottom,
+@@ -4354,7 +4362,7 @@ export default function ChatView(props: ChatViewProps) {
                serverSkills: serverConfig?.threadFindServerSkills === true,
                providerInstanceId: activeProviderInstanceId,
                thread: activeThreadRef,
@@ -37,7 +37,7 @@ index 7dbc18456b..f8b2f2027f 100644
              }}
              store={chatCanvasStore}
              rightPanelOpen={rightPanelOpen}
-@@ -4356,7 +4364,9 @@ export default function ChatView(props: ChatViewProps) {
+@@ -4368,7 +4376,9 @@ export default function ChatView(props: ChatViewProps) {
              onDragLeave={workspaceFileDropHandlers.onDragLeave}
              onDrop={workspaceFileDropHandlers.onDrop}
            >
@@ -49,10 +49,10 @@ index 7dbc18456b..f8b2f2027f 100644
              <ChatBannerLane
                environmentId={activeThread.environmentId}
 diff --git a/apps/web/src/components/CommandPalette.tsx b/apps/web/src/components/CommandPalette.tsx
-index 1c18dea642..7a1d0d57d2 100644
+index 43466b78a7f5342c7af7028b0985a6f5cc870341..4f7ffc792572907da19d41f323487800890c91c9 100644
 --- a/apps/web/src/components/CommandPalette.tsx
 +++ b/apps/web/src/components/CommandPalette.tsx
-@@ -3859,7 +3859,8 @@ function OpenCommandPaletteDialog(props: {
+@@ -3898,7 +3898,8 @@ function OpenCommandPaletteDialog(props: {
                  highlight={highlight}
                  highlightsFirstRow={autoHighlightsFirstRow}
                  firstItemValue={resultRows.itemValues[0]}
@@ -64,7 +64,7 @@ index 1c18dea642..7a1d0d57d2 100644
            ) : null}
 diff --git a/apps/web/src/components/CommandPaletteThreadPreview.browser.test.tsx b/apps/web/src/components/CommandPaletteThreadPreview.browser.test.tsx
 new file mode 100644
-index 0000000000..bb44388277
+index 0000000000000000000000000000000000000000..bb4438827706c288d4f8c93d29ef5e82a5e7a27e
 --- /dev/null
 +++ b/apps/web/src/components/CommandPaletteThreadPreview.browser.test.tsx
 @@ -0,0 +1,106 @@
@@ -175,7 +175,7 @@ index 0000000000..bb44388277
 +  expect(document.querySelector("[data-thread-find-bar]")).toBeNull();
 +});
 diff --git a/apps/web/src/components/CommandPaletteThreadPreview.tsx b/apps/web/src/components/CommandPaletteThreadPreview.tsx
-index 6584af35fc..8366a621c0 100644
+index 6584af35fced2d977b898fa7edf8ccc8f9f125af..8366a621c03cd840b064ee3e4b15de86da1b670d 100644
 --- a/apps/web/src/components/CommandPaletteThreadPreview.tsx
 +++ b/apps/web/src/components/CommandPaletteThreadPreview.tsx
 @@ -1,62 +1,33 @@
@@ -520,7 +520,7 @@ index 6584af35fc..8366a621c0 100644
 +  );
  }
 diff --git a/apps/web/src/components/chat/AssistantCitationHoverPreview.tsx b/apps/web/src/components/chat/AssistantCitationHoverPreview.tsx
-index 1ab5ea1205..a9c168d9ca 100644
+index 1ab5ea12055d38a22a1fbbf771337c30c3fd2dfa..a9c168d9ca0187b53d8c8ab6de30f7b556044ce7 100644
 --- a/apps/web/src/components/chat/AssistantCitationHoverPreview.tsx
 +++ b/apps/web/src/components/chat/AssistantCitationHoverPreview.tsx
 @@ -5,6 +5,7 @@ import { useGT } from "gt-react";
@@ -540,7 +540,7 @@ index 1ab5ea1205..a9c168d9ca 100644
    if (preview.kind === "inline") {
      const { innerHeight } = trigger.ownerDocument.defaultView ?? window;
 diff --git a/apps/web/src/components/chat/ChatHeader.tsx b/apps/web/src/components/chat/ChatHeader.tsx
-index 639cd259c8..e9035e39b2 100644
+index 639cd259c80fa00e8233302c2b3fd45ead199aab..e9035e39b2d3612ae234e65811d09293ea0ca8cc 100644
 --- a/apps/web/src/components/chat/ChatHeader.tsx
 +++ b/apps/web/src/components/chat/ChatHeader.tsx
 @@ -35,7 +35,6 @@ import {
@@ -607,7 +607,7 @@ index 639cd259c8..e9035e39b2 100644
            {renamingTitle === null &&
            (showLocate || showSnooze || showArchive || showSettle || showClose) ? (
 diff --git a/apps/web/src/components/chat/threadFindStore.ts b/apps/web/src/components/chat/threadFindStore.ts
-index c0bf60aedf..1d9d8f55c2 100644
+index c0bf60aedf352b502d791f8137801a054dc8bdcd..1d9d8f55c2f788b8eb16d0cf12c66982151d70e4 100644
 --- a/apps/web/src/components/chat/threadFindStore.ts
 +++ b/apps/web/src/components/chat/threadFindStore.ts
 @@ -10,6 +10,7 @@ import {
@@ -659,7 +659,7 @@ index c0bf60aedf..1d9d8f55c2 100644
  }
  
 diff --git a/apps/web/src/components/chat/useThreadFind.ts b/apps/web/src/components/chat/useThreadFind.ts
-index b7a35c446a..dd9717a615 100644
+index b7a35c446ad9f24e9a069504037417e4e84b35cf..dd9717a615caffb41626df24199babf3565eb7dd 100644
 --- a/apps/web/src/components/chat/useThreadFind.ts
 +++ b/apps/web/src/components/chat/useThreadFind.ts
 @@ -7,7 +7,6 @@ import { noneSelectedLabel } from "@t3tools/client-runtime/work-log/user-input";
@@ -689,7 +689,7 @@ index b7a35c446a..dd9717a615 100644
    const state = isOpen ? stored : CLOSED_THREAD_FIND;
    const trackLiveContent = isOpen && state.query.trim().length > 0;
 diff --git a/apps/web/src/components/settings/PatchesSettingsPanel.browser.test.tsx b/apps/web/src/components/settings/PatchesSettingsPanel.browser.test.tsx
-index f41b3c1d3a..22a508eb36 100644
+index f41b3c1d3a9ba66f6cdc34a3d771b37a1cf2a024..22a508eb36cf2180513a46f179ac19640120631c 100644
 --- a/apps/web/src/components/settings/PatchesSettingsPanel.browser.test.tsx
 +++ b/apps/web/src/components/settings/PatchesSettingsPanel.browser.test.tsx
 @@ -1,10 +1,11 @@
@@ -791,7 +791,7 @@ index f41b3c1d3a..22a508eb36 100644
 +  await expect.element(ctrlSwitch).not.toBeChecked();
  });
 diff --git a/apps/web/src/components/settings/PatchesSettingsPanel.tsx b/apps/web/src/components/settings/PatchesSettingsPanel.tsx
-index dd998648a4..671c641295 100644
+index dd998648a4cd874e6df025a8f8a9ecbcbddc5514..671c641295f1fdddbb5934d0131b5964688a266c 100644
 --- a/apps/web/src/components/settings/PatchesSettingsPanel.tsx
 +++ b/apps/web/src/components/settings/PatchesSettingsPanel.tsx
 @@ -23,13 +23,14 @@ export function PatchesSettingsPanel() {
@@ -850,7 +850,7 @@ index dd998648a4..671c641295 100644
              settings.showPreviousThreadTitles !==
              DEFAULT_PATCH_SETTINGS.showPreviousThreadTitles ? (
 diff --git a/apps/web/src/components/settings/settingsSearch.ts b/apps/web/src/components/settings/settingsSearch.ts
-index 344c55eb32..5a7cfb957c 100644
+index 344c55eb325a20bbc7f3febe62e1461d9a743dea..5a7cfb957c09448956013d6e13bd55018ca27511 100644
 --- a/apps/web/src/components/settings/settingsSearch.ts
 +++ b/apps/web/src/components/settings/settingsSearch.ts
 @@ -621,11 +621,21 @@ const SETTINGS_ROWS = [
@@ -877,7 +877,7 @@ index 344c55eb32..5a7cfb957c 100644
    {
      id: "open-threads-at-last-user-message",
 diff --git a/apps/web/src/components/sidebar/ProviderThreadsPreview.tsx b/apps/web/src/components/sidebar/ProviderThreadsPreview.tsx
-index 27e0022f4a..931c102b05 100644
+index 27e0022f4a1018311998e9e88a3d22f9272b911b..931c102b055419e93310fe096ff96305997b78a9 100644
 --- a/apps/web/src/components/sidebar/ProviderThreadsPreview.tsx
 +++ b/apps/web/src/components/sidebar/ProviderThreadsPreview.tsx
 @@ -6,6 +6,7 @@ import { ArchiveRestoreIcon } from "lucide-react";
@@ -929,7 +929,7 @@ index 27e0022f4a..931c102b05 100644
        >
          <div className="p-1 font-normal" data-testid="provider-threads-preview">
 diff --git a/apps/web/src/components/sidebar/SidebarDoneHoverPreview.tsx b/apps/web/src/components/sidebar/SidebarDoneHoverPreview.tsx
-index 559a622c5d..0f2ec9eb73 100644
+index 559a622c5d1f66e7a38204c1eddb2eadb40be85a..0f2ec9eb73b52d0f6a8d5652e81f2f80c3fc9ce9 100644
 --- a/apps/web/src/components/sidebar/SidebarDoneHoverPreview.tsx
 +++ b/apps/web/src/components/sidebar/SidebarDoneHoverPreview.tsx
 @@ -8,6 +8,7 @@ import { T, useGT } from "gt-react";
@@ -975,7 +975,7 @@ index 559a622c5d..0f2ec9eb73 100644
          onPointerDown={(event) => event.stopPropagation()}
          onKeyDown={(event) => event.stopPropagation()}
 diff --git a/apps/web/src/components/sidebar/SidebarGroupHoverPreview.tsx b/apps/web/src/components/sidebar/SidebarGroupHoverPreview.tsx
-index 81871f56d9..713e982067 100644
+index 81871f56d973af8f3e5f0cedcf4102ec66d7d7ef..713e982067976657c50b903d8a4bdab11ab1c800 100644
 --- a/apps/web/src/components/sidebar/SidebarGroupHoverPreview.tsx
 +++ b/apps/web/src/components/sidebar/SidebarGroupHoverPreview.tsx
 @@ -2,6 +2,7 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell
@@ -1034,7 +1034,7 @@ index 81871f56d9..713e982067 100644
                  <li key={`${thread.environmentId}:${thread.id}`}>
                    <PreviewThread
 diff --git a/apps/web/src/components/sidebar/SidebarThreadHoverPreview.tsx b/apps/web/src/components/sidebar/SidebarThreadHoverPreview.tsx
-index 6c70ec7b60..8b800116f1 100644
+index 6c70ec7b60ea5499b8fc9d444684656161aea547..8b800116f124df76577e407b51e0161eb682f18c 100644
 --- a/apps/web/src/components/sidebar/SidebarThreadHoverPreview.tsx
 +++ b/apps/web/src/components/sidebar/SidebarThreadHoverPreview.tsx
 @@ -1,19 +1,17 @@
@@ -1208,7 +1208,7 @@ index 6c70ec7b60..8b800116f1 100644
      document.body,
    );
 diff --git a/apps/web/src/components/sidebar/SidebarThreadRow.tsx b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
-index 2a255731e6..045905e483 100644
+index a5d3b16d4ed95300959e53627d4257c850a0335a..f91d046009eec36f93520b1f57a7ae319072de72 100644
 --- a/apps/web/src/components/sidebar/SidebarThreadRow.tsx
 +++ b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
 @@ -10,7 +10,7 @@ import {
@@ -1220,7 +1220,7 @@ index 2a255731e6..045905e483 100644
  } from "./SidebarThreadHoverPreview";
  import { SnoozeHoverPicker } from "./SnoozeHoverPicker";
  import { resolveCompletionVisitedAt } from "./SidebarDoneHoverPreview";
-@@ -2510,6 +2510,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -2573,6 +2573,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
      const rect = event.currentTarget.getBoundingClientRect();
      openSidebarThreadHoverPreview({
        threadRef: scopeThreadRef(thread.environmentId, thread.id),
@@ -1228,7 +1228,7 @@ index 2a255731e6..045905e483 100644
        anchorRight: rect.right,
        anchorTop: rect.top,
        onOpenThread: () => onThreadActivate(threadRef),
-@@ -2608,7 +2609,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -2671,7 +2672,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
          <ThreadHoverCardTrigger
            card={detailsTooltip}
            disabled={hoverPreviewDisabled}
@@ -1237,7 +1237,7 @@ index 2a255731e6..045905e483 100644
            render={
              <div
                ref={rowRef}
-@@ -2925,7 +2926,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -2991,7 +2992,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
      >
        <ThreadHoverCardTrigger
          card={detailsTooltip}
@@ -1247,7 +1247,7 @@ index 2a255731e6..045905e483 100644
            isRenaming ||
            snoozeMenuOpen ||
 diff --git a/apps/web/src/components/sidebar/SidebarThreadTabs.tsx b/apps/web/src/components/sidebar/SidebarThreadTabs.tsx
-index f446a1e387..1d64d465c0 100644
+index f446a1e387ff9ea454f0748750357a2c72029870..1d64d465c08cbc6dea11eeafabf20d2b6ede7815 100644
 --- a/apps/web/src/components/sidebar/SidebarThreadTabs.tsx
 +++ b/apps/web/src/components/sidebar/SidebarThreadTabs.tsx
 @@ -16,6 +16,7 @@ import {
@@ -1325,7 +1325,7 @@ index f446a1e387..1d64d465c0 100644
            onOpenThread: onOpen,
 diff --git a/apps/web/src/components/sidebar/ThreadPreviewChat.tsx b/apps/web/src/components/sidebar/ThreadPreviewChat.tsx
 new file mode 100644
-index 0000000000..2208b1b8ab
+index 0000000000000000000000000000000000000000..2208b1b8abcaafd3bc62b2cd112234a8ae11d86b
 --- /dev/null
 +++ b/apps/web/src/components/sidebar/ThreadPreviewChat.tsx
 @@ -0,0 +1,70 @@
@@ -1400,7 +1400,7 @@ index 0000000000..2208b1b8ab
 +  );
 +}
 diff --git a/apps/web/src/components/ui/popover.tsx b/apps/web/src/components/ui/popover.tsx
-index 0d7ff3eadb..bc84e878a0 100644
+index 0d7ff3eadbc84961e2b28e6c0726e8aa214da2bb..bc84e878a0b1a436283abbd92118aa21f8b1efe0 100644
 --- a/apps/web/src/components/ui/popover.tsx
 +++ b/apps/web/src/components/ui/popover.tsx
 @@ -1,6 +1,9 @@
@@ -1457,7 +1457,7 @@ index 0d7ff3eadb..bc84e878a0 100644
          // On touch, the backdrop consumes outside taps so closing cannot also activate the control beneath.
          <PopoverPrimitive.Backdrop
 diff --git a/apps/web/src/components/ui/preview-card.tsx b/apps/web/src/components/ui/preview-card.tsx
-index 94d2b38a7e..0436fea877 100644
+index 94d2b38a7ee496b60ae80342324e461553fb2c22..0436fea87749282758dfeda9282f452d249165ba 100644
 --- a/apps/web/src/components/ui/preview-card.tsx
 +++ b/apps/web/src/components/ui/preview-card.tsx
 @@ -1,9 +1,43 @@
@@ -1528,7 +1528,7 @@ index 94d2b38a7e..0436fea877 100644
          align={align}
          className="z-[140] max-w-(--available-width) data-anchor-hidden:pointer-events-none data-anchor-hidden:opacity-0"
 diff --git a/apps/web/src/components/ui/tooltip.tsx b/apps/web/src/components/ui/tooltip.tsx
-index a13dbb261e..b998d7c7b6 100644
+index a13dbb261e394171ccf945f0414b0962fb467300..b998d7c7b62c3fb836343d2c5f5fd3b8c75d8de7 100644
 --- a/apps/web/src/components/ui/tooltip.tsx
 +++ b/apps/web/src/components/ui/tooltip.tsx
 @@ -10,6 +10,7 @@ import {
@@ -1592,7 +1592,7 @@ index a13dbb261e..b998d7c7b6 100644
          align={align}
          collisionAvoidance={collisionAvoidance}
 diff --git a/apps/web/src/hooks/usePatchSettings.test.ts b/apps/web/src/hooks/usePatchSettings.test.ts
-index fc1d242e29..cd4ed70601 100644
+index fc1d242e292ea09d93857426c1782b07f8dcc1be..cd4ed7060137b6725587cf24f40244b315b4918b 100644
 --- a/apps/web/src/hooks/usePatchSettings.test.ts
 +++ b/apps/web/src/hooks/usePatchSettings.test.ts
 @@ -48,7 +48,7 @@ describe("usePatchSettings", () => {
@@ -1605,7 +1605,7 @@ index fc1d242e29..cd4ed70601 100644
      expect(JSON.parse(mockStorage.getItem(PATCH_SETTINGS_STORAGE_KEY) ?? "{}")).toEqual(updated);
    });
 diff --git a/apps/web/src/hooks/usePatchSettings.ts b/apps/web/src/hooks/usePatchSettings.ts
-index bdee8d5c81..a718fe99f9 100644
+index bdee8d5c81d4fa78f2326c37f2115445799930bb..a718fe99f955cc0a7b753c2deb4c68803796996a 100644
 --- a/apps/web/src/hooks/usePatchSettings.ts
 +++ b/apps/web/src/hooks/usePatchSettings.ts
 @@ -5,10 +5,13 @@ const PATCH_SETTINGS_CHANGE_EVENT = "t3code:patch_settings_change";
@@ -1635,7 +1635,7 @@ index bdee8d5c81..a718fe99f9 100644
      return DEFAULT_PATCH_SETTINGS;
 diff --git a/apps/web/src/lib/hoverModals.browser.test.tsx b/apps/web/src/lib/hoverModals.browser.test.tsx
 new file mode 100644
-index 0000000000..6414b5e630
+index 0000000000000000000000000000000000000000..6414b5e6306184b48be63eea2e8589c46ec9ec0e
 --- /dev/null
 +++ b/apps/web/src/lib/hoverModals.browser.test.tsx
 @@ -0,0 +1,125 @@
@@ -1766,7 +1766,7 @@ index 0000000000..6414b5e630
 +});
 diff --git a/apps/web/src/lib/hoverModals.ts b/apps/web/src/lib/hoverModals.ts
 new file mode 100644
-index 0000000000..1eb08f3464
+index 0000000000000000000000000000000000000000..1eb08f3464745bc78f9ebb0156f349bc37f74559
 --- /dev/null
 +++ b/apps/web/src/lib/hoverModals.ts
 @@ -0,0 +1,137 @@
@@ -1908,10 +1908,10 @@ index 0000000000..1eb08f3464
 +
 +const subscribeNothing = () => () => {};
 diff --git a/apps/web/test/browserSetup.ts b/apps/web/test/browserSetup.ts
-index e6c352382b..5c3c92505b 100644
+index 9a45a67e37fe7a81acac0c499982575da47cb8c5..98197d1a7e7620c03a8e64cf3853bb4ef3762baa 100644
 --- a/apps/web/test/browserSetup.ts
 +++ b/apps/web/test/browserSetup.ts
-@@ -17,6 +17,11 @@ declare module "vite-plus/test/browser" {
+@@ -19,6 +19,11 @@ declare module "vite-plus/test/browser" {
  // Setup runs before those imports.
  localStorage.clear();
  sessionStorage.clear();
@@ -1924,7 +1924,7 @@ index e6c352382b..5c3c92505b 100644
    (await indexedDB.databases()).map(
      ({ name }) =>
 diff --git a/apps/web/test/fakeEnvironment.ts b/apps/web/test/fakeEnvironment.ts
-index 53af483b46..f4348e8455 100644
+index 53af483b46edb9b4167bd4c91d906879fc3f99dd..f4348e8455898fd2f0abf1e7dedf42a211fb5923 100644
 --- a/apps/web/test/fakeEnvironment.ts
 +++ b/apps/web/test/fakeEnvironment.ts
 @@ -639,6 +639,7 @@ export function installFakeEnvironment(

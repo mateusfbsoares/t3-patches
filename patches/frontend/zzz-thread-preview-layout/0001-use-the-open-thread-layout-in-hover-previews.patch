@@ -1,5 +1,5 @@
 diff --git a/apps/web/src/components/ChatView.tsx b/apps/web/src/components/ChatView.tsx
-index fe9cae9c27..7dbc18456b 100644
+index fccd3ce9cfbc9ad7028b3d474ccd56fac267c3cf..d6a8b82101f0dcbcf286a188990a4ef6860c2625 100644
 --- a/apps/web/src/components/ChatView.tsx
 +++ b/apps/web/src/components/ChatView.tsx
 @@ -544,6 +544,8 @@ type ChatViewProps =
@@ -35,7 +35,7 @@ index fe9cae9c27..7dbc18456b 100644
      locationCitation &&
      !citationLandedBefore &&
      locationCitation.environmentId === environmentId &&
-@@ -1327,7 +1332,7 @@ export default function ChatView(props: ChatViewProps) {
+@@ -1329,7 +1334,7 @@ export default function ChatView(props: ChatViewProps) {
    const timelineAnchorMessageId = timelineAnchor.messageId;
    // The anchor outlives its run: dropping its end space would pull a short reply down.
    const storedRightPanelState = useRightPanelStore((state) =>
@@ -44,7 +44,16 @@ index fe9cae9c27..7dbc18456b 100644
    );
    const rightPanelState = storedRightPanelState;
    const shouldUsePlanSidebarSheet = prefersPlanSidebarSheet && rightPanelState.maximized !== true;
-@@ -2619,6 +2624,7 @@ export default function ChatView(props: ChatViewProps) {
+@@ -2603,7 +2608,7 @@ export default function ChatView(props: ChatViewProps) {
+     return result;
+   };
+ 
+-  const threadFindEnabled = isServerThread && serverConfig?.threadFind === true;
++  const threadFindEnabled = !hoverPreview && isServerThread && serverConfig?.threadFind === true;
+   const isThreadFindActive = useThreadFindOpen(activeThreadRef, threadFindEnabled);
+   const {
+     showScrollToBottom,
+@@ -2626,6 +2631,7 @@ export default function ChatView(props: ChatViewProps) {
      loadOldestHistory: serverThreadHistory.hasMoreHistory ? loadOldestTimelineHistory : undefined,
      composerTimelineInset,
      routeThreadKey,
@@ -52,16 +61,7 @@ index fe9cae9c27..7dbc18456b 100644
      activeThreadKey,
      isServerThread,
      detailLoaded: serverProjection !== null,
-@@ -3409,7 +3415,7 @@ export default function ChatView(props: ChatViewProps) {
-   const timelineSkills = activeProviderStatus
-     ? resolveProviderMentionSkillsForCwd(activeProviderStatus, gitCwd, retainedSkillMentions)
-     : EMPTY_PROVIDER_SKILLS;
--  const threadFindEnabled = isServerThread && serverConfig?.threadFind === true;
-+  const threadFindEnabled = !hoverPreview && isServerThread && serverConfig?.threadFind === true;
-   const isThreadFindActive = useThreadFindOpen(activeThreadRef, threadFindEnabled);
-   const openThreadFindStable = useStableCallback((threadRef: ScopedThreadRef) => {
-     if (threadFindEnabled && scopedThreadKey(threadRef) === activeThreadKey) {
-@@ -4462,7 +4468,8 @@ export default function ChatView(props: ChatViewProps) {
+@@ -4474,7 +4480,8 @@ export default function ChatView(props: ChatViewProps) {
                    }
                    routeThreadKey={displayedTimelineKey}
                    displayThreadKey={displayedTimelineKey}
@@ -71,7 +71,7 @@ index fe9cae9c27..7dbc18456b 100644
                    onOpenToolDiff={parentPanel?.openToolDiff ?? onOpenToolDiffStable}
                    {...(canForkInView ? { onForkFromRun: onForkFromRunStable } : {})}
                    onOpenThread={onOpenRelatedThreadStable}
-@@ -5134,7 +5141,7 @@ export default function ChatView(props: ChatViewProps) {
+@@ -5146,7 +5153,7 @@ export default function ChatView(props: ChatViewProps) {
        {embedded || backgroundThread || poppedOut ? null : (
          <ThreadHandoffFollower shell={activeThreadShell} />
        )}
@@ -81,10 +81,10 @@ index fe9cae9c27..7dbc18456b 100644
          threadKey={routeThreadKey}
          onAttachFile={canAttachPreviewFile ? onAttachPreviewFile : undefined}
 diff --git a/apps/web/src/components/chat/MessagesTimeline.tsx b/apps/web/src/components/chat/MessagesTimeline.tsx
-index ca9c51e46a..5b2e4a1b85 100644
+index 74bd619ded8655f32e3c1ce6b998af465d94dd62..f62e377f6f2c64db28c35e2a40916479a6ca954e 100644
 --- a/apps/web/src/components/chat/MessagesTimeline.tsx
 +++ b/apps/web/src/components/chat/MessagesTimeline.tsx
-@@ -200,13 +200,13 @@ import { useClientSettings } from "../../hooks/useSettings";
+@@ -202,13 +202,13 @@ import { useClientSettings } from "../../hooks/useSettings";
  import { useAtomValue } from "@effect/atom-react";
  import { serverEnvironment } from "../../state/server";
  
@@ -100,7 +100,7 @@ index ca9c51e46a..5b2e4a1b85 100644
    const quote = rememberedPosition?.quote;
    return {
      identity,
-@@ -342,6 +342,7 @@ interface MessagesTimelineProps {
+@@ -344,6 +344,7 @@ interface MessagesTimelineProps {
    turnDiffSummaries: ReadonlyArray<TurnDiffSummary>;
    routeThreadKey: string;
    displayThreadKey?: string;
@@ -108,7 +108,7 @@ index ca9c51e46a..5b2e4a1b85 100644
    /** Off where another region already speaks the thread's status, like a subagent's bar. */
    announceTurnStatus?: boolean;
    onOpenToolDiff?: (target: ToolCallDiffTarget) => void;
-@@ -428,9 +429,11 @@ export function MessagesTimeline(props: MessagesTimelineProps) {
+@@ -430,9 +431,11 @@ export function MessagesTimeline(props: MessagesTimelineProps) {
    // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Speech follows the displayed thread rather than the lifetime of virtualized message rows.
    useEffect(
      () => () => {
@@ -122,7 +122,7 @@ index ca9c51e46a..5b2e4a1b85 100644
    );
    const find = useContext(ThreadFindTimelineContext);
    const findOpen = find?.findOpen ?? props.findOpen;
-@@ -492,6 +495,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
+@@ -494,6 +497,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
    turnDiffSummaries,
    routeThreadKey,
    displayThreadKey,
@@ -130,7 +130,7 @@ index ca9c51e46a..5b2e4a1b85 100644
    announceTurnStatus = true,
    onOpenToolDiff,
    onOpenThread,
-@@ -551,13 +555,13 @@ const ConversationTimeline = memo(function ConversationTimeline({
+@@ -553,13 +557,13 @@ const ConversationTimeline = memo(function ConversationTimeline({
    // unmounted timelines and their detached DOM be collected.
    const [keyExtractor] = useState(createTimelineKeyExtractor);
    const openAtLastUserMessage = useClientSettings(
@@ -146,7 +146,7 @@ index ca9c51e46a..5b2e4a1b85 100644
      findOpenAtOpening: findOpen,
    }));
    const [runFolds, setRunFolds] = useState(
-@@ -595,7 +599,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
+@@ -597,7 +601,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
      rememberedPosition,
      workGroupViewState,
      returnedQuote: openingQuote,
@@ -155,7 +155,7 @@ index ca9c51e46a..5b2e4a1b85 100644
    if (identityChanged) {
      setPlayingAudioRows(new Map());
      setListState({
-@@ -1290,6 +1294,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
+@@ -1307,6 +1311,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
      const state = listRef.current?.getState?.();
      if (restoringThreadPosition || state?.data !== rows) return;
      const isAtEnd = resolveTimelineIsAtEnd(state);
@@ -164,10 +164,10 @@ index ca9c51e46a..5b2e4a1b85 100644
      if (position && isAtEnd !== undefined) {
        const index = state.indexByKey(position.rowId);
 diff --git a/apps/web/src/components/chat/useTimelineFollow.ts b/apps/web/src/components/chat/useTimelineFollow.ts
-index 300e69c20d..f2c1e99465 100644
+index 9adcfc3b9876f77fde1486b1bbab553c9490ab49..fe92e8855467c2095b29610ca81e5fb5c5b5d8f4 100644
 --- a/apps/web/src/components/chat/useTimelineFollow.ts
 +++ b/apps/web/src/components/chat/useTimelineFollow.ts
-@@ -152,6 +152,7 @@ interface TimelineFollowInput {
+@@ -154,6 +154,7 @@ interface TimelineFollowInput {
    readonly loadOldestHistory?: ((signal: AbortSignal) => Promise<unknown> | undefined) | undefined;
    readonly composerTimelineInset: number;
    readonly routeThreadKey: string;
@@ -175,7 +175,7 @@ index 300e69c20d..f2c1e99465 100644
    readonly activeThreadKey: string | null;
    readonly isServerThread: boolean;
    readonly detailLoaded: boolean;
-@@ -216,6 +217,7 @@ export function useTimelineFollow(input: TimelineFollowInput) {
+@@ -220,6 +221,7 @@ export function useTimelineFollow(input: TimelineFollowInput) {
      loadOldestHistory,
      composerTimelineInset,
      routeThreadKey,
@@ -183,7 +183,7 @@ index 300e69c20d..f2c1e99465 100644
      activeThreadKey,
      isServerThread,
      detailLoaded,
-@@ -227,13 +229,13 @@ export function useTimelineFollow(input: TimelineFollowInput) {
+@@ -232,13 +234,13 @@ export function useTimelineFollow(input: TimelineFollowInput) {
    } = input;
    const [visitState, setVisit] = useState<TimelineFollowVisit>(() => ({
      threadKey: activeThreadKey,
@@ -200,7 +200,7 @@ index 300e69c20d..f2c1e99465 100644
      setVisit(visit);
    }
 diff --git a/apps/web/src/components/sidebar/ProviderThreadsPreview.tsx b/apps/web/src/components/sidebar/ProviderThreadsPreview.tsx
-index f18a1254c2..161675af87 100644
+index f18a1254c2b9ce910f75074c64d34434573dfe6b..161675af8797e1054eb05c2a7481c10542a98eac 100644
 --- a/apps/web/src/components/sidebar/ProviderThreadsPreview.tsx
 +++ b/apps/web/src/components/sidebar/ProviderThreadsPreview.tsx
 @@ -21,6 +21,7 @@ import {
@@ -239,7 +239,7 @@ index f18a1254c2..161675af87 100644
                          actions.onOpenThread(thread);
 diff --git a/apps/web/src/components/sidebar/SidebarThreadHoverPreview.browser.test.tsx b/apps/web/src/components/sidebar/SidebarThreadHoverPreview.browser.test.tsx
 new file mode 100644
-index 0000000000..e71c907f2e
+index 0000000000000000000000000000000000000000..e71c907f2ed44755a6304cdf7aab99cf0f523837
 --- /dev/null
 +++ b/apps/web/src/components/sidebar/SidebarThreadHoverPreview.browser.test.tsx
 @@ -0,0 +1,72 @@
@@ -316,7 +316,7 @@ index 0000000000..e71c907f2e
 +  await expect.element(preview).not.toBeInTheDocument();
 +});
 diff --git a/apps/web/src/components/sidebar/SidebarThreadHoverPreview.tsx b/apps/web/src/components/sidebar/SidebarThreadHoverPreview.tsx
-index b842c91139..c094829475 100644
+index b842c911395433ad0c08fd25ef7aa06b5a345916..c094829475e330e46c4b08a5420ceadba13f69f8 100644
 --- a/apps/web/src/components/sidebar/SidebarThreadHoverPreview.tsx
 +++ b/apps/web/src/components/sidebar/SidebarThreadHoverPreview.tsx
 @@ -1,33 +1,22 @@
@@ -616,10 +616,10 @@ index b842c91139..c094829475 100644
      document.body,
    );
 diff --git a/apps/web/src/components/sidebar/SidebarThreadRow.tsx b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
-index 840db9d4ad..7237d16968 100644
+index d26303992ac01d6528c29a4f44cb498584e064de..d57656a872ee1c1943dd5e5b7cb464d385c0ba82 100644
 --- a/apps/web/src/components/sidebar/SidebarThreadRow.tsx
 +++ b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
-@@ -2487,7 +2487,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -2550,7 +2550,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
        threadRef: scopeThreadRef(thread.environmentId, thread.id),
        anchorRight: rect.right,
        anchorTop: rect.top,
@@ -629,7 +629,7 @@ index 840db9d4ad..7237d16968 100644
    };
    const handleRowPointerLeave = (event: ReactPointerEvent<HTMLDivElement>) => {
 diff --git a/apps/web/src/components/sidebar/SidebarThreadTabs.tsx b/apps/web/src/components/sidebar/SidebarThreadTabs.tsx
-index 50a47cef4c..f446a1e387 100644
+index 50a47cef4c9fcfeccb4d7b70a6389dc97733164e..f446a1e387ff9ea454f0748750357a2c72029870 100644
 --- a/apps/web/src/components/sidebar/SidebarThreadTabs.tsx
 +++ b/apps/web/src/components/sidebar/SidebarThreadTabs.tsx
 @@ -21,7 +21,6 @@ import { textDirection } from "~/textDirection";

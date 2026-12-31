@@ -1,8 +1,8 @@
 diff --git a/apps/web/src/components/ChatView.tsx b/apps/web/src/components/ChatView.tsx
-index 36f84313..81f79c96 100644
+index ffc0de3f63cbc52751bec3ed0a9bb18bd9db7f83..b8b00bddc146729d7cc1b2739d82524000ccc73c 100644
 --- a/apps/web/src/components/ChatView.tsx
 +++ b/apps/web/src/components/ChatView.tsx
-@@ -1293,24 +1293,7 @@ export default function ChatView(props: ChatViewProps) {
+@@ -1300,24 +1300,7 @@ export default function ChatView(props: ChatViewProps) {
      setTimelineAnchor({ threadKey: activeThreadKey, messageId: null });
    }
    const timelineAnchorMessageId = timelineAnchor.messageId;
@@ -29,10 +29,10 @@ index 36f84313..81f79c96 100644
      selectThreadRightPanelState(state.byThreadKey, activeThreadRef),
    );
 diff --git a/apps/web/src/components/chat/MessagesTimeline.browser.test.tsx b/apps/web/src/components/chat/MessagesTimeline.browser.test.tsx
-index b9cea9ea..66eb7148 100644
+index b40690d0889c7fb18b1281eca338eda404435f76..8a8853290b844961ac42bb7d690e352d62b354ce 100644
 --- a/apps/web/src/components/chat/MessagesTimeline.browser.test.tsx
 +++ b/apps/web/src/components/chat/MessagesTimeline.browser.test.tsx
-@@ -1542,6 +1542,128 @@ describe("MessagesTimeline citations", () => {
+@@ -1713,6 +1713,128 @@ describe("MessagesTimeline citations", () => {
      );
    }
  
@@ -162,7 +162,7 @@ index b9cea9ea..66eb7148 100644
      setup();
      const routeThreadKey = `environment-local:thread-wheel-${Math.random().toString(36).slice(2)}`;
 diff --git a/apps/web/src/components/chat/timelineViewport.test.ts b/apps/web/src/components/chat/timelineViewport.test.ts
-index 304c6170..48edc279 100644
+index 304c617094ccd8dfa2ff97cc68f90ced4571815d..48edc279e03ddb8c769a424a97b31a97c08daf62 100644
 --- a/apps/web/src/components/chat/timelineViewport.test.ts
 +++ b/apps/web/src/components/chat/timelineViewport.test.ts
 @@ -44,6 +44,12 @@ describe("transitionTimelineFollow", () => {
@@ -179,7 +179,7 @@ index 304c6170..48edc279 100644
  
  describe("navigationReleasesFollow", () => {
 diff --git a/apps/web/src/components/chat/timelineViewport.ts b/apps/web/src/components/chat/timelineViewport.ts
-index fa721d21..78a84240 100644
+index fa721d21058c557aa9b343e573fb75c205294742..78a8424044ab030e044d3991b765462ae58b1f5b 100644
 --- a/apps/web/src/components/chat/timelineViewport.ts
 +++ b/apps/web/src/components/chat/timelineViewport.ts
 @@ -330,6 +330,7 @@ export type TimelineFollow =
@@ -200,7 +200,7 @@ index fa721d21..78a84240 100644
        return FOLLOWING;
      case "reachedEnd":
 diff --git a/apps/web/src/components/chat/useTimelineFollow.ts b/apps/web/src/components/chat/useTimelineFollow.ts
-index 65da4a43..cd08194d 100644
+index 352485273c9374f5b5c0bc5c13b79a92392b6c47..09286d0c27f2d053ba07abd4fddedf4259a4aacc 100644
 --- a/apps/web/src/components/chat/useTimelineFollow.ts
 +++ b/apps/web/src/components/chat/useTimelineFollow.ts
 @@ -36,10 +36,7 @@ import {
@@ -215,7 +215,7 @@ index 65da4a43..cd08194d 100644
  import type { Dispatch, RefObject } from "react";
  import type { ThreadStructureVisibleTurnItem } from "@t3tools/client-runtime/state/shell";
  import type { deriveThreadActivityRun } from "@t3tools/client-runtime/state/thread-execution";
-@@ -220,11 +217,8 @@ export function useTimelineFollow(input: TimelineFollowInput) {
+@@ -224,11 +221,8 @@ export function useTimelineFollow(input: TimelineFollowInput) {
      isServerThread,
      detailLoaded,
      conversationRows,
@@ -226,8 +226,8 @@ index 65da4a43..cd08194d 100644
 -    timelineEntries,
      timelineAnchorMessageId,
      setTimelineAnchor,
-   } = input;
-@@ -291,13 +285,18 @@ export function useTimelineFollow(input: TimelineFollowInput) {
+     liveFollowPaused = false,
+@@ -296,13 +290,18 @@ export function useTimelineFollow(input: TimelineFollowInput) {
      const { before } = followStore.dispatch(visit, { type: "navigated" });
      if (before.mode === "following") viewportRef.current?.followReleased();
      const scroll = visitScroll();
@@ -247,7 +247,7 @@ index 65da4a43..cd08194d 100644
    };
  
    // A run that starts while the live end is followed anchors its user message
-@@ -522,6 +521,12 @@ export function useTimelineFollow(input: TimelineFollowInput) {
+@@ -527,6 +526,12 @@ export function useTimelineFollow(input: TimelineFollowInput) {
              if (legendListRef.current === list && isPositioning()) {
                scroll.settledAnchor = messageId;
                scroll.releaseAnchorScrollHold = null;
@@ -260,10 +260,10 @@ index 65da4a43..cd08194d 100644
              } else {
                abandon();
              }
-@@ -573,6 +578,17 @@ export function useTimelineFollow(input: TimelineFollowInput) {
- 
-   const onIsAtEndChange = (isAtEnd: boolean) => {
-     const scroll = visitScroll();
+@@ -581,6 +586,17 @@ export function useTimelineFollow(input: TimelineFollowInput) {
+     const offset = legendListRef.current?.getState().scroll;
+     const listMoved = offset !== scroll.reportedOffset;
+     scroll.reportedOffset = offset;
 +    if (timelineAnchorMessageId !== null && scroll.settledAnchor !== timelineAnchorMessageId) {
 +      return;
 +    }
@@ -276,9 +276,9 @@ index 65da4a43..cd08194d 100644
 +      return;
 +    }
      if (!isAtEnd && readFollow().mode === "following") {
-       scroll.showScrollDebouncer.cancel();
-       setShowScrollToBottom(false);
-@@ -592,42 +608,18 @@ export function useTimelineFollow(input: TimelineFollowInput) {
+       // A paused list lets a growing reply leave the reader short of the end. Offer the way
+       // back without releasing follow, so closing Find resumes at the live end.
+@@ -612,42 +628,18 @@ export function useTimelineFollow(input: TimelineFollowInput) {
    };
    const onIsAtEndChangeStable = useStableCallback(onIsAtEndChange);
  
@@ -329,7 +329,7 @@ index 65da4a43..cd08194d 100644
      setTimelineAnchor({ threadKey, messageId });
 diff --git a/packages/shared/src/chatList.test.ts b/packages/shared/src/chatList.test.ts
 new file mode 100644
-index 00000000..4c85bb4b
+index 0000000000000000000000000000000000000000..4c85bb4b91e5bb27dda7c7eec9a0aefe41e1b793
 --- /dev/null
 +++ b/packages/shared/src/chatList.test.ts
 @@ -0,0 +1,33 @@
@@ -367,7 +367,7 @@ index 00000000..4c85bb4b
 +  });
 +});
 diff --git a/packages/shared/src/chatList.ts b/packages/shared/src/chatList.ts
-index adfdcad4..640bd01b 100644
+index adfdcad4eaf23c34c132b4f750e2f0ffd653d9b5..640bd01bf7c8145cd6e5479ce2222157bb098a6b 100644
 --- a/packages/shared/src/chatList.ts
 +++ b/packages/shared/src/chatList.ts
 @@ -19,23 +19,18 @@ export function resolveChatListAnchoredEndSpace<Item, AnchorId>(
