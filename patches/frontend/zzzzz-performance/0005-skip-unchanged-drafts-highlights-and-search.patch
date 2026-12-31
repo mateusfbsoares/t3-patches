@@ -1,5 +1,5 @@
 diff --git a/apps/web/src/components/ChatView.browser.test.tsx b/apps/web/src/components/ChatView.browser.test.tsx
-index a32ff8a1db..ab1b14c9b3 100644
+index c3719ee17bb..48923cfce1a 100644
 --- a/apps/web/src/components/ChatView.browser.test.tsx
 +++ b/apps/web/src/components/ChatView.browser.test.tsx
 @@ -621,7 +621,8 @@ it.each(["image only", "text with an image"] as const)(
@@ -12,7 +12,7 @@ index a32ff8a1db..ab1b14c9b3 100644
      await userEvent.keyboard("next draft");
      await expect.element(editor).toHaveTextContent("next draft");
      launch.release();
-@@ -1613,11 +1614,14 @@ it("recovers a saved voice recording from IndexedDB when reloaded mid-upload", a
+@@ -1663,11 +1664,14 @@ it("recovers a saved voice recording from IndexedDB when reloaded mid-upload", a
    await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
    await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
  
@@ -33,10 +33,10 @@ index a32ff8a1db..ab1b14c9b3 100644
  });
  
 diff --git a/apps/web/src/components/CommandPalette.tsx b/apps/web/src/components/CommandPalette.tsx
-index b0f9d06f0e..4aa0940467 100644
+index d45f4f404e6..43466b78a7f 100644
 --- a/apps/web/src/components/CommandPalette.tsx
 +++ b/apps/web/src/components/CommandPalette.tsx
-@@ -319,6 +319,22 @@ const ADD_PROJECT_ENTRY_GROUP = "add-project";
+@@ -326,6 +326,22 @@ const ADD_PROJECT_ENTRY_GROUP = "add-project";
  const NEW_THREAD_IN_GROUP = "projects";
  const latestProjectOpen = new Map<DraftId | null, symbol>();
  
@@ -59,10 +59,10 @@ index b0f9d06f0e..4aa0940467 100644
  /** The submenu an open intent starts in; its groups resolve while rendering. */
  function openIntentView(
    intent: CommandPaletteOpenIntent | null,
-@@ -488,7 +504,9 @@ function OpenCommandPaletteDialog(props: {
-   const deferredQuery = enteredSearch === searchState ? query : lazyQuery;
+@@ -496,7 +512,9 @@ function OpenCommandPaletteDialog(props: {
    const isActionsOnly = deferredQuery.startsWith(">");
    const [highlight] = useState(createPaletteHighlight);
+   const [hasSelectedText, setHasSelectedText] = useState(false);
 -  const setHighlightedItemValue = (value: string | null) => highlight.setState({ value });
 +  const setHighlightedItemValue = (value: string | null) => {
 +    if (highlight.getState().value !== value) highlight.setState({ value });
@@ -70,7 +70,7 @@ index b0f9d06f0e..4aa0940467 100644
    const [interactedSearchQuery, setInteractedSearchQuery] = useState<string | null>(null);
    const resultListRef = useRef<LegendListRef | null>(null);
    // A pushed view drops the typed highlight until the user moves it again.
-@@ -500,6 +518,7 @@ function OpenCommandPaletteDialog(props: {
+@@ -508,6 +526,7 @@ function OpenCommandPaletteDialog(props: {
      setHighlightedItemValue(null);
    }
    function highlightItem(value: string | null): void {
@@ -78,7 +78,7 @@ index b0f9d06f0e..4aa0940467 100644
      setHighlightedItemValue(value);
      if (value === "action:open-thread-pull-requests") preloadThreadPullRequestsPanel();
    }
-@@ -2337,22 +2356,23 @@ function OpenCommandPaletteDialog(props: {
+@@ -2346,22 +2365,23 @@ function OpenCommandPaletteDialog(props: {
      pendingAddProjects.current.set(key, submission);
      addProjectSubmission.current = submission;
      const isLatest = () => addProjectSubmission.current === submission;
@@ -118,7 +118,7 @@ index b0f9d06f0e..4aa0940467 100644
    };
    const addProjectForEnvironment = async (
      input: AddProjectInput,
-@@ -2463,22 +2483,42 @@ function OpenCommandPaletteDialog(props: {
+@@ -2472,22 +2492,42 @@ function OpenCommandPaletteDialog(props: {
        );
        return;
      }
@@ -177,7 +177,7 @@ index b0f9d06f0e..4aa0940467 100644
          toastManager.add(
            stackedThreadToast({
              type: "error",
-@@ -2486,29 +2526,10 @@ function OpenCommandPaletteDialog(props: {
+@@ -2495,29 +2535,10 @@ function OpenCommandPaletteDialog(props: {
              description: thrownErrorMessage(error, messages) ?? gt`An error occurred.`,
            }),
          );
@@ -210,7 +210,7 @@ index b0f9d06f0e..4aa0940467 100644
    };
  
    const submitBrowseFolder = async (rawCwd: string, closeProjectView?: () => void) => {
-@@ -2606,23 +2627,24 @@ function OpenCommandPaletteDialog(props: {
+@@ -2615,23 +2636,24 @@ function OpenCommandPaletteDialog(props: {
        return;
      }
      const closeProjectView = captureProjectViewClose();
@@ -252,7 +252,7 @@ index b0f9d06f0e..4aa0940467 100644
    }
  
    function getDefaultCloneDestination(
-@@ -2816,69 +2838,70 @@ function OpenCommandPaletteDialog(props: {
+@@ -2825,69 +2847,70 @@ function OpenCommandPaletteDialog(props: {
  
      const paletteAtStart = useCommandPaletteStore.getState();
      const flowGeneration = cloneLookupGeneration.current;
@@ -379,7 +379,7 @@ index b0f9d06f0e..4aa0940467 100644
  
    const browseTo = async (name: string): Promise<void> => {
 diff --git a/apps/web/src/components/CommandPaletteThreadItems.tsx b/apps/web/src/components/CommandPaletteThreadItems.tsx
-index cef3e88348..55ce016190 100644
+index b3478a8d8e2..8379fb9c5e9 100644
 --- a/apps/web/src/components/CommandPaletteThreadItems.tsx
 +++ b/apps/web/src/components/CommandPaletteThreadItems.tsx
 @@ -353,7 +353,6 @@ export function useCommandPaletteThreadItems(input: {
@@ -391,7 +391,7 @@ index cef3e88348..55ce016190 100644
        const ref = scopeThreadRef(environmentId, threadId);
        historyItems.push({
 diff --git a/apps/web/src/components/CommandPaletteThreadPreview.tsx b/apps/web/src/components/CommandPaletteThreadPreview.tsx
-index 08d568e50d..6584af35fc 100644
+index 08d568e50de..6584af35fce 100644
 --- a/apps/web/src/components/CommandPaletteThreadPreview.tsx
 +++ b/apps/web/src/components/CommandPaletteThreadPreview.tsx
 @@ -5,7 +5,7 @@ import {
@@ -434,7 +434,7 @@ index 08d568e50d..6584af35fc 100644
    if (targetIndex === -1 && trimmedQuery.length > 0) {
      for (let index = messages.length - 1; index >= 0; index -= 1) {
 diff --git a/apps/web/src/components/LimitFailoverCoordinator.tsx b/apps/web/src/components/LimitFailoverCoordinator.tsx
-index fab6734b60..7149315829 100644
+index fab6734b60b..7149315829c 100644
 --- a/apps/web/src/components/LimitFailoverCoordinator.tsx
 +++ b/apps/web/src/components/LimitFailoverCoordinator.tsx
 @@ -40,6 +40,15 @@ function markHandled(runId: string) {
@@ -498,7 +498,7 @@ index fab6734b60..7149315829 100644
    return null;
  }
 diff --git a/apps/web/src/components/RunUsageCoordinator.tsx b/apps/web/src/components/RunUsageCoordinator.tsx
-index 84846cc181..61edf76f99 100644
+index 84846cc181c..61edf76f99a 100644
 --- a/apps/web/src/components/RunUsageCoordinator.tsx
 +++ b/apps/web/src/components/RunUsageCoordinator.tsx
 @@ -141,9 +141,18 @@ function ProviderLimitsWatcher({ environmentId }: { readonly environmentId: Envi
@@ -524,10 +524,10 @@ index 84846cc181..61edf76f99 100644
      return () => {
        clearInterval(timer);
 diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
-index 4da7ac995c..4bb500e80d 100644
+index 4088f74ec1e..1f801cdc3fb 100644
 --- a/apps/web/src/components/Sidebar.tsx
 +++ b/apps/web/src/components/Sidebar.tsx
-@@ -621,6 +621,92 @@ function useSidebarArchivedThreads(
+@@ -623,6 +623,92 @@ function useSidebarArchivedThreads(
    );
  }
  
@@ -620,7 +620,7 @@ index 4da7ac995c..4bb500e80d 100644
  // Separate hooks cache maps independently of later Sidebar hooks and preserve dnd-kit inputs.
  function useSidebarThreads(input: {
    readonly projectScopeKey: string | null;
-@@ -714,27 +800,8 @@ function useSidebarThreads(input: {
+@@ -716,27 +802,8 @@ function useSidebarThreads(input: {
      ],
    );
  
@@ -650,7 +650,7 @@ index 4da7ac995c..4bb500e80d 100644
    // Older settled threads load in pages; the shelf lists them only as far as they are loaded.
    const olderSettledShelf = useOlderSettledShelf({
      scopes: resolveOlderSettledScopes({
-@@ -1515,7 +1582,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -1517,7 +1584,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
        );
      },
    });
@@ -658,7 +658,7 @@ index 4da7ac995c..4bb500e80d 100644
    const manualProjectOrder = useClientSettings(
      (settings) => settings.sidebarProjectSortOrder === "manual",
    );
-@@ -1544,10 +1610,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -1546,10 +1612,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
    );
    const environmentMachineById = useEnvironmentMachines();
    const projectGroupsRef = useRef(projectGroups);
@@ -669,7 +669,7 @@ index 4da7ac995c..4bb500e80d 100644
    // Hold dropped rows until server placement is confirmed; block another pickup from replacing the hold.
    const [optimisticDrop, setOptimisticDrop] = useState<SidebarOptimisticDrop | null>(null);
    const threadSearchInputRef = useRef<HTMLInputElement>(null);
-@@ -1562,9 +1625,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -1564,9 +1627,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
    const isSearchHighlightMoved = useStore(searchHighlight, ({ key }) => key !== null);
    const [lostSearchHighlightKey, setLostSearchHighlightKey] = useState<string | null>(null);
    const clearSearchHighlight = () => searchHighlight.setState({ key: null, scrollIntoView: true });
@@ -680,7 +680,7 @@ index 4da7ac995c..4bb500e80d 100644
    const queuePendingFileDrop = useSidebarPendingFileDropStore((s) => s.queuePendingFileDrop);
    const clearPendingFileDrop = useSidebarPendingFileDropStore((s) => s.clearPendingFileDrop);
    const [renamingThreadRef, setRenamingThreadRef] = useState<ScopedThreadRef | null>(null);
-@@ -1643,35 +1704,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -1645,35 +1706,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
      setPersistedProjectScopeKeys(keys);
      scrollSidebarToTop(sidebarContentRef.current);
    });
@@ -722,7 +722,7 @@ index 4da7ac995c..4bb500e80d 100644
    const routeRowThreadKey =
      routeThreadRef === null
        ? null
-@@ -1906,6 +1947,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -1908,6 +1949,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
      },
    );
  
@@ -730,7 +730,7 @@ index 4da7ac995c..4bb500e80d 100644
    const {
      pinnedThreads,
      draggableThreadKeys,
-@@ -1952,12 +1994,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -1954,12 +1996,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
      delegatedUnderParent,
      routeRowThreadKey,
      departingThreadKey,
@@ -745,7 +745,7 @@ index 4da7ac995c..4bb500e80d 100644
        scopedProjectGroups.length > 0 || (group.pinned && !group.archived),
    });
 diff --git a/apps/web/src/components/UiContextTrackerCoordinator.tsx b/apps/web/src/components/UiContextTrackerCoordinator.tsx
-index 1f4ec9f842..0b09f6e28f 100644
+index 1f4ec9f8420..0b09f6e28f3 100644
 --- a/apps/web/src/components/UiContextTrackerCoordinator.tsx
 +++ b/apps/web/src/components/UiContextTrackerCoordinator.tsx
 @@ -6,6 +6,9 @@ import { useComposerDraftStore } from "../composerDraftStore";
@@ -843,7 +843,7 @@ index 1f4ec9f842..0b09f6e28f 100644
          }),
        );
 diff --git a/apps/web/src/components/chat/RunUsageLine.tsx b/apps/web/src/components/chat/RunUsageLine.tsx
-index c66b333446..6fff47ab5d 100644
+index c66b333446d..6fff47ab5da 100644
 --- a/apps/web/src/components/chat/RunUsageLine.tsx
 +++ b/apps/web/src/components/chat/RunUsageLine.tsx
 @@ -6,8 +6,9 @@ import { useAtomValue } from "@effect/atom-react";
@@ -1111,7 +1111,7 @@ index c66b333446..6fff47ab5d 100644
            : gt`Used for this response`
        }
 diff --git a/apps/web/src/components/chat/ThreadHighlightsLayer.browser.test.tsx b/apps/web/src/components/chat/ThreadHighlightsLayer.browser.test.tsx
-index 001c5d1288..4274656ff4 100644
+index 001c5d12883..4274656ff4e 100644
 --- a/apps/web/src/components/chat/ThreadHighlightsLayer.browser.test.tsx
 +++ b/apps/web/src/components/chat/ThreadHighlightsLayer.browser.test.tsx
 @@ -1,11 +1,14 @@
@@ -1219,7 +1219,7 @@ index 001c5d1288..4274656ff4 100644
 +  });
 +});
 diff --git a/apps/web/src/components/chat/ThreadHighlightsLayer.tsx b/apps/web/src/components/chat/ThreadHighlightsLayer.tsx
-index e7808bc473..aeddfdd73c 100644
+index e7808bc473a..aeddfdd73c4 100644
 --- a/apps/web/src/components/chat/ThreadHighlightsLayer.tsx
 +++ b/apps/web/src/components/chat/ThreadHighlightsLayer.tsx
 @@ -18,6 +18,7 @@ import {
@@ -1511,7 +1511,7 @@ index e7808bc473..aeddfdd73c 100644
      (openComment: boolean) => {
        if (!viewport || !threadKey) return false;
 diff --git a/apps/web/src/components/chat/runUsageStore.ts b/apps/web/src/components/chat/runUsageStore.ts
-index 9187a5fb4d..44fafc5fad 100644
+index 9187a5fb4d7..44fafc5fadd 100644
 --- a/apps/web/src/components/chat/runUsageStore.ts
 +++ b/apps/web/src/components/chat/runUsageStore.ts
 @@ -58,39 +58,69 @@ function boundedReadings(merged: Readings): Readings {
@@ -1616,7 +1616,7 @@ index 9187a5fb4d..44fafc5fad 100644
  
  function createRunSnapshot(runId: RunId) {
 diff --git a/apps/web/src/components/files/BrowserDocumentFrame.tsx b/apps/web/src/components/files/BrowserDocumentFrame.tsx
-index af1885b04a..5cf30e7c7c 100644
+index af1885b04a7..5cf30e7c7c1 100644
 --- a/apps/web/src/components/files/BrowserDocumentFrame.tsx
 +++ b/apps/web/src/components/files/BrowserDocumentFrame.tsx
 @@ -456,7 +456,7 @@ export function HtmlRenderDocument(props: {
@@ -1638,7 +1638,7 @@ index af1885b04a..5cf30e7c7c 100644
          // Match the blank document's scheme to avoid dark-mode white flashes, then follow the app after load.
          className={cn("border-0 scheme-light", reveal, props.className)}
 diff --git a/apps/web/src/components/paletteHistory.ts b/apps/web/src/components/paletteHistory.ts
-index f6b5d18c65..327c961bc6 100644
+index f6b5d18c651..327c961bc6d 100644
 --- a/apps/web/src/components/paletteHistory.ts
 +++ b/apps/web/src/components/paletteHistory.ts
 @@ -26,10 +26,14 @@ type Snapshot = {
@@ -1724,7 +1724,7 @@ index f6b5d18c65..327c961bc6 100644
    const value = { fields, folded };
    prepared.set(row, value);
 diff --git a/apps/web/src/components/sidebar/ProviderThreadsPreview.tsx b/apps/web/src/components/sidebar/ProviderThreadsPreview.tsx
-index 17a4c323e6..27e0022f4a 100644
+index 17a4c323e62..27e0022f4a1 100644
 --- a/apps/web/src/components/sidebar/ProviderThreadsPreview.tsx
 +++ b/apps/web/src/components/sidebar/ProviderThreadsPreview.tsx
 @@ -1,12 +1,11 @@
@@ -1787,7 +1787,7 @@ index 17a4c323e6..27e0022f4a 100644
            for (let index = 0; index < targets.length; index += 1) {
              if (isOnProvider(selection, targets[index]!)) counts[index]![group] += 1;
 diff --git a/apps/web/src/components/sidebar/idleTime.ts b/apps/web/src/components/sidebar/idleTime.ts
-index db3c75bf48..7b5c13ac36 100644
+index db3c75bf487..7b5c13ac360 100644
 --- a/apps/web/src/components/sidebar/idleTime.ts
 +++ b/apps/web/src/components/sidebar/idleTime.ts
 @@ -85,7 +85,15 @@ let current: IdleState = EMPTY;
@@ -1808,7 +1808,7 @@ index db3c75bf48..7b5c13ac36 100644
      current = next;
    } catch {
 diff --git a/apps/web/src/components/sidebar/threadSnippetStore.ts b/apps/web/src/components/sidebar/threadSnippetStore.ts
-index 1d73301c1e..83a53a6724 100644
+index 1d73301c1e7..83a53a67242 100644
 --- a/apps/web/src/components/sidebar/threadSnippetStore.ts
 +++ b/apps/web/src/components/sidebar/threadSnippetStore.ts
 @@ -135,7 +135,10 @@ function notifyKey(key: string) {
@@ -1824,7 +1824,7 @@ index 1d73301c1e..83a53a6724 100644
    for (const key of fetchedUpdatedAt.keys()) {
      if (fetchedUpdatedAt.size <= MAX_CACHED_SNIPPETS) break;
 diff --git a/apps/web/src/components/sidebar/threadSummaryStore.ts b/apps/web/src/components/sidebar/threadSummaryStore.ts
-index 5a091cc30f..13bdd33bda 100644
+index 5a091cc30fa..13bdd33bda4 100644
 --- a/apps/web/src/components/sidebar/threadSummaryStore.ts
 +++ b/apps/web/src/components/sidebar/threadSummaryStore.ts
 @@ -1,7 +1,7 @@
@@ -2016,7 +2016,7 @@ index 5a091cc30f..13bdd33bda 100644
      () => false,
    );
 diff --git a/apps/web/src/composerDraftStore.test.ts b/apps/web/src/composerDraftStore.test.ts
-index 70d792ad75..64278f244a 100644
+index 51a80db916f..33c6b136191 100644
 --- a/apps/web/src/composerDraftStore.test.ts
 +++ b/apps/web/src/composerDraftStore.test.ts
 @@ -86,6 +86,8 @@ import {
@@ -2028,7 +2028,7 @@ index 70d792ad75..64278f244a 100644
    useComposerDraftStore,
    DraftId,
  } from "./composerDraftStore";
-@@ -1027,6 +1029,34 @@ describe("composerDraftStore project draft thread mapping", () => {
+@@ -1102,6 +1104,34 @@ describe("composerDraftStore project draft thread mapping", () => {
      resetComposerDraftStore();
    });
  
@@ -2064,18 +2064,18 @@ index 70d792ad75..64278f244a 100644
      const store = useComposerDraftStore.getState();
      const localThreadRef = scopeThreadRef(TEST_ENVIRONMENT_ID, threadId);
 diff --git a/apps/web/src/composerDraftStore.ts b/apps/web/src/composerDraftStore.ts
-index ec73b4c62c..b9e8ae6202 100644
+index 6049639a3ff..14c379fa24c 100644
 --- a/apps/web/src/composerDraftStore.ts
 +++ b/apps/web/src/composerDraftStore.ts
-@@ -121,6 +121,7 @@ import {
+@@ -122,6 +122,7 @@ import {
  } from "./lib/composerContextRecords";
  import { create } from "zustand";
  import { persist, type PersistStorage, type StorageValue } from "zustand/middleware";
 +import { shallow } from "zustand/shallow";
  import { useShallow } from "zustand/react/shallow";
+ import { getMessages, msg } from "gt-react";
  import { draftModelSelectionApplies } from "./lib/chatThreadActions";
- import { createComposerDraftImageStorage } from "./lib/composerDraftImageStorage";
-@@ -1722,6 +1723,30 @@ function normalizeComposerTarget(
+@@ -1744,6 +1745,30 @@ function normalizeComposerTarget(
    return target;
  }
  
@@ -2106,7 +2106,7 @@ index ec73b4c62c..b9e8ae6202 100644
  export function resolveComposerDraftKey(
    state: ComposerThreadLookupState,
    target: ComposerThreadTarget,
-@@ -1735,15 +1760,7 @@ export function resolveComposerDraftKey(
+@@ -1757,15 +1782,7 @@ export function resolveComposerDraftKey(
      if (state.draftsByThreadKey[scopedKey]) {
        return scopedKey;
      }
@@ -2123,7 +2123,7 @@ index ec73b4c62c..b9e8ae6202 100644
    }
    const threadKey = composerTargetKey(normalizedTarget);
    return threadKey.length > 0 ? threadKey : null;
-@@ -3119,26 +3136,13 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
+@@ -3143,26 +3160,13 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
          },
          getDraftSession: (draftId) => get().draftThreadsByThreadKey[draftId] ?? null,
          getDraftSessionByRef: (threadRef) => {
@@ -2155,7 +2155,7 @@ index ec73b4c62c..b9e8ae6202 100644
          },
          getPromotedDraftRedirect: (draftId) => get().promotedDraftRedirects[draftId] ?? null,
          getDraftThread: (threadRef) => {
-@@ -5266,12 +5270,47 @@ export function useThreadHasUnsentDraft(threadRef: ScopedThreadRef | null): bool
+@@ -5290,12 +5294,47 @@ export function useThreadHasUnsentDraft(threadRef: ScopedThreadRef | null): bool
    return useUnsentDraftKeysStore((state) => (key === null ? false : state.keys.has(key)));
  }
  
@@ -2206,7 +2206,7 @@ index ec73b4c62c..b9e8ae6202 100644
          ? {
              activeProvider: draft.activeProvider,
 diff --git a/apps/web/src/headerNoticeHistory.ts b/apps/web/src/headerNoticeHistory.ts
-index a598f71eb6..1d22e9ddc6 100644
+index a598f71eb6b..1d22e9ddc69 100644
 --- a/apps/web/src/headerNoticeHistory.ts
 +++ b/apps/web/src/headerNoticeHistory.ts
 @@ -70,9 +70,11 @@ const onStorage = (event: StorageEvent) => {
@@ -2224,7 +2224,7 @@ index a598f71eb6..1d22e9ddc6 100644
      listeners.delete(listener);
      if (listeners.size === 0) window.removeEventListener("storage", onStorage);
 diff --git a/apps/web/src/lib/threadHighlights.ts b/apps/web/src/lib/threadHighlights.ts
-index 89175b331c..3d78ce229c 100644
+index 89175b331ca..3d78ce229ce 100644
 --- a/apps/web/src/lib/threadHighlights.ts
 +++ b/apps/web/src/lib/threadHighlights.ts
 @@ -1,3 +1,5 @@
@@ -2449,7 +2449,7 @@ index 89175b331c..3d78ce229c 100644
    const rects = range.getClientRects();
    for (let i = 0; i < rects.length; i += 1) {
 diff --git a/apps/web/src/lib/uiContextTracker.ts b/apps/web/src/lib/uiContextTracker.ts
-index b3f3827819..396e974ee0 100644
+index b3f3827819e..396e974ee02 100644
 --- a/apps/web/src/lib/uiContextTracker.ts
 +++ b/apps/web/src/lib/uiContextTracker.ts
 @@ -1,3 +1,4 @@
@@ -2559,7 +2559,7 @@ index b3f3827819..396e974ee0 100644
    };
  }
 diff --git a/apps/web/src/reactCompilerCoverage.test.ts b/apps/web/src/reactCompilerCoverage.test.ts
-index 8cc8eb2359..079f3e1df4 100644
+index 8cc8eb23598..079f3e1df4f 100644
 --- a/apps/web/src/reactCompilerCoverage.test.ts
 +++ b/apps/web/src/reactCompilerCoverage.test.ts
 @@ -20,12 +20,23 @@ const webSourceFiles = NodeFS.readdirSync(NodePath.join(repoRoot, "apps/web/src"
@@ -2588,7 +2588,7 @@ index 8cc8eb2359..079f3e1df4 100644
  
  // Lint reports most compiler bailouts, but not every one (try/finally, throw
 diff --git a/packages/client-runtime/src/state/shellReducer.test.ts b/packages/client-runtime/src/state/shellReducer.test.ts
-index 52a757a793..041e8b7e12 100644
+index 52a757a7935..041e8b7e129 100644
 --- a/packages/client-runtime/src/state/shellReducer.test.ts
 +++ b/packages/client-runtime/src/state/shellReducer.test.ts
 @@ -172,6 +172,18 @@ describe("applyShellStreamEvents", () => {
@@ -2611,7 +2611,7 @@ index 52a757a793..041e8b7e12 100644
      const otherProject = { ...v2Project, id: ProjectId.make("other-project") };
      const seed = {
 diff --git a/packages/client-runtime/src/state/shellReducer.ts b/packages/client-runtime/src/state/shellReducer.ts
-index fd80f84db9..fcf4b3fad0 100644
+index fd80f84db9d..fcf4b3fad08 100644
 --- a/packages/client-runtime/src/state/shellReducer.ts
 +++ b/packages/client-runtime/src/state/shellReducer.ts
 @@ -78,12 +78,36 @@ export function replaceShellArrayAt<T>(
@@ -2662,7 +2662,7 @@ index fd80f84db9..fcf4b3fad0 100644
  }
  
 diff --git a/packages/client-runtime/src/state/threadShell.test.ts b/packages/client-runtime/src/state/threadShell.test.ts
-index 44fde51245..4f23255076 100644
+index 44fde512450..4f23255076d 100644
 --- a/packages/client-runtime/src/state/threadShell.test.ts
 +++ b/packages/client-runtime/src/state/threadShell.test.ts
 @@ -22,7 +22,7 @@ import type { EnvironmentConnectionPhase } from "../connection/presentation.ts";
@@ -2683,10 +2683,10 @@ index 44fde51245..4f23255076 100644
        expect(renamed[1]?.title).toBe("Renamed");
  
 diff --git a/packages/client-runtime/src/state/threadShell.ts b/packages/client-runtime/src/state/threadShell.ts
-index 375efb6ab4..c10bb831ee 100644
+index 15665175595..c04a670cf60 100644
 --- a/packages/client-runtime/src/state/threadShell.ts
 +++ b/packages/client-runtime/src/state/threadShell.ts
-@@ -16,7 +16,11 @@ import * as Option from "effect/Option";
+@@ -17,7 +17,11 @@ import * as Option from "effect/Option";
  import * as AsyncResult from "effect/reactivity/AsyncResult";
  import * as Atom from "effect/reactivity/Atom";
  import { sameData, sameDataIgnoring } from "./sameData.ts";
@@ -2697,9 +2697,9 @@ index 375efb6ab4..c10bb831ee 100644
 +  retainShellRows,
 +} from "./shellReducer.ts";
  
- import type { EnvironmentThreadShell, PendingSubagentRequest, WorkingSideChat } from "./models.ts";
- import {
-@@ -443,7 +447,20 @@ function quietRows<Row>(
+ import type {
+   EnvironmentThreadShell,
+@@ -450,7 +454,20 @@ function quietRows<Row>(
    const rows = Atom.make((get) => {
      const live = get(source);
      const previous = Option.getOrNull(get.self<{ live: typeof live; quiet: typeof live }>());
@@ -2721,7 +2721,7 @@ index 375efb6ab4..c10bb831ee 100644
      let byKey: Map<string, Row> | undefined;
      const quiet = live.map((row, index) => {
        let held = previous.quiet[index];
-@@ -456,9 +473,9 @@ function quietRows<Row>(
+@@ -463,9 +480,9 @@ function quietRows<Row>(
        }
        return held !== undefined && held !== row && same(held, row) ? held : row;
      });
@@ -2733,7 +2733,7 @@ index 375efb6ab4..c10bb831ee 100644
  }
  
  const shellKey = (thread: EnvironmentThreadShell) =>
-@@ -1339,11 +1356,12 @@ export function createEnvironmentThreadShellAtoms(input: {
+@@ -1349,11 +1366,12 @@ export function createEnvironmentThreadShellAtoms(input: {
          );
        }
      }
@@ -2751,7 +2751,7 @@ index 375efb6ab4..c10bb831ee 100644
  
    // Point reads and threadShellsAtom stay complete, so code that asks whether a thread
    // exists (outboxes, drafts, removals) never mistakes a hidden thread for a missing one.
-@@ -1440,15 +1458,19 @@ export function createEnvironmentThreadShellAtoms(input: {
+@@ -1450,15 +1468,19 @@ export function createEnvironmentThreadShellAtoms(input: {
      const threads = get(threadShellsAtom);
      const hidden = get(hiddenThreadKeysAtom);
      const movedCopies = get(movedCopyKeysAtom);
@@ -2780,7 +2780,7 @@ index 375efb6ab4..c10bb831ee 100644
  
    const quietThreadShellsAtom = quietRows(
      visibleThreadShellsAtom,
-@@ -1523,11 +1545,12 @@ export function createEnvironmentThreadShellAtoms(input: {
+@@ -1533,11 +1555,12 @@ export function createEnvironmentThreadShellAtoms(input: {
        next.length = 0;
        next.push(...listed);
      }

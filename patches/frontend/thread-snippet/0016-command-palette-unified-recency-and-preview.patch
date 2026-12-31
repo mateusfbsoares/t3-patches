@@ -1,5 +1,5 @@
 diff --git a/apps/web/src/components/CommandPalette.browser.test.tsx b/apps/web/src/components/CommandPalette.browser.test.tsx
-index 597543af7e1..791d884741c 100644
+index 9e919844500..b2894283b87 100644
 --- a/apps/web/src/components/CommandPalette.browser.test.tsx
 +++ b/apps/web/src/components/CommandPalette.browser.test.tsx
 @@ -260,7 +260,14 @@ describe("CommandPalette open intents", () => {
@@ -39,7 +39,7 @@ index 597543af7e1..791d884741c 100644
      await vi.waitFor(() => expect(screen.router?.state.location.pathname).toBe("/local/alpha-1"));
    });
 diff --git a/apps/web/src/components/CommandPalette.logic.ts b/apps/web/src/components/CommandPalette.logic.ts
-index bd782a7fd24..930bea60d89 100644
+index 6a027052ce0..e64a8807f39 100644
 --- a/apps/web/src/components/CommandPalette.logic.ts
 +++ b/apps/web/src/components/CommandPalette.logic.ts
 @@ -217,6 +217,8 @@ export interface CommandPaletteThreadContentMatch {
@@ -59,7 +59,7 @@ index bd782a7fd24..930bea60d89 100644
    /** Thread rows rank by this, with use history, instead of by `searchTerms`. */
    readonly threadSearch?: ThreadSearchSubject;
    readonly threadRef?: ScopedThreadRef;
-@@ -555,6 +558,7 @@ export function buildThreadActionItems<TThread extends BuildThreadActionItemsThr
+@@ -556,6 +559,7 @@ export function buildThreadActionItems<TThread extends BuildThreadActionItemsThr
            resolveThreadActivityTimestamp(thread) ?? thread.createdAt,
            resolve,
          ),
@@ -67,7 +67,7 @@ index bd782a7fd24..930bea60d89 100644
          icon: input.renderIcon ? input.renderIcon(thread) : input.icon,
        },
        leadingContent ? { titleLeadingContent: leadingContent } : {},
-@@ -769,23 +773,29 @@ export function filterCommandPaletteGroups(
+@@ -771,23 +775,29 @@ export function filterCommandPaletteGroups(
    const unlistedMessages = messageItems.filter(
      (item) => !listed.has(item.value) && !phraseValues.has(item.value),
    );
@@ -113,10 +113,10 @@ index bd782a7fd24..930bea60d89 100644
  }
  
 diff --git a/apps/web/src/components/CommandPalette.tsx b/apps/web/src/components/CommandPalette.tsx
-index a57377e4e92..d886b5af0a4 100644
+index 433d3d566d4..d45f4f404e6 100644
 --- a/apps/web/src/components/CommandPalette.tsx
 +++ b/apps/web/src/components/CommandPalette.tsx
-@@ -308,6 +308,7 @@ import { readIssueListPreferences } from "~/components/issue/issueListPreference
+@@ -317,6 +317,7 @@ import { readIssueListPreferences } from "~/components/issue/issueListPreference
  import { IssueGlyph } from "~/components/issue/issuePresentation";
  import { useThreadRouteTarget } from "../hooks/useThreadRouteTarget";
  import { mergeHistoryResults } from "./paletteHistory";
@@ -124,7 +124,7 @@ index a57377e4e92..d886b5af0a4 100644
  import { threadRecentUse } from "@t3tools/shared/paletteSearch";
  import { SharedTooltipTrigger } from "./ui/shared-tooltip";
  
-@@ -380,7 +381,13 @@ export function CommandPaletteDialog(props: {
+@@ -389,7 +390,13 @@ export function CommandPaletteDialog(props: {
              ? gt`Search project contents`
              : gt`Command palette`
        }
@@ -139,7 +139,7 @@ index a57377e4e92..d886b5af0a4 100644
        data-command-palette="true"
        data-palette-mode={props.mode}
        data-testid="command-palette"
-@@ -3286,6 +3293,40 @@ function OpenCommandPaletteDialog(props: {
+@@ -3351,6 +3358,40 @@ function OpenCommandPaletteDialog(props: {
        return;
      }
  
@@ -180,7 +180,7 @@ index a57377e4e92..d886b5af0a4 100644
      if (event.ctrlKey || event.shiftKey || event.altKey || event.metaKey) return;
  
      if (
-@@ -3685,6 +3726,7 @@ function OpenCommandPaletteDialog(props: {
+@@ -3751,6 +3792,7 @@ function OpenCommandPaletteDialog(props: {
        }}
        onValueChange={(nextQuery, { event }) => handleQueryChange(nextQuery, event.target)}
        pendingSelectionRef={remountSelectionRef}
@@ -188,7 +188,7 @@ index a57377e4e92..d886b5af0a4 100644
        escapeLabel={isSubmenu ? gt`Back` : undefined}
        showBackHint={isSubmenu}
        value={query}
-@@ -3721,42 +3763,56 @@ function OpenCommandPaletteDialog(props: {
+@@ -3787,43 +3829,57 @@ function OpenCommandPaletteDialog(props: {
          </div>
        ) : null}
        <CommandPaletteThreadQueryContext value={threadSearchQuery}>
@@ -201,6 +201,7 @@ index a57377e4e92..d886b5af0a4 100644
 -          isActionsOnly={isActionsOnly}
 -          keybindings={keybindings}
 -          onExecuteItem={executeItem}
+-          onInteract={holdSearchOrder}
 -          onHoverItem={(value) => {
 -            if (!highlightClearedRef.current) return;
 -            highlightClearedRef.current = false;
@@ -239,6 +240,7 @@ index a57377e4e92..d886b5af0a4 100644
 +              isActionsOnly={isActionsOnly}
 +              keybindings={keybindings}
 +              onExecuteItem={executeItem}
++              onInteract={holdSearchOrder}
 +              onHoverItem={(value) => {
 +                highlightClearedRef.current = false;
 +                highlightItem(value);
@@ -282,7 +284,7 @@ index a57377e4e92..d886b5af0a4 100644
      </CommandPaletteContent>
    );
 diff --git a/apps/web/src/components/CommandPaletteThreadItems.tsx b/apps/web/src/components/CommandPaletteThreadItems.tsx
-index 8976966f922..a3e2e34b931 100644
+index 66789032b6f..10198036a6f 100644
 --- a/apps/web/src/components/CommandPaletteThreadItems.tsx
 +++ b/apps/web/src/components/CommandPaletteThreadItems.tsx
 @@ -344,6 +344,7 @@ export function useCommandPaletteThreadItems(input: {

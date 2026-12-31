@@ -1,5 +1,5 @@
 diff --git a/apps/web/src/appInit.tsx b/apps/web/src/appInit.tsx
-index 31477c6af4..a65500fdfc 100644
+index 31477c6af4d..a65500fdfc9 100644
 --- a/apps/web/src/appInit.tsx
 +++ b/apps/web/src/appInit.tsx
 @@ -76,6 +76,7 @@ import { appAtomRegistry } from "./rpc/atomRegistry";
@@ -19,7 +19,7 @@ index 31477c6af4..a65500fdfc 100644
    appAtomRegistry.subscribe(primaryRelayTracingAllowedAtom, setServerRelayTelemetry, {
      immediate: true,
 diff --git a/apps/web/src/components/ThreadPopoutHost.tsx b/apps/web/src/components/ThreadPopoutHost.tsx
-index 1e677040a7..449b211fdb 100644
+index 1e677040a7d..449b211fdb4 100644
 --- a/apps/web/src/components/ThreadPopoutHost.tsx
 +++ b/apps/web/src/components/ThreadPopoutHost.tsx
 @@ -21,6 +21,7 @@ import {
@@ -39,7 +39,7 @@ index 1e677040a7..449b211fdb 100644
      registerCommands(
        {
 diff --git a/apps/web/src/components/chat/AssistantSelectionToolbar.tsx b/apps/web/src/components/chat/AssistantSelectionToolbar.tsx
-index 4be4229e33..d5e15ec7b3 100644
+index 4be4229e334..d5e15ec7b38 100644
 --- a/apps/web/src/components/chat/AssistantSelectionToolbar.tsx
 +++ b/apps/web/src/components/chat/AssistantSelectionToolbar.tsx
 @@ -24,6 +24,9 @@ import {
@@ -130,7 +130,7 @@ index 4be4229e33..d5e15ec7b3 100644
 +  return viewports.toSorted((a, b) => distance(a) - distance(b))[0];
 +}
 diff --git a/apps/web/src/components/chat/ReadAloudBar.tsx b/apps/web/src/components/chat/ReadAloudBar.tsx
-index 84251a79f9..240d0cf3b4 100644
+index 84251a79f98..240d0cf3b4d 100644
 --- a/apps/web/src/components/chat/ReadAloudBar.tsx
 +++ b/apps/web/src/components/chat/ReadAloudBar.tsx
 @@ -4,6 +4,7 @@ import { useGT } from "gt-react";
@@ -184,7 +184,7 @@ index 84251a79f9..240d0cf3b4 100644
    const toggle = paused ? gt`Resume reading` : gt`Pause reading`;
 diff --git a/apps/web/src/components/chat/readFromHereShortcut.browser.test.tsx b/apps/web/src/components/chat/readFromHereShortcut.browser.test.tsx
 new file mode 100644
-index 0000000000..d68d08d340
+index 00000000000..d68d08d340c
 --- /dev/null
 +++ b/apps/web/src/components/chat/readFromHereShortcut.browser.test.tsx
 @@ -0,0 +1,180 @@
@@ -369,7 +369,7 @@ index 0000000000..d68d08d340
 +  expect(prevented.get("r")).toBe(false);
 +});
 diff --git a/apps/web/src/components/settings/KeybindingsSettings.logic.ts b/apps/web/src/components/settings/KeybindingsSettings.logic.ts
-index 55c7ba4719..e27c4fe48a 100644
+index 55c7ba47191..e27c4fe48ad 100644
 --- a/apps/web/src/components/settings/KeybindingsSettings.logic.ts
 +++ b/apps/web/src/components/settings/KeybindingsSettings.logic.ts
 @@ -623,6 +623,7 @@ const COMMAND_LABELS: Partial<Record<KeybindingCommand, string>> = {
@@ -382,7 +382,7 @@ index 55c7ba4719..e27c4fe48a 100644
    "chat.newWithoutProject": msg("Chat: New Without Project"),
 diff --git a/apps/web/src/lib/lastPointer.ts b/apps/web/src/lib/lastPointer.ts
 new file mode 100644
-index 0000000000..f76b93d0d4
+index 00000000000..f76b93d0d4a
 --- /dev/null
 +++ b/apps/web/src/lib/lastPointer.ts
 @@ -0,0 +1,25 @@
@@ -413,7 +413,7 @@ index 0000000000..f76b93d0d4
 +}
 diff --git a/apps/web/src/lib/reloadKeys.ts b/apps/web/src/lib/reloadKeys.ts
 new file mode 100644
-index 0000000000..1525d9a023
+index 00000000000..1525d9a0231
 --- /dev/null
 +++ b/apps/web/src/lib/reloadKeys.ts
 @@ -0,0 +1,32 @@
@@ -450,7 +450,7 @@ index 0000000000..1525d9a023
 +  return () => view.removeEventListener("keydown", onKeyDown);
 +}
 diff --git a/apps/web/src/speech/readAloudHighlight.ts b/apps/web/src/speech/readAloudHighlight.ts
-index ca183b258b..1c7e835fa9 100644
+index ca183b258b4..1c7e835fa9d 100644
 --- a/apps/web/src/speech/readAloudHighlight.ts
 +++ b/apps/web/src/speech/readAloudHighlight.ts
 @@ -7,6 +7,7 @@ import {
@@ -555,12 +555,12 @@ index ca183b258b..1c7e835fa9 100644
  function wordAtPoint(id: string, event: MouseEvent) {
    const target = event.target;
 diff --git a/docs/user/keybindings.md b/docs/user/keybindings.md
-index 2d2fa67cdc..89d3b01eff 100644
+index 30f6113802a..e18065dd3eb 100644
 --- a/docs/user/keybindings.md
 +++ b/docs/user/keybindings.md
-@@ -12,6 +12,8 @@ On web and desktop, `F6` and `Shift+F6` cycle workspace or Settings areas. Add `
+@@ -14,6 +14,8 @@ On web and desktop, `F6` and `Shift+F6` cycle workspace or Settings areas. Add `
  
- `mod+f` searches the focused thread, diff, PDF or desktop browser page. Only loaded diff files are searched. `mod+shift+c` copies the open PR URL or thread link. `mod+shift+k` copies the PR number.
+ In the command palette on web and desktop, `mod+c` copies the highlighted thread link and closes the palette. If you select any search text, `mod+c` copies just that text and leaves the palette open.
  
 +`mod+shift+r` (`chat.readFromHere`) reads a reply aloud from the selected text, or from the word closest to the mouse. Press it again to read from somewhere else and `Escape` to stop. In the desktop app, `F5` reloads the window.
 +
@@ -568,7 +568,7 @@ index 2d2fa67cdc..89d3b01eff 100644
  
  ## Hardware keyboards on iPad and Android
 diff --git a/packages/contracts/src/keybindings.ts b/packages/contracts/src/keybindings.ts
-index 5fa2844950..9c85317c9c 100644
+index 5fa28449507..9c85317c9cd 100644
 --- a/packages/contracts/src/keybindings.ts
 +++ b/packages/contracts/src/keybindings.ts
 @@ -115,6 +115,7 @@ export const STATIC_KEYBINDING_COMMANDS = [
@@ -580,7 +580,7 @@ index 5fa2844950..9c85317c9c 100644
    "chat.newLocal",
    "chat.newWithoutProject",
 diff --git a/packages/shared/src/keybindings.ts b/packages/shared/src/keybindings.ts
-index 589e312f10..2871d19fb9 100644
+index 347ffddd85d..3708fdc22ed 100644
 --- a/packages/shared/src/keybindings.ts
 +++ b/packages/shared/src/keybindings.ts
 @@ -133,6 +133,7 @@ export const DEFAULT_KEYBINDINGS: ReadonlyArray<KeybindingRule> = [

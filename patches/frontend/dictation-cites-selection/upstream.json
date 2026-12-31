@@ -6,7 +6,7 @@
     {
       "label": "dictation shortcut",
       "file": "apps/web/src/speech/useDictationShortcut.ts",
-      "fingerprint": "ff865fd9bb407f0d"
+      "fingerprint": "61d27012e1fdcd81"
     },
     {
       "label": "citing docs",
@@ -15,5 +15,5 @@
       "fingerprint": "3cc9ae9096c9dea8"
     }
   ],
-  "reviewed": "v0.1.19-nightly.20261230.7045"
+  "reviewed": "v0.1.19-nightly.20261231.7071"
 }

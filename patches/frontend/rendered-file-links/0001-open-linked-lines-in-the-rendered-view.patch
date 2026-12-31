@@ -1,8 +1,8 @@
 diff --git a/apps/web/src/components/ChatMarkdown.tsx b/apps/web/src/components/ChatMarkdown.tsx
-index 62cc7a0e69..e5be6af1ed 100644
+index 23104ef9532..aa3a7278eab 100644
 --- a/apps/web/src/components/ChatMarkdown.tsx
 +++ b/apps/web/src/components/ChatMarkdown.tsx
-@@ -1216,7 +1216,12 @@ function useChatMarkdownState(
+@@ -1217,7 +1217,12 @@ function useChatMarkdownState(
        return;
      }
      const openAt = (path: string) =>
@@ -17,7 +17,7 @@ index 62cc7a0e69..e5be6af1ed 100644
        fileLinkMeta.workspaceLookupPath === null ||
        !cwd ||
 diff --git a/apps/web/src/components/chat/MessagesTimeline.browser.test.tsx b/apps/web/src/components/chat/MessagesTimeline.browser.test.tsx
-index 08c1da5a10..bc71fc98be 100644
+index 08c1da5a109..bc71fc98beb 100644
 --- a/apps/web/src/components/chat/MessagesTimeline.browser.test.tsx
 +++ b/apps/web/src/components/chat/MessagesTimeline.browser.test.tsx
 @@ -62,6 +62,7 @@ import { TimelineRowCtx } from "./timelineRowContext";
@@ -70,7 +70,7 @@ index 08c1da5a10..bc71fc98be 100644
      const comment = {
        version: 1 as const,
 diff --git a/apps/web/src/components/chat/RightPanelSurfaceContent.tsx b/apps/web/src/components/chat/RightPanelSurfaceContent.tsx
-index 74066977ef..c3fc3ac8a0 100644
+index 74066977ef0..c3fc3ac8a0e 100644
 --- a/apps/web/src/components/chat/RightPanelSurfaceContent.tsx
 +++ b/apps/web/src/components/chat/RightPanelSurfaceContent.tsx
 @@ -236,6 +236,7 @@ function FilePanel(
@@ -82,7 +82,7 @@ index 74066977ef..c3fc3ac8a0 100644
        onOpenFile={files.onOpenFile}
        onAttachFile={files.onAttachFile}
 diff --git a/apps/web/src/components/chat/UserMessageContextChips.tsx b/apps/web/src/components/chat/UserMessageContextChips.tsx
-index 465d0c4071..b25af04bec 100644
+index 465d0c40710..b25af04bece 100644
 --- a/apps/web/src/components/chat/UserMessageContextChips.tsx
 +++ b/apps/web/src/components/chat/UserMessageContextChips.tsx
 @@ -6,7 +6,8 @@ import { resolvePathLinkTarget } from "@t3tools/shared/fileLinks";
@@ -147,7 +147,7 @@ index 465d0c4071..b25af04bec 100644
          onFocus={preloadUserMessageReviewCommentCard}
          render={
 diff --git a/apps/web/src/components/files/BrowserDocumentFrame.tsx b/apps/web/src/components/files/BrowserDocumentFrame.tsx
-index c4b6c240ef..d379570987 100644
+index c4b6c240ef8..d379570987b 100644
 --- a/apps/web/src/components/files/BrowserDocumentFrame.tsx
 +++ b/apps/web/src/components/files/BrowserDocumentFrame.tsx
 @@ -58,7 +58,7 @@ import { isElectron } from "~/env";
@@ -208,7 +208,7 @@ index c4b6c240ef..d379570987 100644
    ) : props.htmlRender ? (
      <HtmlRenderDocument
 diff --git a/apps/web/src/components/files/ChunkedMarkdown.tsx b/apps/web/src/components/files/ChunkedMarkdown.tsx
-index 05239b7408..d6f77ccff4 100644
+index 05239b74081..d6f77ccff42 100644
 --- a/apps/web/src/components/files/ChunkedMarkdown.tsx
 +++ b/apps/web/src/components/files/ChunkedMarkdown.tsx
 @@ -5,7 +5,13 @@ import { buildFileLinkParentSuffixByPath, fileLinkLabel } from "@t3tools/shared/
@@ -428,7 +428,7 @@ index 05239b7408..d6f77ccff4 100644
        onKeyDown={selectRenderedContentOnSelectAll}
      >
 diff --git a/apps/web/src/components/files/FilePreviewDialog.tsx b/apps/web/src/components/files/FilePreviewDialog.tsx
-index dfe9b4dc39..7d0c4fd8a7 100644
+index 116828b5b11..7198f382864 100644
 --- a/apps/web/src/components/files/FilePreviewDialog.tsx
 +++ b/apps/web/src/components/files/FilePreviewDialog.tsx
 @@ -17,6 +17,7 @@ import { isElementOfAnyWindow, useOwnerWindow } from "../../lib/ownerWindow";
@@ -490,7 +490,7 @@ index dfe9b4dc39..7d0c4fd8a7 100644
    });
  }
  
-@@ -179,10 +182,14 @@ export function FilePreviewDialogHost(props: {
+@@ -179,13 +182,13 @@ export function FilePreviewDialogHost(props: {
      setWasOpen(open);
      if (open) setOpener(readOpener(doc));
    }
@@ -499,34 +499,26 @@ index dfe9b4dc39..7d0c4fd8a7 100644
 +  const openPanelFile = (relativePath: string, line?: number, detail?: FileRevealDetail) => {
 +    useRightPanelStore.getState().openFile(threadRef, relativePath, line, undefined, detail);
    };
--  const openInPanel = (relativePath: string, line: number | undefined) => {
-+  const openInPanel = (
-+    relativePath: string,
-+    line: number | undefined,
-+    detail: FileRevealDetail | undefined,
-+  ) => {
+   const savePosition = useRef<(() => void) | null>(null);
+   const openInPanel = () => {
+     if (!file) return;
+-    const { relativePath, line, revealRequestId } = file;
++    const { relativePath, line, detail, revealRequestId } = file;
      // The panel remembers its own Markdown view; keep the one being read.
      if (line === undefined && isMarkdownPreviewFile(relativePath)) {
        writeLocalStorageValue(
-@@ -192,7 +199,7 @@ export function FilePreviewDialogHost(props: {
-         Schema.Boolean,
-       );
+@@ -197,7 +200,9 @@ export function FilePreviewDialogHost(props: {
      }
--    openPanelFile(relativePath, line);
-+    openPanelFile(relativePath, line, detail);
+     // The panel can mount before the dialog unmounts. Move the same reveal with its position.
+     savePosition.current?.();
+-    useRightPanelStore.getState().openFile(threadRef, relativePath, line, "kept", revealRequestId);
++    useRightPanelStore
++      .getState()
++      .openFile(threadRef, relativePath, line, "kept", detail, revealRequestId);
    };
    return (
      <Dialog
-@@ -222,7 +229,7 @@ export function FilePreviewDialogHost(props: {
-               <Button
-                 variant="ghost"
-                 size="xs"
--                onClick={() => openInPanel(file.relativePath, file.line)}
-+                onClick={() => openInPanel(file.relativePath, file.line, file.detail)}
-               >
-                 <PanelRightIcon />
-                 <T>Open in panel</T>
-@@ -243,6 +250,7 @@ export function FilePreviewDialogHost(props: {
+@@ -246,6 +251,7 @@ export function FilePreviewDialogHost(props: {
                    openInShortcutEnabled
                    relativePath={file.relativePath}
                    revealLine={file.line ?? null}
@@ -535,7 +527,7 @@ index dfe9b4dc39..7d0c4fd8a7 100644
                    onSettleReveal={(relativePath, revealRequestId) =>
                      settleDialogFileReveal(threadKey, relativePath, revealRequestId)
 diff --git a/apps/web/src/components/files/FilePreviewPanel.browser.test.tsx b/apps/web/src/components/files/FilePreviewPanel.browser.test.tsx
-index 3d5042cba6..aaba2683a7 100644
+index 3d5042cba62..aaba2683a76 100644
 --- a/apps/web/src/components/files/FilePreviewPanel.browser.test.tsx
 +++ b/apps/web/src/components/files/FilePreviewPanel.browser.test.tsx
 @@ -220,6 +220,7 @@ import { __resetClientSettingsPersistenceForTests } from "~/hooks/useSettings";
@@ -689,7 +681,7 @@ index 3d5042cba6..aaba2683a7 100644
      using _settings = setup();
      using _style = withAppCss();
 diff --git a/apps/web/src/components/files/FilePreviewPanel.tsx b/apps/web/src/components/files/FilePreviewPanel.tsx
-index e91cb1240c..e2d3dc2c92 100644
+index 5bf9a858359..fbb762e4420 100644
 --- a/apps/web/src/components/files/FilePreviewPanel.tsx
 +++ b/apps/web/src/components/files/FilePreviewPanel.tsx
 @@ -125,8 +125,11 @@ import FileBrowserPanel from "./FileBrowserPanel";
@@ -705,7 +697,7 @@ index e91cb1240c..e2d3dc2c92 100644
  import { createPositionMemory, PreviewPositionKey, previewPositionKey } from "./previewPosition";
  import {
    type FileCommentAnnotationEntry,
-@@ -215,6 +218,7 @@ interface FilePreviewPanelProps {
+@@ -216,6 +219,7 @@ interface FilePreviewPanelProps {
    availableEditors: ReadonlyArray<EditorId>;
    openInShortcutEnabled: boolean;
    revealLine: number | null;
@@ -713,7 +705,7 @@ index e91cb1240c..e2d3dc2c92 100644
    revealRequestId: number;
    onSettleReveal?: ((relativePath: string, revealRequestId: number) => void) | undefined;
    onOpenFile: (relativePath: string, tabMode?: FileTabMode) => void;
-@@ -358,6 +362,7 @@ export function WorkspaceBrowserPreview(props: {
+@@ -359,6 +363,7 @@ export function WorkspaceBrowserPreview(props: {
    readonly draft: boolean;
    readonly absolutePath: string;
    readonly workspaceRoot: string;
@@ -721,7 +713,7 @@ index e91cb1240c..e2d3dc2c92 100644
    readonly title: string;
    readonly workspaceMutationId: string | null;
    readonly refreshRevision?: number;
-@@ -475,6 +480,7 @@ export function WorkspaceBrowserPreview(props: {
+@@ -476,6 +481,7 @@ export function WorkspaceBrowserPreview(props: {
        documentId={documentId}
        reconnects={reconnects}
        title={props.title}
@@ -729,7 +721,7 @@ index e91cb1240c..e2d3dc2c92 100644
        pdf={pdf}
        isLocalFile={isLocalFile}
        threadRef={props.threadRef}
-@@ -1650,6 +1656,8 @@ function RenderedMarkdownSurface({
+@@ -1682,6 +1688,8 @@ function RenderedMarkdownSurface({
    workspaceMutationId,
    readOnly,
    onPendingChange,
@@ -738,7 +730,7 @@ index e91cb1240c..e2d3dc2c92 100644
  }: Omit<
    EditableFileSurfaceProps,
    | "resolvedTheme"
-@@ -1663,6 +1671,8 @@ function RenderedMarkdownSurface({
+@@ -1695,6 +1703,8 @@ function RenderedMarkdownSurface({
    threadRef: ScopedThreadRef;
    readOnly: boolean;
    workspaceMutationId: string | null;
@@ -747,7 +739,7 @@ index e91cb1240c..e2d3dc2c92 100644
  }) {
    const saveTarget = { environmentId, cwd, relativePath };
    useFileSaveSession(saveTarget, onPendingChange);
-@@ -1687,6 +1697,8 @@ function RenderedMarkdownSurface({
+@@ -1719,6 +1729,8 @@ function RenderedMarkdownSurface({
        threadRef={threadRef}
        workspaceMutationId={workspaceMutationId}
        onTaskListChange={onTaskListChange}
@@ -756,7 +748,7 @@ index e91cb1240c..e2d3dc2c92 100644
      />
    );
  }
-@@ -1745,6 +1757,7 @@ function FilePreviewPanelContent({
+@@ -1778,6 +1790,7 @@ function FilePreviewPanelContent({
    availableEditors,
    openInShortcutEnabled,
    revealLine,
@@ -764,7 +756,7 @@ index e91cb1240c..e2d3dc2c92 100644
    revealRequestId,
    onSettleReveal,
    onOpenFile,
-@@ -1895,11 +1908,62 @@ function FilePreviewPanelContent({
+@@ -1928,11 +1941,62 @@ function FilePreviewPanelContent({
    const revealHandled =
      revealLine === null ||
      (handledReveal?.path === relativePath && handledReveal.requestId === revealRequestId);
@@ -829,7 +821,7 @@ index e91cb1240c..e2d3dc2c92 100644
    const renderedMode = isMermaid
      ? ("mermaid" as const)
      : isMarkdown
-@@ -2253,15 +2317,7 @@ function FilePreviewPanelContent({
+@@ -2292,15 +2356,7 @@ function FilePreviewPanelContent({
                      : null,
                  );
                  // The local flag resets on remount; settle the stored reveal so the choice sticks.
@@ -846,7 +838,7 @@ index e91cb1240c..e2d3dc2c92 100644
                }}
              >
                {rendered ? (
-@@ -2499,6 +2555,20 @@ function FilePreviewPanelContent({
+@@ -2538,6 +2594,20 @@ function FilePreviewPanelContent({
                environmentId={environmentId}
                threadRef={threadRef}
                draft={draft}
@@ -867,7 +859,7 @@ index e91cb1240c..e2d3dc2c92 100644
                absolutePath={absolutePath}
                workspaceRoot={cwd}
                title={relativePath}
-@@ -2601,6 +2671,17 @@ function FilePreviewPanelContent({
+@@ -2640,6 +2710,17 @@ function FilePreviewPanelContent({
                    file.data.truncated || file.data.readOnly === true || isHostFile || !canWriteFiles
                  }
                  onPendingChange={handlePendingChange}
@@ -885,7 +877,7 @@ index e91cb1240c..e2d3dc2c92 100644
                />
              ) : tableDelimiter && renderTable ? (
                <LargeTextPreview
-@@ -2609,6 +2690,11 @@ function FilePreviewPanelContent({
+@@ -2648,6 +2729,11 @@ function FilePreviewPanelContent({
                  text={file.data.contents}
                  truncated={file.data.truncated}
                  delimiter={tableDelimiter}
@@ -898,10 +890,10 @@ index e91cb1240c..e2d3dc2c92 100644
              ) : file.data.truncated ||
                file.data.readOnly === true ||
 diff --git a/apps/web/src/components/files/PdfViewer.tsx b/apps/web/src/components/files/PdfViewer.tsx
-index d9663d005a..64e94b7e9f 100644
+index 83b26ab9e38..0cf1381048c 100644
 --- a/apps/web/src/components/files/PdfViewer.tsx
 +++ b/apps/web/src/components/files/PdfViewer.tsx
-@@ -73,6 +73,13 @@ async function pdfLinkPage(pdf: PDFDocumentProxy, dest: unknown): Promise<number
+@@ -74,6 +74,13 @@ async function pdfLinkPage(pdf: PDFDocumentProxy, dest: unknown): Promise<number
    return pdf.getPageIndex(ref as Parameters<PDFDocumentProxy["getPageIndex"]>[0]);
  }
  
@@ -915,7 +907,7 @@ index d9663d005a..64e94b7e9f 100644
  export type PdfViewState = {
    page: number;
    offset: number;
-@@ -280,6 +287,7 @@ export default function PdfViewer(props: {
+@@ -281,6 +288,7 @@ export default function PdfViewer(props: {
    onViewChange?: (view: PdfViewState) => void;
    onOpenLink?: (url: string, event: MouseEvent) => void;
    actions?: ReactNode;
@@ -923,7 +915,7 @@ index d9663d005a..64e94b7e9f 100644
  }) {
    const m = useMessages();
    const readMessages = useEffectEvent(() => m);
-@@ -543,6 +551,16 @@ export default function PdfViewer(props: {
+@@ -544,6 +552,16 @@ export default function PdfViewer(props: {
    useLayoutEffect(() => {
      if (pdf) restoreView();
    }, [pdf]);
@@ -941,7 +933,7 @@ index d9663d005a..64e94b7e9f 100644
      scroll.current?.scrollTo({ top: pdfPageScrollTop(offsets, index) });
    };
 diff --git a/apps/web/src/components/files/VirtualTablePreview.tsx b/apps/web/src/components/files/VirtualTablePreview.tsx
-index 6128bd9daf..b450c5a4ae 100644
+index 6128bd9dafe..b450c5a4ae2 100644
 --- a/apps/web/src/components/files/VirtualTablePreview.tsx
 +++ b/apps/web/src/components/files/VirtualTablePreview.tsx
 @@ -359,7 +359,7 @@ function RowPage(
@@ -954,7 +946,7 @@ index 6128bd9daf..b450c5a4ae 100644
              style={rowMinHeight ? { minHeight: rowMinHeight } : undefined}
              data-preview-reveal={
 diff --git a/apps/web/src/components/files/fileLinkOpener.ts b/apps/web/src/components/files/fileLinkOpener.ts
-index 733073b793..2101e9065b 100644
+index 733073b793c..2101e9065b8 100644
 --- a/apps/web/src/components/files/fileLinkOpener.ts
 +++ b/apps/web/src/components/files/fileLinkOpener.ts
 @@ -1,16 +1,19 @@
@@ -982,7 +974,7 @@ index 733073b793..2101e9065b 100644
  );
 diff --git a/apps/web/src/components/files/renderedLineReveal.ts b/apps/web/src/components/files/renderedLineReveal.ts
 new file mode 100644
-index 0000000000..a296a9d03d
+index 00000000000..a296a9d03d7
 --- /dev/null
 +++ b/apps/web/src/components/files/renderedLineReveal.ts
 @@ -0,0 +1,399 @@
@@ -1386,7 +1378,7 @@ index 0000000000..a296a9d03d
 +  return bestLine;
 +}
 diff --git a/apps/web/src/index.css b/apps/web/src/index.css
-index 99b04734df..1a057d3590 100644
+index 8c930bcd6bf..2ca2e0df868 100644
 --- a/apps/web/src/index.css
 +++ b/apps/web/src/index.css
 @@ -552,6 +552,16 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
@@ -1407,7 +1399,7 @@ index 99b04734df..1a057d3590 100644
     selectors never match the dark variant, so these keep the colours text matches really show. */
  [data-thread-find-highlights] [data-markdown-math="inline"][data-thread-find-match="match"],
 diff --git a/apps/web/src/rightPanelStore.ts b/apps/web/src/rightPanelStore.ts
-index 07eb77cca4..4ad987cb6d 100644
+index 1f26bb93f92..e8099eceb79 100644
 --- a/apps/web/src/rightPanelStore.ts
 +++ b/apps/web/src/rightPanelStore.ts
 @@ -72,6 +72,7 @@ export type RightPanelSurface =
@@ -1423,10 +1415,10 @@ index 07eb77cca4..4ad987cb6d 100644
      line?: number,
      tabMode?: FileTabMode,
 +    detail?: FileRevealDetail,
+     dialogRequestId?: number,
    ) => void;
    keepFile: (ref: ScopedThreadRef, relativePath: string) => void;
-   /** Drops the file's line reveal once the user dismisses it, only while it is still `revealRequestId`. */
-@@ -372,6 +374,15 @@ const browserSurface = (tabId: string | null): RightPanelSurface =>
+@@ -373,6 +375,15 @@ const browserSurface = (tabId: string | null): RightPanelSurface =>
      ? { id: `browser:${tabId}`, kind: "preview", resourceId: tabId }
      : { id: "browser:new", kind: "preview", resourceId: null };
  
@@ -1442,7 +1434,7 @@ index 07eb77cca4..4ad987cb6d 100644
  type FileSurface = Extract<RightPanelSurface, { kind: "file" }>;
  
  export function isPreviewFileSurface(
-@@ -394,11 +405,13 @@ const fileSurface = (
+@@ -395,11 +406,13 @@ const fileSurface = (
    revealLine: number | null,
    revealRequestId: number,
    tabMode?: FileTabMode,
@@ -1456,24 +1448,24 @@ index 07eb77cca4..4ad987cb6d 100644
    revealRequestId,
    ...(tabMode === "preview" ? { tabMode: "preview" } : {}),
  });
-@@ -1377,7 +1390,7 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
+@@ -1378,7 +1391,7 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
              ),
            }));
          }),
--      openFile: (ref, requestedPath, line, tabMode = "kept") =>
-+      openFile: (ref, requestedPath, line, tabMode = "kept", detail) =>
+-      openFile: (ref, requestedPath, line, tabMode = "kept", dialogRequestId) =>
++      openFile: (ref, requestedPath, line, tabMode = "kept", detail, dialogRequestId) =>
          set((state) =>
            userAction(state, scopedThreadKey(ref), (current) => {
              if (requestedPath === ".") {
-@@ -1398,6 +1411,7 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
+@@ -1399,6 +1412,7 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
                normalizeRevealLine(line),
-               nextFileRevealRequestId(),
+               dialogRequestId ?? nextFileRevealRequestId(),
                preview ? "preview" : "kept",
 +              detail,
              );
              const previewIndex = preview
                ? withoutStandaloneExplorer.findIndex(isPreviewFileSurface)
-@@ -1445,15 +1459,16 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
+@@ -1446,15 +1460,16 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
            );
            if (
              !existing ||
@@ -1493,7 +1485,7 @@ index 07eb77cca4..4ad987cb6d 100644
            }));
          }),
 diff --git a/packages/shared/src/fileLinks.test.ts b/packages/shared/src/fileLinks.test.ts
-index 91abf14213..1919947c07 100644
+index 5e054709970..62667e05d88 100644
 --- a/packages/shared/src/fileLinks.test.ts
 +++ b/packages/shared/src/fileLinks.test.ts
 @@ -69,6 +69,7 @@ describe("splitFilePathPosition", () => {
@@ -1502,22 +1494,22 @@ index 91abf14213..1919947c07 100644
      ["src/main.ts", "#L18C2", { path: "src/main.ts", line: 18, column: 2 }],
 +    ["docs/paper.pdf", "#page=3", { path: "docs/paper.pdf", line: 3 }],
      ["src/main.ts:42-64", "", { path: "src/main.ts", line: 42, endLine: 64 }],
+     ["src/main.ts:42–64", "", { path: "src/main.ts", line: 42, endLine: 64 }],
      ["src/main.ts", "#L12C5-L14C2", { path: "src/main.ts", line: 12, column: 5, endLine: 14 }],
-   ])("splits %s%s", (path, hash, expected) => {
 diff --git a/packages/shared/src/fileLinks.ts b/packages/shared/src/fileLinks.ts
-index c69eb90f8a..f830153cba 100644
+index 237bcfb12c9..20c67f1753f 100644
 --- a/packages/shared/src/fileLinks.ts
 +++ b/packages/shared/src/fileLinks.ts
-@@ -12,6 +12,8 @@ const POSITION_SUFFIX_CAPTURE_PATTERN = /:(\d+)(?::(\d+)|-(\d+))?$/;
+@@ -13,6 +13,8 @@ const POSITION_SUFFIX_CAPTURE_PATTERN = /:(\d+)(?::(\d+)|[-\u2013](\d+))?$/;
  
  // GitHub's selection anchors may carry columns on both ends: `#L12C5-L14C2`.
- const POSITION_HASH_PATTERN = /^#L(\d+)(?:C(\d+))?(?:-L?(\d+)(?:C\d+)?)?$/i;
+ const POSITION_HASH_PATTERN = /^#L(\d+)(?:C(\d+))?(?:[-\u2013]L?(\d+)(?:C\d+)?)?$/i;
 +// A PDF has pages where other files have lines.
 +const PDF_PAGE_HASH_PATTERN = /^#page=(\d+)$/i;
  
  /**
   * Keeps paths percent-encoded to avoid double decoding. `localhost` and `localHostname` (the
-@@ -71,7 +73,8 @@ export interface FilePathPosition {
+@@ -72,7 +74,8 @@ export interface FilePathPosition {
  
  export function splitFilePathPosition(path: string, hash = ""): FilePathPosition {
    const suffixMatch = path.match(POSITION_SUFFIX_CAPTURE_PATTERN);

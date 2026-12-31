@@ -1,8 +1,8 @@
 diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
-index 88e87014cf..0de2d3e426 100644
+index 8250c14713f..f01d75c0545 100644
 --- a/apps/web/src/components/Sidebar.tsx
 +++ b/apps/web/src/components/Sidebar.tsx
-@@ -123,6 +123,12 @@ import { readLocalApi } from "../localApi";
+@@ -127,6 +127,12 @@ import { readLocalApi } from "../localApi";
  import { configuredHostedAppUrl } from "../hostedPairing";
  import { useSidebarPendingFileDropStore } from "../sidebarPendingFileDropStore";
  import { SidebarFolderDrop } from "./sidebar/SidebarFolderDrop";
@@ -15,7 +15,7 @@ index 88e87014cf..0de2d3e426 100644
  import {
    pickableProjectGroups,
    projectDisplayNamesByKey,
-@@ -1881,10 +1887,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -1931,10 +1937,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
    // The ref write stops the compiler memoizing this, and every row receives it.
    const startThreadRename = useStableCallback((threadRef: ScopedThreadRef, title: string) => {
      if (!readEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope)) return;
@@ -29,7 +29,7 @@ index 88e87014cf..0de2d3e426 100644
    });
    const cancelThreadRename = () => setRenamingThreadRef(null);
    const commitThreadRename = (threadRef: ScopedThreadRef, title: string) => {
-@@ -1901,7 +1908,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -1952,7 +1959,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
          environmentId: threadRef.environmentId,
          input: { threadId: threadRef.threadId, title: trimmed },
        });
@@ -40,7 +40,7 @@ index 88e87014cf..0de2d3e426 100644
          const error = squashAtomCommandFailure(result);
          toastManager.add(
            stackedThreadToast({
-@@ -3360,6 +3369,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -3447,6 +3456,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
        }
        if (clicked.value === "regenerate-title") {
          clearSelection();
@@ -50,15 +50,15 @@ index 88e87014cf..0de2d3e426 100644
          const toast = titleRegenerationToast(
            await Promise.all(
              regeneratableTitleThreads.map((thread) =>
-@@ -3566,6 +3578,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -3661,6 +3673,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                  isSnoozed,
                  canSnoozeNow: canSnooze(thread, { now: new Date().toISOString() }),
                  isRegeneratingTitle,
 +                hasManualTitle: hasManualThreadTitle(threadRef.environmentId, threadRef.threadId),
                  isRunning: !threadRuntimeCanArchive(thread.runtime),
                  hasCompletedRun: canMarkLatestRunUnread(thread.latestRun, thread.source),
-                 canShareWithGuest: appAtomRegistry.get(
-@@ -3674,6 +3687,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+                 canToggleUnread,
+@@ -3773,6 +3786,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
            case "rename":
              startThreadRename(threadRef, thread.title);
              return;
@@ -68,7 +68,7 @@ index 88e87014cf..0de2d3e426 100644
            case "share-guest":
              openGuestShareDialog(threadRef);
              return;
-@@ -3684,6 +3700,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -3783,6 +3799,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
              openThreadHandoffDialog(threadRef);
              return;
            case "regenerate-title": {
@@ -77,7 +77,7 @@ index 88e87014cf..0de2d3e426 100644
              const toast = titleRegenerationToast(
                [
 diff --git a/apps/web/src/components/chat/ChatHeader.tsx b/apps/web/src/components/chat/ChatHeader.tsx
-index 4a15064f95..49703643b9 100644
+index c3229702929..2a3b20bb324 100644
 --- a/apps/web/src/components/chat/ChatHeader.tsx
 +++ b/apps/web/src/components/chat/ChatHeader.tsx
 @@ -26,7 +26,7 @@ import {
@@ -89,7 +89,7 @@ index 4a15064f95..49703643b9 100644
  import { Badge } from "../ui/badge";
  import { MiddleTruncate } from "../ui/middle-truncate";
  import { toastManager } from "../ui/toast";
-@@ -197,7 +197,7 @@ export const ChatHeader = memo(function ChatHeader({
+@@ -209,7 +209,7 @@ export const ChatHeader = memo(function ChatHeader({
      setRenaming({
        environmentId: activeThreadEnvironmentId,
        threadId: activeThreadId,
@@ -98,7 +98,7 @@ index 4a15064f95..49703643b9 100644
      });
    };
    const closeRename = () => {
-@@ -209,7 +209,7 @@ export const ChatHeader = memo(function ChatHeader({
+@@ -221,7 +221,7 @@ export const ChatHeader = memo(function ChatHeader({
      if (!readEnvironmentScope(activeThreadEnvironmentId, AuthOrchestrationOperateScope)) return;
      const resolution = resolveRenameCommit({
        title,
@@ -107,7 +107,7 @@ index 4a15064f95..49703643b9 100644
      });
      if (resolution.action === "reject-empty") {
        toastManager.add({ type: "warning", title: gt`Thread title cannot be empty` });
-@@ -220,7 +220,9 @@ export const ChatHeader = memo(function ChatHeader({
+@@ -232,7 +232,9 @@ export const ChatHeader = memo(function ChatHeader({
        environmentId: activeThreadEnvironmentId,
        input: { threadId: activeThreadId, title: resolution.title },
      }).then((result) => {
@@ -119,7 +119,7 @@ index 4a15064f95..49703643b9 100644
          toastManager.add({
            type: "error",
 diff --git a/apps/web/src/components/chat/useThreadLifecycle.tsx b/apps/web/src/components/chat/useThreadLifecycle.tsx
-index e54557fd4b..b534005b42 100644
+index 69fc5b48a6b..e11b0635cad 100644
 --- a/apps/web/src/components/chat/useThreadLifecycle.tsx
 +++ b/apps/web/src/components/chat/useThreadLifecycle.tsx
 @@ -56,6 +56,7 @@ import { type ChatMessage, DEFAULT_INTERACTION_MODE } from "../../types";
@@ -130,7 +130,7 @@ index e54557fd4b..b534005b42 100644
  import { newMessageId } from "~/lib/utils";
  import { buildThreadRouteParams } from "../../threadRoutes";
  import { getClientSettings } from "../../hooks/useSettings";
-@@ -859,6 +860,7 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
+@@ -860,6 +861,7 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
          return false;
        if (!readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)) return false;
        if (event.repeat || !activeThreadShell || !activeThreadRef || !serverConfigLoaded) return;
@@ -139,7 +139,7 @@ index e54557fd4b..b534005b42 100644
        void regenerateThreadTitle({
          environmentId: activeThreadRef.environmentId,
 diff --git a/apps/web/src/components/sidebar/threadSummaryStore.test.ts b/apps/web/src/components/sidebar/threadSummaryStore.test.ts
-index 4dee1c437a..075efc6a54 100644
+index 4dee1c437ab..075efc6a54b 100644
 --- a/apps/web/src/components/sidebar/threadSummaryStore.test.ts
 +++ b/apps/web/src/components/sidebar/threadSummaryStore.test.ts
 @@ -2,7 +2,13 @@ import { describe, expect, it } from "vite-plus/test";
@@ -189,7 +189,7 @@ index 4dee1c437a..075efc6a54 100644
 +  });
  });
 diff --git a/apps/web/src/components/sidebar/threadSummaryStore.ts b/apps/web/src/components/sidebar/threadSummaryStore.ts
-index e719de97b1..4fa98df64b 100644
+index e719de97b11..4fa98df64b7 100644
 --- a/apps/web/src/components/sidebar/threadSummaryStore.ts
 +++ b/apps/web/src/components/sidebar/threadSummaryStore.ts
 @@ -6,6 +6,7 @@ import { useThreadSnippet } from "./threadSnippetStore";
@@ -406,7 +406,7 @@ index e719de97b1..4fa98df64b 100644
    return {
      title: null,
 diff --git a/apps/web/src/components/threadActionMenu.logic.test.ts b/apps/web/src/components/threadActionMenu.logic.test.ts
-index 9308386e8b..324467d207 100644
+index 9308386e8b3..324467d207d 100644
 --- a/apps/web/src/components/threadActionMenu.logic.test.ts
 +++ b/apps/web/src/components/threadActionMenu.logic.test.ts
 @@ -82,6 +82,26 @@ describe("buildThreadActionMenuItems", () => {
@@ -437,7 +437,7 @@ index 9308386e8b..324467d207 100644
  
  describe("buildSidebarThreadMenuItems", () => {
 diff --git a/apps/web/src/components/threadActionMenu.logic.ts b/apps/web/src/components/threadActionMenu.logic.ts
-index 7a6b4b34ec..b1b0031e26 100644
+index 94cbc69082b..9ef4946c58b 100644
 --- a/apps/web/src/components/threadActionMenu.logic.ts
 +++ b/apps/web/src/components/threadActionMenu.logic.ts
 @@ -26,6 +26,7 @@ export type ThreadActionMenuId =
@@ -457,7 +457,7 @@ index 7a6b4b34ec..b1b0031e26 100644
    /** Archive rejects attached providers, so disable it while running. */
    readonly isRunning: boolean;
    /** The server marks unread against the latest run's completion, so in-flight runs cannot be. */
-@@ -174,6 +177,7 @@ export function threadActionRequiresOperate(action: ThreadActionMenuId): boolean
+@@ -176,6 +179,7 @@ export function threadActionRequiresOperate(action: ThreadActionMenuId): boolean
      "popout",
      "pin-tab",
      "unpin-tab",
@@ -465,7 +465,7 @@ index 7a6b4b34ec..b1b0031e26 100644
      "new-thread-on-branch",
      "project-settings",
      "mark-unread",
-@@ -489,6 +493,14 @@ export function buildSidebarThreadMenuItems(
+@@ -497,6 +501,14 @@ export function buildSidebarThreadMenuItems(
          label: resolve(msg("Rename…")),
          disabled: state.canRename === false,
        },
@@ -480,7 +480,7 @@ index 7a6b4b34ec..b1b0031e26 100644
        ...(state.supports.titleRegeneration
          ? [
              {
-@@ -636,6 +648,15 @@ export function buildThreadActionMenuItems(
+@@ -643,6 +655,15 @@ export function buildThreadActionMenuItems(
        disabled: state.canRename === false,
        separatorBefore: true,
      },
@@ -497,7 +497,7 @@ index 7a6b4b34ec..b1b0031e26 100644
        ? [
            {
 diff --git a/apps/web/src/hooks/useThreadActionMenu.ts b/apps/web/src/hooks/useThreadActionMenu.ts
-index ca20e8a6cc..684a63b26a 100644
+index 76a6b11ca83..1fdaaf9fbec 100644
 --- a/apps/web/src/hooks/useThreadActionMenu.ts
 +++ b/apps/web/src/hooks/useThreadActionMenu.ts
 @@ -37,6 +37,10 @@ import { copyThreadReference } from "../lib/copyThreadReference";
@@ -511,15 +511,15 @@ index ca20e8a6cc..684a63b26a 100644
  import { buildThreadRouteParams } from "../threadRoutes";
  import { threadChipCopyTarget } from "@t3tools/client-runtime/thread-reference";
  import { threadCanStartHandoff } from "@t3tools/client-runtime/state/peerLinks";
-@@ -167,6 +171,7 @@ export function useThreadActionMenu(input: {
+@@ -199,6 +203,7 @@ export function useThreadActionMenu(input: {
            supports.snooze && thread.archivedAt == null && effectiveSnoozed(thread, { now: now.toISOString() }),
          canSnoozeNow: thread.archivedAt == null && canSnooze(thread, { now: now.toISOString() }),
          isRegeneratingTitle,
 +        hasManualTitle: hasManualThreadTitle(threadRef.environmentId, threadRef.threadId),
          isRunning: !threadRuntimeCanArchive(thread.runtime),
          hasCompletedRun: canMarkLatestRunUnread(thread.latestRun, thread.source),
-         supports,
-@@ -323,7 +328,11 @@ export function useThreadActionMenu(input: {
+         canToggleUnread,
+@@ -344,7 +349,11 @@ export function useThreadActionMenu(input: {
          case "rename":
            onStartRename?.();
            return;

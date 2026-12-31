@@ -1,6 +1,6 @@
 diff --git a/apps/web/src/components/Sidebar.sideChats.browser.test.tsx b/apps/web/src/components/Sidebar.sideChats.browser.test.tsx
 new file mode 100644
-index 0000000000..a71a0ae21c
+index 00000000000..a71a0ae21c7
 --- /dev/null
 +++ b/apps/web/src/components/Sidebar.sideChats.browser.test.tsx
 @@ -0,0 +1,87 @@
@@ -92,10 +92,10 @@ index 0000000000..a71a0ae21c
 +  await expect.element(page.getByText("Answer 0 for second.")).toBeVisible();
 +});
 diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
-index fc068cefe3..ef5bc38a19 100644
+index 5a9e0016a9f..9934d50177a 100644
 --- a/apps/web/src/components/Sidebar.tsx
 +++ b/apps/web/src/components/Sidebar.tsx
-@@ -186,6 +186,7 @@ import {
+@@ -198,6 +198,7 @@ import {
    useEnvironmentScope,
    useEnvironmentsWithScope,
  } from "../state/session";
@@ -103,7 +103,7 @@ index fc068cefe3..ef5bc38a19 100644
  import { appAtomRegistry } from "../rpc/atomRegistry";
  import { canShareWithGuestAtom } from "./chat/guestShareAvailability";
  import { openGuestShareDialog } from "./chat/guestShareDialogState";
-@@ -841,11 +842,17 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
+@@ -874,11 +875,17 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
    const inInbox = (thread: EnvironmentThreadShell) => !workingShelfEnabled || !isWorking(thread);
    const pinnedThreads = partition.pinnedThreads.filter(inInbox);
    const activeThreads = partition.activeThreads.filter(inInbox);
@@ -121,7 +121,7 @@ index fc068cefe3..ef5bc38a19 100644
      ]),
      true,
    );
-@@ -869,8 +876,8 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
+@@ -902,8 +909,8 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
              getId: threadShellKey,
            }),
      workingThreads: workingTabThreads,
@@ -132,7 +132,7 @@ index fc068cefe3..ef5bc38a19 100644
      visibleThreads: partition.visibleThreads,
      searchableThreads: partition.searchableThreads,
      snoozeNow: preciseNow,
-@@ -1791,6 +1798,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -1837,6 +1844,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
      });
    };
  
@@ -144,7 +144,7 @@ index fc068cefe3..ef5bc38a19 100644
    const navigateToDraft = (draftId: DraftId, state?: HistoryState) => {
      clearSelection();
      if (isMobile) {
-@@ -4054,6 +4066,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -4171,6 +4183,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                  onUnarchiveThread={(thread) =>
                    void unarchiveThread(scopeThreadRef(thread.environmentId, thread.id))
                  }
@@ -154,7 +154,7 @@ index fc068cefe3..ef5bc38a19 100644
                  onSelect={(next) => {
                    setTab(next);
                    setSearchFocused(false);
-@@ -4332,7 +4347,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -4453,7 +4468,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                            variantAction={
                              section === "snoozed"
                                ? "unsnooze"
@@ -164,7 +164,7 @@ index fc068cefe3..ef5bc38a19 100644
                                  ? "unsettle"
                                  : "settle"
                            }
-@@ -4383,6 +4399,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -4504,6 +4520,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                            timestampFormat={timestampFormat}
                            onThreadClick={handleThreadClickStable}
                            onThreadActivate={navigateToThread}
@@ -173,10 +173,10 @@ index fc068cefe3..ef5bc38a19 100644
                            onRenameTitleChange={setRenamingTitle}
                            onCommitRename={commitThreadRename}
 diff --git a/apps/web/src/components/sidebar/SidebarThreadGroup.tsx b/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
-index 09decc4d15..be8020235d 100644
+index 6aeebac91e0..c6227190cd0 100644
 --- a/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
 +++ b/apps/web/src/components/sidebar/SidebarThreadGroup.tsx
-@@ -60,6 +60,7 @@ import {
+@@ -58,6 +58,7 @@ import {
    SIDEBAR_SORTABLE_DRAG_ENABLED,
    SnoozeWakeLabel,
    TopStatusIcon,
@@ -184,7 +184,7 @@ index 09decc4d15..be8020235d 100644
    resolveThreadStatusPresentation,
  } from "./SidebarThreadRow";
  import { Button } from "../ui/button";
-@@ -378,7 +379,12 @@ export function SidebarThreadGroup(props: {
+@@ -376,7 +377,12 @@ export function SidebarThreadGroup(props: {
      : null;
    const status = headingStatus
      ? resolveThreadStatusPresentation(gt, { ...headingStatus, woke: false })
@@ -199,7 +199,7 @@ index 09decc4d15..be8020235d 100644
    const pullRequestLabel = `${pullRequestCount}${props.outline.partial ? "+" : ""}`;
    const { listeners, node, setNodeRef, transform, transition, isDragging } = useSortable({
 diff --git a/apps/web/src/components/sidebar/SidebarThreadRow.tsx b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
-index 707fb6255a..9fa968bcfa 100644
+index ffcf547257d..189bb434182 100644
 --- a/apps/web/src/components/sidebar/SidebarThreadRow.tsx
 +++ b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
 @@ -1,7 +1,7 @@
@@ -211,7 +211,7 @@ index 707fb6255a..9fa968bcfa 100644
  import { ThreadHoverCard, ThreadHoverCardTrigger } from "../ThreadHoverCard";
  import { SnoozeHoverPicker } from "./SnoozeHoverPicker";
  import { ThreadTerminalStatusButton } from "../ThreadStatusIndicators";
-@@ -56,6 +56,7 @@ import {
+@@ -54,6 +54,7 @@ import {
    ClockIcon,
    FolderGit2Icon,
    GitBranchIcon,
@@ -228,7 +228,7 @@ index 707fb6255a..9fa968bcfa 100644
      return {
        displayInstanceId: currentInstanceId,
        currentLabel,
-@@ -900,6 +901,7 @@ const dropVerbBadge: Record<SidebarDropVerb, ReactNode> = {
+@@ -938,6 +939,7 @@ const dropVerbBadge: Record<SidebarDropVerb, ReactNode> = {
  const TOP_STATUS_ICONS = {
    connection: UnplugIcon,
    working: CircleDashedIcon,
@@ -236,7 +236,7 @@ index 707fb6255a..9fa968bcfa 100644
    waiting: CircleDotDashedIcon,
    input: CircleHelpFilledIcon,
    action: UserAlertFilledIcon,
-@@ -1003,6 +1005,72 @@ export function resolveThreadStatusPresentation(
+@@ -1041,6 +1043,72 @@ export function resolveThreadStatusPresentation(
                        : null;
  }
  
@@ -309,7 +309,7 @@ index 707fb6255a..9fa968bcfa 100644
  /** Resolves a thread row's status and top-right badge; null `topStatus` leaves the slot to time. */
  export function resolveSidebarThreadStatus(
    thread: SidebarThreadSummary,
-@@ -1035,7 +1103,7 @@ export function resolveSidebarThreadStatus(
+@@ -1073,7 +1141,7 @@ export function resolveSidebarThreadStatus(
            goal: thread.goal?.status === "active",
            woke: isWoke,
            unread: isUnread,
@@ -318,7 +318,7 @@ index 707fb6255a..9fa968bcfa 100644
    return { status, topStatus, isWoke, isUnread };
  }
  
-@@ -1180,6 +1248,7 @@ type SidebarThreadRowProps = {
+@@ -1216,6 +1284,7 @@ type SidebarThreadRowProps = {
    timestampFormat: TimestampFormat;
    onThreadClick: (event: ReactMouseEvent, threadRef: ScopedThreadRef) => void;
    onThreadActivate: (threadRef: ScopedThreadRef) => void;
@@ -326,7 +326,7 @@ index 707fb6255a..9fa968bcfa 100644
    onStartRename: (threadRef: ScopedThreadRef, title: string) => void;
    onRenameTitleChange: (title: string) => void;
    onCommitRename: (threadRef: ScopedThreadRef, title: string) => void;
-@@ -1302,6 +1371,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -1339,6 +1408,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
      onActionSweepStart,
      onSnooze,
      onStartRename,
@@ -334,7 +334,7 @@ index 707fb6255a..9fa968bcfa 100644
      onThreadActivate,
      onThreadClick,
      onUnsettle,
-@@ -2231,6 +2301,16 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -2312,6 +2382,16 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
        reservesWrappedTitle: titleWraps && !titleGrows,
      }) + threadLinesHeight
    }rem`;
@@ -351,7 +351,7 @@ index 707fb6255a..9fa968bcfa 100644
    const shows = (id: SidebarRowItemId) => !props.layout.hidden.some((token) => token.id === id);
  
    if (variant !== "card") {
-@@ -2262,7 +2342,12 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -2343,7 +2423,12 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
          {...sortableRootProps}
          {...(fileDropHandlers ?? {})}
          style={
@@ -365,7 +365,7 @@ index 707fb6255a..9fa968bcfa 100644
          }
          className={cn(
            "list-none",
-@@ -2580,6 +2665,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -2658,6 +2743,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
            {threadLines}
            {multiline ? metaLine : null}
          </ThreadHoverCardTrigger>
@@ -373,7 +373,7 @@ index 707fb6255a..9fa968bcfa 100644
        </li>
      );
    }
-@@ -2599,7 +2685,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -2677,7 +2763,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
        )}
        style={{
          ...sortableRootProps.style,
@@ -382,7 +382,7 @@ index 707fb6255a..9fa968bcfa 100644
        }}
      >
        <ThreadHoverCardTrigger
-@@ -2794,6 +2880,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+@@ -2875,6 +2961,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
            {metaLine}
          </div>
        </ThreadHoverCardTrigger>
@@ -391,7 +391,7 @@ index 707fb6255a..9fa968bcfa 100644
    );
  });
 diff --git a/apps/web/src/components/sidebar/SidebarThreadTabs.tsx b/apps/web/src/components/sidebar/SidebarThreadTabs.tsx
-index 364a9e022c..b9e707b6c1 100644
+index 1cfa7ad32cf..b775755bf11 100644
 --- a/apps/web/src/components/sidebar/SidebarThreadTabs.tsx
 +++ b/apps/web/src/components/sidebar/SidebarThreadTabs.tsx
 @@ -1,6 +1,7 @@
@@ -433,7 +433,7 @@ index 364a9e022c..b9e707b6c1 100644
    onSnoozeThread?: (
      thread: EnvironmentThreadShell,
      preset: Pick<SnoozePreset, "snoozedUntil">,
-@@ -214,6 +219,14 @@ export function SidebarThreadTabs({
+@@ -215,6 +220,14 @@ export function SidebarThreadTabs({
                              setPreviewed(null);
                              onOpenThread(thread);
                            }}
@@ -448,7 +448,7 @@ index 364a9e022c..b9e707b6c1 100644
                          />
                          {value === "archived" ? (
                            <button
-@@ -254,6 +267,7 @@ function PreviewThread({
+@@ -255,6 +268,7 @@ function PreviewThread({
    onUnsnooze,
    onSnoozePickerOpenChange,
    onOpen,
@@ -456,7 +456,7 @@ index 364a9e022c..b9e707b6c1 100644
  }: {
    thread: EnvironmentThreadShell;
    projectName: string | null;
-@@ -264,14 +278,16 @@ function PreviewThread({
+@@ -265,14 +279,16 @@ function PreviewThread({
    onUnsnooze?: (() => void) | undefined;
    onSnoozePickerOpenChange?: ((open: boolean) => void) | undefined;
    onOpen: () => void;
@@ -479,7 +479,7 @@ index 364a9e022c..b9e707b6c1 100644
    const lines = useThreadLines(thread);
    const displayTitle = lines.title ?? thread.title;
    const resolvedModel = useSidebarThreadModel(thread, providerEntryByInstanceId);
-@@ -386,6 +402,9 @@ function PreviewThread({
+@@ -387,6 +403,9 @@ function PreviewThread({
            {lines.description}
          </span>
        ) : null}
@@ -490,7 +490,7 @@ index 364a9e022c..b9e707b6c1 100644
    );
  }
 diff --git a/apps/web/test/fakeEnvironment.ts b/apps/web/test/fakeEnvironment.ts
-index 499270a81f..f426aaf9ea 100644
+index 6ef081fa372..53af483b46e 100644
 --- a/apps/web/test/fakeEnvironment.ts
 +++ b/apps/web/test/fakeEnvironment.ts
 @@ -244,6 +244,8 @@ export interface FakeThread {
@@ -502,7 +502,7 @@ index 499270a81f..f426aaf9ea 100644
    /** Makes this a thread whose snooze has ended, which the sidebar marks Woke until it is visited. */
    readonly woke?: true;
    /** Makes this a thread deleted on the server: the shell leaves it out and its detail says so. */
-@@ -323,9 +325,9 @@ function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
+@@ -327,9 +329,9 @@ function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
      createdBy: thread.providerSubagentOf ? "agent" : "user",
      creationSource: thread.providerSubagentOf ? "provider" : "web",
      latestRunId: latest?.id ?? null,
@@ -515,10 +515,10 @@ index 499270a81f..f426aaf9ea 100644
      latestVisibleMessage: null,
      latestUserMessageAt: AT,
 diff --git a/packages/client-runtime/src/state/models.ts b/packages/client-runtime/src/state/models.ts
-index b8867abaa1..702c9b8fba 100644
+index 3acf5183a74..1adec62b143 100644
 --- a/packages/client-runtime/src/state/models.ts
 +++ b/packages/client-runtime/src/state/models.ts
-@@ -203,12 +203,21 @@ function threadRunStatusIsActive(status: ThreadRuntimeSummary["status"]): boolea
+@@ -204,12 +204,21 @@ function threadRunStatusIsActive(status: ThreadRuntimeSummary["status"]): boolea
    );
  }
  
@@ -541,7 +541,7 @@ index b8867abaa1..702c9b8fba 100644
    readonly projectId: ProjectId;
    readonly title: string;
 diff --git a/packages/client-runtime/src/state/threadInbox.ts b/packages/client-runtime/src/state/threadInbox.ts
-index 5b638cec3f..ed4ee1b147 100644
+index 5b638cec3ff..ed4ee1b1473 100644
 --- a/packages/client-runtime/src/state/threadInbox.ts
 +++ b/packages/client-runtime/src/state/threadInbox.ts
 @@ -19,11 +19,23 @@ type WorkingThreadInput = Pick<
@@ -570,7 +570,7 @@ index 5b638cec3f..ed4ee1b147 100644
  
  /** Like `isThreadWorking`, but a pending guest request does not pause the run itself. */
 diff --git a/packages/client-runtime/src/state/threadShell.test.ts b/packages/client-runtime/src/state/threadShell.test.ts
-index dbf31a5a3c..f485143952 100644
+index a4b428f2d26..44fde512450 100644
 --- a/packages/client-runtime/src/state/threadShell.test.ts
 +++ b/packages/client-runtime/src/state/threadShell.test.ts
 @@ -288,6 +288,54 @@ describe("v2 thread shell lists", () => {
@@ -629,13 +629,20 @@ index dbf31a5a3c..f485143952 100644
      const { registry, threads, snapshotAtom } = makeHarness();
      const root = v2ThreadShell;
 diff --git a/packages/client-runtime/src/state/threadShell.ts b/packages/client-runtime/src/state/threadShell.ts
-index 7f0e894004..846001c6bc 100644
+index dc6485cc767..0672917f74b 100644
 --- a/packages/client-runtime/src/state/threadShell.ts
 +++ b/packages/client-runtime/src/state/threadShell.ts
-@@ -20,14 +20,16 @@ import { getShellArrayReplacementIndex } from "./shellReducer.ts";
+@@ -19,16 +19,23 @@ import * as Atom from "effect/reactivity/Atom";
+ import { sameData, sameDataIgnoring } from "./sameData.ts";
+ import { getShellArrayReplacementIndex } from "./shellReducer.ts";
  
--import type { EnvironmentThreadShell, PendingSubagentRequest } from "./models.ts";
-+import type { EnvironmentThreadShell, PendingSubagentRequest, WorkingSideChat } from "./models.ts";
+-import type { EnvironmentThreadShell, PendingSubagentRequest, ThreadStructure } from "./models.ts";
++import type {
++  EnvironmentThreadShell,
++  PendingSubagentRequest,
++  ThreadStructure,
++  WorkingSideChat,
++} from "./models.ts";
  import {
    delegatedChildIsWorking,
    presentThreadShell,
@@ -644,13 +651,13 @@ index 7f0e894004..846001c6bc 100644
    threadFollowsConnection,
    threadRuntimeIsActive,
  } from "./models.ts";
+ import { threadFamilyRead } from "./threadFamilies.ts";
  import { createListedThreadGroupsCache } from "./threadGroups.ts";
 +import { isThreadWorking } from "./threadInbox.ts";
  import { hasUnseenPermissionDenial } from "./threadSettled.ts";
  import { hiddenThreadKeys, NO_HIDDEN_THREADS } from "./threadTagFilter.ts";
  import { type EnvironmentCatalogState, enabledEnvironmentIds } from "./connections.ts";
- import type { EnvironmentConnectionPhase } from "../connection/presentation.ts";
-@@ -48,6 +50,7 @@ const EMPTY_SIDE_CHATS_BY_PARENT: ReadonlyMap<
+@@ -51,6 +58,7 @@ const EMPTY_SIDE_CHATS_BY_PARENT: ReadonlyMap<
    ThreadId,
    ReadonlyArray<OrchestrationV2ThreadShell>
  > = new Map();
@@ -658,7 +665,7 @@ index 7f0e894004..846001c6bc 100644
  const EMPTY_THREAD_SHELLS: ReadonlyArray<EnvironmentThreadShell> = Object.freeze([]);
  const EMPTY_THREAD_REFS_BY_PROJECT: ReadonlyMap<
    ProjectId,
-@@ -372,6 +375,7 @@ function sameQuietThreadShell(
+@@ -383,6 +391,7 @@ function sameQuietThreadShell(
      previous.connectionPhase === next.connectionPhase &&
      previous.pendingSubagentRequest === next.pendingSubagentRequest &&
      previous.remoteWorking === next.remoteWorking &&
@@ -666,7 +673,7 @@ index 7f0e894004..846001c6bc 100644
      sameQuietThread(previous.source, next.source, threadRuntimeIsActive(next.runtime))
    );
  }
-@@ -810,6 +814,51 @@ export function createEnvironmentThreadShellAtoms(input: {
+@@ -858,6 +867,51 @@ export function createEnvironmentThreadShellAtoms(input: {
      }).pipe(Atom.withLabel(`environment-pending-subagent-requests:${environmentId}`));
    });
  
@@ -718,7 +725,7 @@ index 7f0e894004..846001c6bc 100644
    const environmentThreadRefsAtom = Atom.family((environmentId: EnvironmentId) => {
      let previousThreads: ReadonlyArray<OrchestrationV2ThreadShell> | undefined;
      let previous: ReadonlyArray<ScopedThreadRef> = [];
-@@ -915,12 +964,15 @@ export function createEnvironmentThreadShellAtoms(input: {
+@@ -963,12 +1017,15 @@ export function createEnvironmentThreadShellAtoms(input: {
        const source = get(environmentThreadIndexAtom(ref.environmentId)).get(ref.threadId) ?? null;
        return source === null
          ? null
@@ -740,7 +747,7 @@ index 7f0e894004..846001c6bc 100644
            );
      }).pipe(Atom.withLabel(`environment-thread-shell:${key}`));
    });
-@@ -1098,6 +1150,7 @@ export function createEnvironmentThreadShellAtoms(input: {
+@@ -1146,6 +1203,7 @@ export function createEnvironmentThreadShellAtoms(input: {
          const threads = get(environmentThreadIndexAtom(projectRef.environmentId));
          const subagentRequests = get(pendingSubagentRequestsAtom(projectRef.environmentId));
          const connectionPhase = get(input.connectionPhaseAtom(projectRef.environmentId));
@@ -748,7 +755,7 @@ index 7f0e894004..846001c6bc 100644
          for (const ref of refs) {
            const key = threadKey(ref);
            if (seen.has(key)) {
-@@ -1107,7 +1160,10 @@ export function createEnvironmentThreadShellAtoms(input: {
+@@ -1155,7 +1213,10 @@ export function createEnvironmentThreadShellAtoms(input: {
            const thread = threads.get(ref.threadId);
            if (thread !== undefined) {
              next.push(
@@ -760,7 +767,7 @@ index 7f0e894004..846001c6bc 100644
              );
            }
          }
-@@ -1139,8 +1195,14 @@ export function createEnvironmentThreadShellAtoms(input: {
+@@ -1187,8 +1248,14 @@ export function createEnvironmentThreadShellAtoms(input: {
      for (const environmentId of enabledEnvironmentIds(get(input.catalogValueAtom))) {
        const subagentRequests = get(pendingSubagentRequestsAtom(environmentId));
        const connectionPhase = get(input.connectionPhaseAtom(environmentId));
@@ -776,7 +783,7 @@ index 7f0e894004..846001c6bc 100644
        }
      }
      return next;
-@@ -1299,6 +1361,7 @@ export function createEnvironmentThreadShellAtoms(input: {
+@@ -1347,6 +1414,7 @@ export function createEnvironmentThreadShellAtoms(input: {
      for (const environmentId of enabledEnvironmentIds(get(input.catalogValueAtom))) {
        const subagentRequests = get(pendingSubagentRequestsAtom(environmentId));
        const connectionPhase = get(input.connectionPhaseAtom(environmentId));
@@ -784,7 +791,7 @@ index 7f0e894004..846001c6bc 100644
        for (const thread of get(environmentThreadsAtom(environmentId))) {
          if (
            thread.archivedAt !== null ||
-@@ -1309,7 +1372,12 @@ export function createEnvironmentThreadShellAtoms(input: {
+@@ -1357,7 +1425,12 @@ export function createEnvironmentThreadShellAtoms(input: {
          ) {
            continue;
          }

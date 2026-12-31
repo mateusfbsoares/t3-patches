@@ -1,8 +1,8 @@
 diff --git a/apps/web/src/components/chat/MessagesTimeline.tsx b/apps/web/src/components/chat/MessagesTimeline.tsx
-index 86bf51f16d..3f46aa0375 100644
+index c4510dca479..5c8e505266f 100644
 --- a/apps/web/src/components/chat/MessagesTimeline.tsx
 +++ b/apps/web/src/components/chat/MessagesTimeline.tsx
-@@ -1110,6 +1110,16 @@ const ConversationTimeline = memo(function ConversationTimeline({
+@@ -1147,6 +1147,16 @@ const ConversationTimeline = memo(function ConversationTimeline({
        viewOffset: TIMELINE_MINIMAP_TARGET_OFFSET,
      });
    };
@@ -19,16 +19,16 @@ index 86bf51f16d..3f46aa0375 100644
    // Where the last step is heading, so a second click before it lands counts from there.
    const steppedToRef = useRef<{ readonly rowId: string; readonly latestId: string } | null>(null);
    // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to the reader's own scrolling, which ends a run of steps
-@@ -2034,6 +2044,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
+@@ -2087,6 +2097,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
              <ThreadHighlightsLayer
                viewport={timelineViewportElement}
                threadRef={citationThreadRef ?? null}
 +              onRevealMessage={revealHighlightedMessage}
              />
-             <LegendList<MessagesTimelineRow>
-               ref={setTimelineList}
+             <SelectedTimelineRowIdsCtx value={selectedRowIds}>
+               <LegendList<MessagesTimelineRow>
 diff --git a/apps/web/src/components/chat/ThreadHighlightsLayer.browser.test.tsx b/apps/web/src/components/chat/ThreadHighlightsLayer.browser.test.tsx
-index 2d95cc9531..001c5d1288 100644
+index 2d95cc95315..001c5d12883 100644
 --- a/apps/web/src/components/chat/ThreadHighlightsLayer.browser.test.tsx
 +++ b/apps/web/src/components/chat/ThreadHighlightsLayer.browser.test.tsx
 @@ -96,10 +96,13 @@ describe("ThreadHighlightsLayer", () => {
@@ -80,7 +80,7 @@ index 2d95cc9531..001c5d1288 100644
 +  });
  });
 diff --git a/apps/web/src/components/chat/ThreadHighlightsLayer.tsx b/apps/web/src/components/chat/ThreadHighlightsLayer.tsx
-index d1d98f1d24..6a28bf0feb 100644
+index d1d98f1d246..6a28bf0febd 100644
 --- a/apps/web/src/components/chat/ThreadHighlightsLayer.tsx
 +++ b/apps/web/src/components/chat/ThreadHighlightsLayer.tsx
 @@ -1,4 +1,5 @@

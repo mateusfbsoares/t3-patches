@@ -1,8 +1,8 @@
 diff --git a/apps/web/src/components/chat/ModelPickerContent.tsx b/apps/web/src/components/chat/ModelPickerContent.tsx
-index 47709ea80a..3b2466dd24 100644
+index 469a181144f..7cbdcb4609b 100644
 --- a/apps/web/src/components/chat/ModelPickerContent.tsx
 +++ b/apps/web/src/components/chat/ModelPickerContent.tsx
-@@ -333,6 +333,16 @@ function ModelPickerList({
+@@ -334,6 +334,16 @@ function ModelPickerList({
    );
  }
  
@@ -19,7 +19,7 @@ index 47709ea80a..3b2466dd24 100644
  // Capture gives picker shortcuts priority over the composer.
  function WindowKeyDownListener({ onKeyDown }: { onKeyDown: (event: KeyboardEvent) => void }) {
    const view = useOwnerWindow();
-@@ -915,6 +925,25 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
+@@ -928,6 +938,25 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
    };
  
    const onWindowKeyDown = (event: globalThis.KeyboardEvent) => {
@@ -46,11 +46,11 @@ index 47709ea80a..3b2466dd24 100644
        event.defaultPrevented ||
        event.repeat ||
 diff --git a/apps/web/src/components/chat/ProviderModelPicker.composition.browser.test.tsx b/apps/web/src/components/chat/ProviderModelPicker.composition.browser.test.tsx
-index e85f738cf7..6b93d32317 100644
+index 286da60a650..2d717218731 100644
 --- a/apps/web/src/components/chat/ProviderModelPicker.composition.browser.test.tsx
 +++ b/apps/web/src/components/chat/ProviderModelPicker.composition.browser.test.tsx
-@@ -95,6 +95,22 @@ it("keeps composition keys out of model selection and dismissal", async () => {
-   await expect.element(search).not.toBeInTheDocument();
+@@ -115,6 +115,22 @@ it("toggles the highlighted model with Shift+Enter", async () => {
+   await expect.element(search).toBeVisible();
  });
  
 +it("moves through the models with Ctrl+Shift+J and Ctrl+Shift+K", async () => {

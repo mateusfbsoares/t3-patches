@@ -1,5 +1,5 @@
 diff --git a/apps/web/src/components/chat/AssistantSelectionMenu.tsx b/apps/web/src/components/chat/AssistantSelectionMenu.tsx
-index 76a2cd16ca..4cb19b4e6f 100644
+index 76a2cd16ca9..4cb19b4e6fa 100644
 --- a/apps/web/src/components/chat/AssistantSelectionMenu.tsx
 +++ b/apps/web/src/components/chat/AssistantSelectionMenu.tsx
 @@ -11,6 +11,7 @@ export function AssistantSelectionMenu({
@@ -36,7 +36,7 @@ index 76a2cd16ca..4cb19b4e6f 100644
            <MessagesSquareIcon aria-hidden="true" />
 diff --git a/apps/web/src/components/chat/AssistantSelectionToolbar.browser.test.tsx b/apps/web/src/components/chat/AssistantSelectionToolbar.browser.test.tsx
 new file mode 100644
-index 0000000000..3cdc86bd04
+index 00000000000..3cdc86bd046
 --- /dev/null
 +++ b/apps/web/src/components/chat/AssistantSelectionToolbar.browser.test.tsx
 @@ -0,0 +1,87 @@
@@ -128,7 +128,7 @@ index 0000000000..3cdc86bd04
 +  await expect.element(page.getByRole("toolbar")).toBeVisible();
 +});
 diff --git a/apps/web/src/components/chat/AssistantSelectionToolbar.tsx b/apps/web/src/components/chat/AssistantSelectionToolbar.tsx
-index 16fbfe0675..db4a283ecd 100644
+index 16fbfe06755..db4a283ecd3 100644
 --- a/apps/web/src/components/chat/AssistantSelectionToolbar.tsx
 +++ b/apps/web/src/components/chat/AssistantSelectionToolbar.tsx
 @@ -89,6 +89,7 @@ export function AssistantSelectionToolbar({
@@ -189,7 +189,7 @@ index 16fbfe0675..db4a283ecd 100644
        onCite={onCite && cite}
        onAskInSideChat={onAskInSideChat && askInSideChat}
 diff --git a/apps/web/src/components/chat/useChatShortcuts.ts b/apps/web/src/components/chat/useChatShortcuts.ts
-index f26b378b63..f1dcf7afda 100644
+index f26b378b631..f1dcf7afdac 100644
 --- a/apps/web/src/components/chat/useChatShortcuts.ts
 +++ b/apps/web/src/components/chat/useChatShortcuts.ts
 @@ -271,14 +271,17 @@ export function useChatShortcuts(input: ChatShortcutsInput) {
@@ -218,7 +218,7 @@ index f26b378b63..f1dcf7afda 100644
          !shortcutContext.previewFocus &&
          !shortcutContext.modelPickerOpen &&
 diff --git a/apps/web/src/components/settings/KeybindingsSettings.logic.ts b/apps/web/src/components/settings/KeybindingsSettings.logic.ts
-index 3245e26d86..c5bda92191 100644
+index 3245e26d868..c5bda921919 100644
 --- a/apps/web/src/components/settings/KeybindingsSettings.logic.ts
 +++ b/apps/web/src/components/settings/KeybindingsSettings.logic.ts
 @@ -629,6 +629,7 @@ const COMMAND_LABELS: Partial<Record<KeybindingCommand, string>> = {
@@ -230,7 +230,7 @@ index 3245e26d86..c5bda92191 100644
    "modelPicker.toggle": msg("Model Picker: Toggle"),
    "modelPicker.previousProvider": msg("Model Picker: Previous Provider"),
 diff --git a/apps/web/src/state/server.test.ts b/apps/web/src/state/server.test.ts
-index 94f2221044..4e0045cd8b 100644
+index 94f22210440..4e0045cd8b0 100644
 --- a/apps/web/src/state/server.test.ts
 +++ b/apps/web/src/state/server.test.ts
 @@ -175,6 +175,40 @@ describe("createShortcutKeybindingsAtom", () => {
@@ -275,12 +275,12 @@ index 94f2221044..4e0045cd8b 100644
      const emptyOverrides = makeHarness({
        primaryEnvironmentId: PRIMARY,
 diff --git a/docs/user/keybindings.md b/docs/user/keybindings.md
-index 89d3b01eff..0081a71652 100644
+index e18065dd3eb..6ae0826eb48 100644
 --- a/docs/user/keybindings.md
 +++ b/docs/user/keybindings.md
-@@ -12,6 +12,8 @@ On web and desktop, `F6` and `Shift+F6` cycle workspace or Settings areas. Add `
+@@ -14,6 +14,8 @@ On web and desktop, `F6` and `Shift+F6` cycle workspace or Settings areas. Add `
  
- `mod+f` searches the focused thread, diff, PDF or desktop browser page. Only loaded diff files are searched. `mod+shift+c` copies the open PR URL or thread link. `mod+shift+k` copies the PR number.
+ In the command palette on web and desktop, `mod+c` copies the highlighted thread link and closes the palette. If you select any search text, `mod+c` copies just that text and leaves the palette open.
  
 +With reply text selected, `mod+alt+c` (`chat.askInSideChat`), and `mod+shift+s` once `thread.settle` uses another key, opens a side chat quoting it.
 +
@@ -288,10 +288,10 @@ index 89d3b01eff..0081a71652 100644
  
  Set **Settings → Chat → Send shortcut** for Enter. Shift+Enter inserts a newline. See [queueing and steering](./composer.md#send-while-the-agent-is-working).
 diff --git a/docs/user/thread-sidebar.md b/docs/user/thread-sidebar.md
-index ed373e359d..9f89ecf992 100644
+index b78649e1944..313c0b3aad9 100644
 --- a/docs/user/thread-sidebar.md
 +++ b/docs/user/thread-sidebar.md
-@@ -51,6 +51,8 @@ Choose **Resume** in an empty composer after reset. If the provider gives a rese
+@@ -54,6 +54,8 @@ Choose **Resume** in an empty composer after reset. If the provider gives a rese
  
  On web or desktop send `/side <question>` or `/btw <question>`, or select reply text and choose **Ask in side chat**. The side chat shares the parent's folder, permissions and starting context. Find it under **Side chats** in thread details or above the mobile composer. Choose **Add to chat** to bring back results. Deleting or archiving the parent also affects its side chats.
  
@@ -301,7 +301,7 @@ index ed373e359d..9f89ecf992 100644
  
  ![The right panel, highlighted, open beside a thread. Its + button opens a new tab: Browser, Terminal, Files, Diff, Pull request, Linked items, Device, or Side chat](./images/right-panel.webp)
 diff --git a/packages/contracts/src/keybindings.ts b/packages/contracts/src/keybindings.ts
-index 0de6256621..5b70bf5eba 100644
+index 0de62566219..5b70bf5eba4 100644
 --- a/packages/contracts/src/keybindings.ts
 +++ b/packages/contracts/src/keybindings.ts
 @@ -123,6 +123,7 @@ export const STATIC_KEYBINDING_COMMANDS = [
@@ -313,7 +313,7 @@ index 0de6256621..5b70bf5eba 100644
    "usage.cost",
    "usage.tokens",
 diff --git a/packages/shared/src/keybindings.ts b/packages/shared/src/keybindings.ts
-index afaec91756..57d981014d 100644
+index ad6b9021bcf..18288bc6f76 100644
 --- a/packages/shared/src/keybindings.ts
 +++ b/packages/shared/src/keybindings.ts
 @@ -139,6 +139,9 @@ export const DEFAULT_KEYBINDINGS: ReadonlyArray<KeybindingRule> = [

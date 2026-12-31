@@ -1,5 +1,5 @@
 diff --git a/apps/web/src/components/ComposerPromptEditorTiptap.tsx b/apps/web/src/components/ComposerPromptEditorTiptap.tsx
-index 21bd244ffe..4e76627904 100644
+index 0fa74e61169..6ddd666828b 100644
 --- a/apps/web/src/components/ComposerPromptEditorTiptap.tsx
 +++ b/apps/web/src/components/ComposerPromptEditorTiptap.tsx
 @@ -71,6 +71,7 @@ import {
@@ -35,7 +35,7 @@ index 21bd244ffe..4e76627904 100644
            label: citationVoiceDraft.label,
            persistentDraft: {
              readStoredText: () => {
-@@ -2756,6 +2757,27 @@ function ComposerPromptEditorTiptapInner(
+@@ -2799,6 +2800,27 @@ function ComposerPromptEditorTiptapInner(
            });
          }
        },
@@ -64,7 +64,7 @@ index 21bd244ffe..4e76627904 100644
        isCaretOnVisualEdge: (edge) => {
          const snapshot = readSnapshot();
 diff --git a/apps/web/src/components/chat/AssistantCitationCommentEditor.tsx b/apps/web/src/components/chat/AssistantCitationCommentEditor.tsx
-index 7ff3439d9e..569098e0a0 100644
+index 7ff3439d9ed..569098e0a0e 100644
 --- a/apps/web/src/components/chat/AssistantCitationCommentEditor.tsx
 +++ b/apps/web/src/components/chat/AssistantCitationCommentEditor.tsx
 @@ -17,6 +17,7 @@ import { flushSync } from "react-dom";
@@ -84,7 +84,7 @@ index 7ff3439d9e..569098e0a0 100644
    // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the citation popover open while the voice setup dialog owns focus
    useEffect(() => {
 diff --git a/apps/web/src/components/chat/ChatComposer.tsx b/apps/web/src/components/chat/ChatComposer.tsx
-index c485f9a940..a8b339f3da 100644
+index c36c314b5e9..c2fa045d965 100644
 --- a/apps/web/src/components/chat/ChatComposer.tsx
 +++ b/apps/web/src/components/chat/ChatComposer.tsx
 @@ -6,7 +6,7 @@ import { recordingFile } from "../files/voiceWaveform";
@@ -96,7 +96,7 @@ index c485f9a940..a8b339f3da 100644
  import { useComposerTypingGuard } from "./useComposerTypingGuard";
  import { insertAttachmentReferencesForDraft } from "./composerAttachmentReferences";
  import type { ComposerAttachmentInsertion } from "@t3tools/client-runtime/composer-editor/attachment-insertion";
-@@ -2522,13 +2522,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+@@ -2552,13 +2552,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
      },
    });
    const { blocksSubmission: voiceInputActive, submitAfterDictation } = speechInput;
@@ -110,7 +110,7 @@ index c485f9a940..a8b339f3da 100644
    // Another question in the same card may still be recording or transcribing while on the last question.
    const otherQuestionVoiceActive =
      speechInput.busyElsewhere &&
-@@ -3728,17 +3721,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+@@ -3754,17 +3747,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                  }),
            },
          ];
@@ -136,7 +136,7 @@ index c485f9a940..a8b339f3da 100644
  
    const acceptsComposerText =
      !activePendingIsResponding &&
-@@ -5304,6 +5294,15 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+@@ -5331,6 +5321,15 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
              </ComposerBanner.Attachment>
            ) : null}
          </ComposerBanner.Column>
@@ -153,7 +153,7 @@ index c485f9a940..a8b339f3da 100644
            count={stashQueue.length}
            menuOpen={isStashMenuOpen}
 diff --git a/apps/web/src/components/chat/ComposerDictationRecovery.tsx b/apps/web/src/components/chat/ComposerDictationRecovery.tsx
-index 5e5393a485..acf10bef12 100644
+index 5e5393a485f..acf10bef123 100644
 --- a/apps/web/src/components/chat/ComposerDictationRecovery.tsx
 +++ b/apps/web/src/components/chat/ComposerDictationRecovery.tsx
 @@ -3,53 +3,74 @@ import { formatDuration } from "@t3tools/shared/orchestrationTimingCopy";
@@ -381,7 +381,7 @@ index 5e5393a485..acf10bef12 100644
 +  }, [takes, ownerKey, canContinue, recover]);
  }
 diff --git a/apps/web/src/components/chat/composerCommandKey.test.ts b/apps/web/src/components/chat/composerCommandKey.test.ts
-index 42cca61fb1..2a49d4157c 100644
+index c6f7359f746..e4c406e5b41 100644
 --- a/apps/web/src/components/chat/composerCommandKey.test.ts
 +++ b/apps/web/src/components/chat/composerCommandKey.test.ts
 @@ -44,6 +44,7 @@ function setup(prompt: string, composerRichTextEnabled: boolean) {
@@ -393,7 +393,7 @@ index 42cca61fb1..2a49d4157c 100644
            value: prompt,
            cursor: prompt.length,
 diff --git a/apps/web/src/components/settings/VoiceSettingsPanel.browser.test.tsx b/apps/web/src/components/settings/VoiceSettingsPanel.browser.test.tsx
-index 4cfea1ac64..8959df96f2 100644
+index 4cfea1ac64e..8959df96f2b 100644
 --- a/apps/web/src/components/settings/VoiceSettingsPanel.browser.test.tsx
 +++ b/apps/web/src/components/settings/VoiceSettingsPanel.browser.test.tsx
 @@ -334,6 +334,7 @@ it("tests the selected model after download and preserves its transcript across
@@ -413,7 +413,7 @@ index 4cfea1ac64..8959df96f2 100644
            };
          },
 diff --git a/apps/web/src/components/settings/VoiceSettingsPanel.tsx b/apps/web/src/components/settings/VoiceSettingsPanel.tsx
-index 9fdb5bacdb..fef7e2949d 100644
+index 7777dc81f77..b4199f6df77 100644
 --- a/apps/web/src/components/settings/VoiceSettingsPanel.tsx
 +++ b/apps/web/src/components/settings/VoiceSettingsPanel.tsx
 @@ -77,7 +77,12 @@ import {
@@ -459,7 +459,7 @@ index 9fdb5bacdb..fef7e2949d 100644
            <AdvancedGroup id="voice-input" title={gt`Microphone`}>
              <SettingsRow
 diff --git a/apps/web/src/components/settings/settingsSearch.ts b/apps/web/src/components/settings/settingsSearch.ts
-index ee4edcd275..4e934435e6 100644
+index ee4edcd2754..4e934435e6a 100644
 --- a/apps/web/src/components/settings/settingsSearch.ts
 +++ b/apps/web/src/components/settings/settingsSearch.ts
 @@ -822,6 +822,12 @@ const SETTINGS_ROWS = [
@@ -476,10 +476,10 @@ index ee4edcd275..4e934435e6 100644
      id: "speech-models",
      title: msg("Transcription models"),
 diff --git a/apps/web/src/composerDraftStore.ts b/apps/web/src/composerDraftStore.ts
-index 7c297689cc..ec73b4c62c 100644
+index 253401bf521..6049639a3ff 100644
 --- a/apps/web/src/composerDraftStore.ts
 +++ b/apps/web/src/composerDraftStore.ts
-@@ -1768,6 +1768,10 @@ export function questionAttachmentDraftEnvironmentPrefix(environmentId: Environm
+@@ -1790,6 +1790,10 @@ export function questionAttachmentDraftEnvironmentPrefix(environmentId: Environm
    return `${encodeURIComponent(JSON.stringify(environmentId))}:question-`;
  }
  
@@ -491,7 +491,7 @@ index 7c297689cc..ec73b4c62c 100644
    return (
      (queuedRunEditThreadRef(draftKey) ?? parseScopedThreadKey(draftKey))?.environmentId ===
 diff --git a/apps/web/src/speech/dictationTakes.ts b/apps/web/src/speech/dictationTakes.ts
-index 49e7d8ba4e..78be210324 100644
+index 49e7d8ba4e6..78be210324e 100644
 --- a/apps/web/src/speech/dictationTakes.ts
 +++ b/apps/web/src/speech/dictationTakes.ts
 @@ -1,4 +1,5 @@
@@ -686,10 +686,10 @@ index 49e7d8ba4e..78be210324 100644
  export function chooseKeepDictationTakes(keep: boolean): void {
    writeLocalStorageValue(KEEP_TAKES_KEY, keep, true, Schema.Boolean);
 diff --git a/apps/web/src/speech/useEnvironmentSpeechInput.browser.test.tsx b/apps/web/src/speech/useEnvironmentSpeechInput.browser.test.tsx
-index 6228e7d38d..c7f80e56e7 100644
+index ef760478617..24f69106639 100644
 --- a/apps/web/src/speech/useEnvironmentSpeechInput.browser.test.tsx
 +++ b/apps/web/src/speech/useEnvironmentSpeechInput.browser.test.tsx
-@@ -34,6 +34,7 @@ import {
+@@ -35,6 +35,7 @@ import {
  import { writeBrowserClientSettings } from "../clientPersistenceStorage";
  import {
    chooseKeepDictationTakes,
@@ -697,7 +697,7 @@ index 6228e7d38d..c7f80e56e7 100644
    useRecoverableDictations,
    type DictationTake,
  } from "./dictationTakes";
-@@ -75,6 +76,7 @@ const mocks = vi.hoisted(() => ({
+@@ -77,6 +78,7 @@ const mocks = vi.hoisted(() => ({
    onPcm: undefined as ((pcm: Float32Array) => void) | undefined,
    transcribedSamples: [] as number[],
    streamFails: false,
@@ -705,7 +705,7 @@ index 6228e7d38d..c7f80e56e7 100644
  }));
  
  vi.mock("../components/sidebar/mainAppLocation", () => ({
-@@ -248,6 +250,7 @@ function mockPlatform(
+@@ -257,6 +259,7 @@ function mockPlatform(
              ? { streaming: { finish: () => Promise.reject(new Error("stream closed")) } }
              : {}),
            transcribe: async (uri: string) => {
@@ -713,7 +713,7 @@ index 6228e7d38d..c7f80e56e7 100644
              if (uri.startsWith("blob:http"))
                mocks.transcribedSamples.push(
                  (await (await fetch(uri)).arrayBuffer()).byteLength / 4,
-@@ -307,6 +310,7 @@ function setup(options: { readonly destination?: string | null } = {}) {
+@@ -317,6 +320,7 @@ function setup(options: { readonly destination?: string | null } = {}) {
    mocks.storedDraft = "";
    mocks.transcribedSamples = [];
    mocks.streamFails = false;
@@ -721,7 +721,7 @@ index 6228e7d38d..c7f80e56e7 100644
  }
  
  function setDestination(environmentId: string | null) {
-@@ -979,7 +983,7 @@ it.each([
+@@ -1002,7 +1006,7 @@ it.each([
      mocks.connected.add("env-a");
      await screen.rerender(view());
      await vi.waitFor(() => expect(mocks.voice.canRecover).toBe(true));
@@ -730,7 +730,7 @@ index 6228e7d38d..c7f80e56e7 100644
    }
    expect(mocks.transcribedSamples).toEqual([32_000]);
    await vi.waitFor(() =>
-@@ -988,6 +992,170 @@ it.each([
+@@ -1011,6 +1015,170 @@ it.each([
    await vi.waitFor(() => expect(own()).toEqual([]));
  });
  
@@ -902,10 +902,10 @@ index 6228e7d38d..c7f80e56e7 100644
    ["the transcript lands", () => mocks.voice.stop(), true],
    ["the user discards the recording", () => mocks.voice.cancel(), true],
 diff --git a/apps/web/src/speech/useEnvironmentSpeechInput.ts b/apps/web/src/speech/useEnvironmentSpeechInput.ts
-index ecf98cc0bd..ef7660ce41 100644
+index d873f7668fa..ed2a5556db5 100644
 --- a/apps/web/src/speech/useEnvironmentSpeechInput.ts
 +++ b/apps/web/src/speech/useEnvironmentSpeechInput.ts
-@@ -46,6 +46,7 @@ import { usePrimaryEnvironmentId } from "../state/environments";
+@@ -48,6 +48,7 @@ import { usePrimaryEnvironmentId } from "../state/environments";
  import { environmentPresentations } from "../state/presentation";
  import { useEnvironmentScope, usePreparedConnection } from "../state/session";
  import { useAppleSpeechLocales } from "./appleSpeech";
@@ -913,7 +913,7 @@ index ecf98cc0bd..ef7660ce41 100644
  import { preferredSpeechLanguages } from "./preferredSpeechLanguages";
  import { runEnvironmentSpeech } from "./runEnvironmentSpeech";
  import {
-@@ -299,7 +300,7 @@ export function useEnvironmentSpeechInput(input: HookInput) {
+@@ -304,7 +305,7 @@ export function useEnvironmentSpeechInput(input: HookInput) {
    const startRequestRef = useRef(0);
    const grantedPressRef = useRef<{
      readonly owner: string;
@@ -922,7 +922,7 @@ index ecf98cc0bd..ef7660ce41 100644
      readonly settle: () => void;
    } | null>(null);
    // Ends a granted press that will not start, so whoever awaits `start()` stops waiting.
-@@ -607,11 +608,11 @@ export function useEnvironmentSpeechInput(input: HookInput) {
+@@ -616,11 +617,11 @@ export function useEnvironmentSpeechInput(input: HookInput) {
      },
    );
  
@@ -934,10 +934,10 @@ index ecf98cc0bd..ef7660ce41 100644
          ? destinationSession?.start(createTarget(), onStatus)
 -        : destinationSession?.recover(createTarget(), takeId, onStatus);
 +        : destinationSession?.recover(createTarget(), saved, onStatus);
-     if (latestRef.current.input.disabled || (session && voiceInputBlocksSubmission(session.state)))
-       return;
-     if (session !== destinationSession && session?.state.phase === "error") session.interrupt();
-@@ -632,7 +633,7 @@ export function useEnvironmentSpeechInput(input: HookInput) {
+     if (session && voiceInputBlocksSubmission(session.state)) return;
+     if (!rawAudio && destination.disconnectedLabel !== undefined) {
+       // Never another machine: that would send audio somewhere the person did not choose.
+@@ -661,7 +662,7 @@ export function useEnvironmentSpeechInput(input: HookInput) {
          const environmentId = destination.localDefaultEnvironmentId;
          dropGrantedPress();
          await new Promise<void>((settle) => {
@@ -946,7 +946,7 @@ index ecf98cc0bd..ef7660ce41 100644
            grantedPressRef.current = press;
            window.setTimeout(() => {
              if (grantedPressRef.current === press) dropGrantedPress();
-@@ -646,7 +647,7 @@ export function useEnvironmentSpeechInput(input: HookInput) {
+@@ -675,7 +676,7 @@ export function useEnvironmentSpeechInput(input: HookInput) {
        return;
      }
      if (!destinationSession) return;
@@ -955,7 +955,7 @@ index ecf98cc0bd..ef7660ce41 100644
        setRawAudioChoice(false);
        toastManager.add({
          type: "info",
-@@ -724,7 +725,7 @@ export function useEnvironmentSpeechInput(input: HookInput) {
+@@ -753,7 +754,7 @@ export function useEnvironmentSpeechInput(input: HookInput) {
      )
        return;
      grantedPressRef.current = null;
@@ -964,7 +964,7 @@ index ecf98cc0bd..ef7660ce41 100644
      else press.settle();
    }, [
      grantId,
-@@ -799,7 +800,12 @@ export function useEnvironmentSpeechInput(input: HookInput) {
+@@ -833,7 +834,12 @@ export function useEnvironmentSpeechInput(input: HookInput) {
      start,
      canRecover: rawAudio || destinationReady,
      /** Finishes a saved dictation into this draft, wherever it was recorded. */
@@ -979,7 +979,7 @@ index ecf98cc0bd..ef7660ce41 100644
      prewarm: useStableCallback(() => {
        if (rawAudio || !grantId || !prepared || cloudProvider || onDevice || state.phase !== "idle")
 diff --git a/apps/web/src/speech/voiceInputSession.ts b/apps/web/src/speech/voiceInputSession.ts
-index 4059b54cf5..eae62f65e7 100644
+index 0b979072907..cb9be068b5f 100644
 --- a/apps/web/src/speech/voiceInputSession.ts
 +++ b/apps/web/src/speech/voiceInputSession.ts
 @@ -36,7 +36,14 @@ import {
@@ -998,7 +998,7 @@ index 4059b54cf5..eae62f65e7 100644
  import { runEnvironmentSpeech } from "./runEnvironmentSpeech";
  import {
    bindAudioGrant,
-@@ -137,6 +144,10 @@ export class VoiceInputSession {
+@@ -138,6 +145,10 @@ export class VoiceInputSession {
    private target: VoiceInputTarget | null = null;
    /** The saved audio of the recording in progress, or of one whose transcription can be retried. */
    private take: DictationTakeClaim | null = null;
@@ -1009,7 +1009,7 @@ index 4059b54cf5..eae62f65e7 100644
    private pendingSubmission: {
      readonly ownerKey: string;
      readonly submit: (text: string) => void;
-@@ -341,13 +352,28 @@ export class VoiceInputSession {
+@@ -342,13 +353,28 @@ export class VoiceInputSession {
          if (state.phase !== "recording" && state.phase !== "transcribing")
            this.publishActivity(SILENT_ACTIVITY);
          if (state.phase === "error") {
@@ -1042,7 +1042,7 @@ index 4059b54cf5..eae62f65e7 100644
          }
        },
      });
-@@ -388,12 +414,14 @@ export class VoiceInputSession {
+@@ -389,12 +415,14 @@ export class VoiceInputSession {
    start(
      target: VoiceInputTarget,
      onSpeechStatus?: (status: EnvironmentSpeechStatus) => void,
@@ -1057,7 +1057,7 @@ index 4059b54cf5..eae62f65e7 100644
      return this.controller.currentState.phase === "error" && sameOwner && this.take
        ? this.retry(this.take)
        : this.controller.start();
-@@ -401,18 +429,21 @@ export class VoiceInputSession {
+@@ -402,18 +430,21 @@ export class VoiceInputSession {
  
    /** Streaming leaves no audio in memory, but the saved take still has all of it. */
    private async retry(take: DictationTakeClaim): Promise<void> {
@@ -1083,7 +1083,7 @@ index 4059b54cf5..eae62f65e7 100644
      if (!take) return;
      if (this.disposed || voiceInputBlocksSubmission(this.controller.currentState)) {
        take.keep();
-@@ -421,7 +452,16 @@ export class VoiceInputSession {
+@@ -422,7 +453,16 @@ export class VoiceInputSession {
      this.releaseTake();
      this.take = take;
      this.setTarget(target, onSpeechStatus);
@@ -1101,7 +1101,7 @@ index 4059b54cf5..eae62f65e7 100644
    }
  
    private setTarget(
-@@ -429,6 +469,8 @@ export class VoiceInputSession {
+@@ -430,6 +470,8 @@ export class VoiceInputSession {
      onSpeechStatus?: (status: EnvironmentSpeechStatus) => void,
    ): void {
      this.pendingSubmission = null;
@@ -1110,7 +1110,7 @@ index 4059b54cf5..eae62f65e7 100644
      this.target = target;
      this.onSpeechStatus = onSpeechStatus;
      this.levelHistory.fill(0);
-@@ -438,10 +480,15 @@ export class VoiceInputSession {
+@@ -439,10 +481,15 @@ export class VoiceInputSession {
      this.publish({ ...this.snapshot, target, draftHadText });
    }
  
@@ -1128,7 +1128,7 @@ index 4059b54cf5..eae62f65e7 100644
      return true;
    }
  
-@@ -485,6 +532,7 @@ export class VoiceInputSession {
+@@ -486,6 +533,7 @@ export class VoiceInputSession {
      ) {
        return false;
      }
@@ -1136,7 +1136,7 @@ index 4059b54cf5..eae62f65e7 100644
      this.pendingSubmission = { ownerKey, submit };
      this.publish({ ...this.snapshot, sendPending: true });
      if (this.controller.currentState.phase === "recording") {
-@@ -498,6 +546,8 @@ export class VoiceInputSession {
+@@ -499,6 +547,8 @@ export class VoiceInputSession {
    }
  
    cancel(): void {
@@ -1145,7 +1145,7 @@ index 4059b54cf5..eae62f65e7 100644
      this.pendingSubmission = null;
      this.controller.cancel();
    }
-@@ -516,6 +566,8 @@ export class VoiceInputSession {
+@@ -517,6 +567,8 @@ export class VoiceInputSession {
    ownerChanged(ownerKey: string): void {
      if (this.target?.ownerKey !== ownerKey) return;
      if (this.target.persistent && this.target.readDraft() !== null) return;
@@ -1154,7 +1154,7 @@ index 4059b54cf5..eae62f65e7 100644
      this.pendingSubmission = null;
      this.releaseTake();
      this.controller.ownerChanged();
-@@ -523,6 +575,7 @@ export class VoiceInputSession {
+@@ -524,6 +576,7 @@ export class VoiceInputSession {
  
    dispose(): void {
      this.disposed = true;
@@ -1163,7 +1163,7 @@ index 4059b54cf5..eae62f65e7 100644
      this.releaseTake();
      this.controller.dispose();
 diff --git a/docs/user/voice-input.md b/docs/user/voice-input.md
-index ca1ff1387d..aec457464c 100644
+index ca1ff1387d2..aec457464ce 100644
 --- a/docs/user/voice-input.md
 +++ b/docs/user/voice-input.md
 @@ -2,7 +2,7 @@
@@ -1176,10 +1176,10 @@ index ca1ff1387d..aec457464c 100644
  ## Choose where audio goes
  
 diff --git a/packages/client-runtime/src/voice-input/controller.ts b/packages/client-runtime/src/voice-input/controller.ts
-index ad6dca7799..bede0f7d55 100644
+index 8578c4114aa..bac65c56e0d 100644
 --- a/packages/client-runtime/src/voice-input/controller.ts
 +++ b/packages/client-runtime/src/voice-input/controller.ts
-@@ -407,6 +407,7 @@ export class VoiceInputController {
+@@ -418,6 +418,7 @@ export class VoiceInputController {
    private readonly ownedRecordingUris = new Set<string>();
    private recordingConfigured = false;
    private finishing = false;
@@ -1187,7 +1187,7 @@ index ad6dca7799..bede0f7d55 100644
    private retryRecording: {
      uri: string;
      ownerKey: string;
-@@ -431,11 +432,14 @@ export class VoiceInputController {
+@@ -442,11 +443,14 @@ export class VoiceInputController {
    }
  
    /** Finishes a recording that was saved earlier, as if it had just been stopped. Takes over `uri`. */
@@ -1205,7 +1205,7 @@ index ad6dca7799..bede0f7d55 100644
      if (this.state.phase !== "idle" && this.state.phase !== "error") return;
      if (savedUri) {
        this.retryRecording = null;
-@@ -523,6 +527,7 @@ export class VoiceInputController {
+@@ -534,6 +538,7 @@ export class VoiceInputController {
        if (savedUri) {
          this.recordingUri = savedUri;
          this.capturedDraft = initiatingDraft;
@@ -1213,7 +1213,7 @@ index ad6dca7799..bede0f7d55 100644
          // Releasing the capture that never ran tells the transcriber not to wait for live audio.
          this.recordingConfigured = true;
          await this.finishRecording(true, savedUri);
-@@ -803,6 +808,10 @@ export class VoiceInputController {
+@@ -814,6 +819,10 @@ export class VoiceInputController {
          if (!this.isCurrent(operationToken)) return;
        }
  
@@ -1224,7 +1224,7 @@ index ad6dca7799..bede0f7d55 100644
        const pendingInput = transcript.trim() ? this.dependencies.waitForDraft?.(signal) : undefined;
        if (pendingInput) {
          await pendingInput;
-@@ -881,6 +890,7 @@ export class VoiceInputController {
+@@ -892,6 +901,7 @@ export class VoiceInputController {
      this.transcriptionAbortController = null;
      this.postProcessingAbortController = null;
      this.skipPostProcessingRequested = false;

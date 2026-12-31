@@ -1,8 +1,8 @@
 diff --git a/apps/web/src/components/chat/MessagesTimeline.tsx b/apps/web/src/components/chat/MessagesTimeline.tsx
-index 88fbe89fdc..0d099c320f 100644
+index c7193edfeba..c4510dca479 100644
 --- a/apps/web/src/components/chat/MessagesTimeline.tsx
 +++ b/apps/web/src/components/chat/MessagesTimeline.tsx
-@@ -109,6 +109,7 @@ import {
+@@ -112,6 +112,7 @@ import {
    AssistantSelectionToolbar,
    type CitableSelectionHandle,
  } from "./AssistantSelectionToolbar";
@@ -10,7 +10,7 @@ index 88fbe89fdc..0d099c320f 100644
  import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
  import type { ShortcutMatchContext } from "~/keybindings";
  import { type AssistantCitationRequest } from "./AssistantCitationSource";
-@@ -2034,6 +2035,10 @@ const ConversationTimeline = memo(function ConversationTimeline({
+@@ -2083,6 +2084,10 @@ const ConversationTimeline = memo(function ConversationTimeline({
                  {...(readFromHere ? { readFromHere } : {})}
                />
              ) : null}
@@ -18,12 +18,12 @@ index 88fbe89fdc..0d099c320f 100644
 +              viewport={timelineViewportElement}
 +              threadRef={citationThreadRef ?? null}
 +            />
-             <LegendList<MessagesTimelineRow>
-               ref={setTimelineList}
-               data={rows}
+             <SelectedTimelineRowIdsCtx value={selectedRowIds}>
+               <LegendList<MessagesTimelineRow>
+                 ref={setTimelineList}
 diff --git a/apps/web/src/components/chat/ThreadHighlightsLayer.browser.test.tsx b/apps/web/src/components/chat/ThreadHighlightsLayer.browser.test.tsx
 new file mode 100644
-index 0000000000..1c03ee6168
+index 00000000000..1c03ee61689
 --- /dev/null
 +++ b/apps/web/src/components/chat/ThreadHighlightsLayer.browser.test.tsx
 @@ -0,0 +1,200 @@
@@ -229,7 +229,7 @@ index 0000000000..1c03ee6168
 +});
 diff --git a/apps/web/src/components/chat/ThreadHighlightsLayer.tsx b/apps/web/src/components/chat/ThreadHighlightsLayer.tsx
 new file mode 100644
-index 0000000000..f6570f2429
+index 00000000000..f6570f2429a
 --- /dev/null
 +++ b/apps/web/src/components/chat/ThreadHighlightsLayer.tsx
 @@ -0,0 +1,1054 @@
@@ -1288,10 +1288,10 @@ index 0000000000..f6570f2429
 +  );
 +}
 diff --git a/apps/web/src/index.css b/apps/web/src/index.css
-index 8cdb3d8ae8..3478c00cbb 100644
+index 2ca2e0df868..9c97dd68288 100644
 --- a/apps/web/src/index.css
 +++ b/apps/web/src/index.css
-@@ -867,6 +867,34 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
+@@ -884,6 +884,34 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
        transparent
      );
    }
@@ -1328,7 +1328,7 @@ index 8cdb3d8ae8..3478c00cbb 100644
         themes override them with their own pigments in the components layer. */
 diff --git a/apps/web/src/lib/threadHighlights.test.ts b/apps/web/src/lib/threadHighlights.test.ts
 new file mode 100644
-index 0000000000..0d9d528053
+index 00000000000..0d9d5280538
 --- /dev/null
 +++ b/apps/web/src/lib/threadHighlights.test.ts
 @@ -0,0 +1,75 @@
@@ -1409,7 +1409,7 @@ index 0000000000..0d9d528053
 +});
 diff --git a/apps/web/src/lib/threadHighlights.ts b/apps/web/src/lib/threadHighlights.ts
 new file mode 100644
-index 0000000000..2f0e0a2ec6
+index 00000000000..2f0e0a2ec60
 --- /dev/null
 +++ b/apps/web/src/lib/threadHighlights.ts
 @@ -0,0 +1,392 @@

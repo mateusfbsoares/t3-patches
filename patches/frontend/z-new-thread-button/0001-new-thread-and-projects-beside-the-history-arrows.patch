@@ -1,8 +1,8 @@
 diff --git a/apps/web/src/components/Sidebar.browser.test.tsx b/apps/web/src/components/Sidebar.browser.test.tsx
-index dd427dbb33..b5cc19b58a 100644
+index 2bb41873ebc..1e358f37b07 100644
 --- a/apps/web/src/components/Sidebar.browser.test.tsx
 +++ b/apps/web/src/components/Sidebar.browser.test.tsx
-@@ -115,55 +115,6 @@ async function openSidebarTab(screen: Screen, tab: "working" | "snoozed" | "sett
+@@ -116,55 +116,6 @@ async function openSidebarTab(screen: Screen, tab: "working" | "snoozed" | "sett
    return { [Symbol.dispose]: () => window.localStorage.removeItem("t3code:sidebar:tab") };
  }
  
@@ -58,7 +58,7 @@ index dd427dbb33..b5cc19b58a 100644
  it("hides and restores an environment's threads and drafts from the project picker", async () => {
    using stack = new DisposableStack();
    const style = document.createElement("style");
-@@ -747,67 +698,6 @@ describe("sidebar render isolation", () => {
+@@ -748,67 +699,6 @@ describe("sidebar render isolation", () => {
      });
      await expect.element(row(2)).toHaveAttribute("aria-current", "page");
    });
@@ -127,7 +127,7 @@ index dd427dbb33..b5cc19b58a 100644
  
  describe("sidebar settle sweep", () => {
 diff --git a/apps/web/src/components/Sidebar.search.browser.test.tsx b/apps/web/src/components/Sidebar.search.browser.test.tsx
-index f920a6cb18..c928a81360 100644
+index f920a6cb187..c928a813606 100644
 --- a/apps/web/src/components/Sidebar.search.browser.test.tsx
 +++ b/apps/web/src/components/Sidebar.search.browser.test.tsx
 @@ -1,12 +1,11 @@
@@ -339,10 +339,10 @@ index f920a6cb18..c928a81360 100644
 +  expect(Math.abs(right.top + right.height / 2 - (brand.top + brand.height / 2))).toBeLessThan(3);
  });
 diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
-index 67e62dc564..d97739eab4 100644
+index eed511877bf..a2694a41e0d 100644
 --- a/apps/web/src/components/Sidebar.tsx
 +++ b/apps/web/src/components/Sidebar.tsx
-@@ -163,7 +163,7 @@ import { useSidebarProjectGroups } from "../hooks/useSidebarProjectGroups";
+@@ -166,7 +166,7 @@ import { useSidebarProjectGroups } from "../hooks/useSidebarProjectGroups";
  import { isCommandPaletteOpen, openCommandPalette } from "../commandPaletteBus";
  import { registerAdvanceToNextThread } from "../advanceToNextThread";
  import { registerSettleAndAdvance, registerSnoozeAndAdvance } from "../settleAndAdvance";
@@ -351,16 +351,16 @@ index 67e62dc564..d97739eab4 100644
  import { readNewThreadProjectRef } from "../lib/newThreadProject";
  import { useClientSettings } from "../hooks/useSettings";
  import { useCopyToClipboard } from "../hooks/useCopyToClipboard";
-@@ -240,8 +240,6 @@ import {
-   resolveSidebarDropTarget,
+@@ -244,8 +244,6 @@ import {
    resolveSidebarDropVerb,
    resolveSidebarReorderableThreadKeys,
+   resolveThreadLastVisitedAt,
 -  shouldCreateNewThreadInCurrentProject,
 -  resolveScopedNewThreadProjectRef,
    shouldNavigateAfterThreadPark,
    sidebarListItemId,
    sidebarThreadKeyAtY,
-@@ -322,7 +320,8 @@ import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrom
+@@ -326,7 +324,8 @@ import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrom
  import { isSidebarUtilityPage } from "./sidebar/mainAppLocation";
  import { onNavigationBlocked } from "../lib/navigationBlockers";
  import { restoreFocusOnThreadReenter } from "../lib/terminalFocus";
@@ -370,7 +370,7 @@ index 67e62dc564..d97739eab4 100644
  import { SidebarProjectScopeMenu } from "./sidebar/SidebarProjectScopeMenu";
  import {
    composerDraftHasUserContent,
-@@ -4657,58 +4656,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -4739,58 +4738,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
        )
      : null;
  
@@ -431,7 +431,7 @@ index 67e62dc564..d97739eab4 100644
                <SidebarProjectScopeMenu
                  triggerRef={projectScopeTriggerRef}
                  environments={environments}
-@@ -4726,17 +4681,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -4808,17 +4763,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                  onOpenProjectSettings={openProjectSettings}
                  onOpenAddProject={openAddProjectCommandPalette}
                />
@@ -454,7 +454,7 @@ index 67e62dc564..d97739eab4 100644
        <SidebarContent
 diff --git a/apps/web/src/components/chat/NewThreadButton.browser.test.tsx b/apps/web/src/components/chat/NewThreadButton.browser.test.tsx
 new file mode 100644
-index 0000000000..7817da4a9e
+index 00000000000..7817da4a9e2
 --- /dev/null
 +++ b/apps/web/src/components/chat/NewThreadButton.browser.test.tsx
 @@ -0,0 +1,29 @@
@@ -489,7 +489,7 @@ index 0000000000..7817da4a9e
 +});
 diff --git a/apps/web/src/components/chat/NewThreadButton.tsx b/apps/web/src/components/chat/NewThreadButton.tsx
 new file mode 100644
-index 0000000000..1ae188fe98
+index 00000000000..1ae188fe98d
 --- /dev/null
 +++ b/apps/web/src/components/chat/NewThreadButton.tsx
 @@ -0,0 +1,48 @@
@@ -542,7 +542,7 @@ index 0000000000..1ae188fe98
 +  );
 +}
 diff --git a/apps/web/src/components/sidebar/SidebarChrome.tsx b/apps/web/src/components/sidebar/SidebarChrome.tsx
-index 2275861356..fc5337df74 100644
+index 2275861356e..fc5337df740 100644
 --- a/apps/web/src/components/sidebar/SidebarChrome.tsx
 +++ b/apps/web/src/components/sidebar/SidebarChrome.tsx
 @@ -62,7 +62,7 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
@@ -586,7 +586,7 @@ index 2275861356..fc5337df74 100644
        </div>
      </div>
 diff --git a/apps/web/src/components/sidebar/SidebarProjectScopeMenu.tsx b/apps/web/src/components/sidebar/SidebarProjectScopeMenu.tsx
-index 9c1e0b62b7..d221ed8755 100644
+index 9c1e0b62b7e..d221ed87556 100644
 --- a/apps/web/src/components/sidebar/SidebarProjectScopeMenu.tsx
 +++ b/apps/web/src/components/sidebar/SidebarProjectScopeMenu.tsx
 @@ -4,7 +4,7 @@ import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
@@ -608,7 +608,7 @@ index 9c1e0b62b7..d221ed8755 100644
          {filtered ? (
            <span
 diff --git a/apps/web/src/components/sidebar/SidebarThreadHeader.tsx b/apps/web/src/components/sidebar/SidebarThreadHeader.tsx
-index e78b6a2788..f3fd4120d0 100644
+index 0b91ac90eff..7124d803535 100644
 --- a/apps/web/src/components/sidebar/SidebarThreadHeader.tsx
 +++ b/apps/web/src/components/sidebar/SidebarThreadHeader.tsx
 @@ -1,5 +1,5 @@
